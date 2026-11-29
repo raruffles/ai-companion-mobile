@@ -1,0 +1,43 @@
+# TASKS — Assistente de IA Companheiro 3D (PWA Mobile-First)
+
+## Fase 0 — Pesquisa, Engenharia Reversa e Planejamento
+- [x] Analisar `rayenfeng/riko_project`, `pixiv/three-vrm`, `pixiv/ChatVRM`, `moeru-ai/airi` e `Open-LLM-VTuber`.
+- [x] Mapear e validar licenças CC0/MIT de avatares `.vrm` e animações `.vrma`.
+- [x] Documentar arquitetura em `ARCHITECTURE.md` e plano verificável em `TASKS.md`.
+
+## Fase 1 — Bootstrap, Assets Embarcados & Infraestrutura PWA
+- [x] Instalar dependências (`three`, `@types/three`, `@pixiv/three-vrm`, `@pixiv/three-vrm-animation`, `openai`, `msedge-tts`, `idb`, `motion`, `@phosphor-icons/react`, `zod`, `vitest`, `@playwright/test`).
+- [x] Baixar e validar localmente em `public/models/` os 3 avatares VRM CC0/MIT (`nova.vrm`, `hikari.vrm`, `botbunny.vrm`).
+- [x] Baixar e validar localmente em `public/animations/` os arquivos `.vrma` (`idle.vrma`, `talking.vrma`, `thinking.vrma`, `relax.vrma`, `surprised.vrma`, `clapping.vrma`).
+- [x] Configurar `.env.example`, `next.config.ts`, `manifest.json`, ícones PWA (`192x192`, `512x512`, `apple-touch-icon`), `viewport-fit=cover`, Service Worker (`public/sw.js`) e hook de Screen Wake Lock API.
+
+## Fase 2 — Motor 3D VRM & Sistema Anti-NPC
+- [x] Implementar loader VRM otimizado para mobile (`VRMUtils.removeUnnecessaryVertices`, `combineSkeletons`, `combineMorphs`, clamp DPR, enquadramento automático por altura da cabeça, suporte VRM 0.x e 1.0 + upload customizado via File/IndexedDB).
+- [x] Implementar controlador de animações VRMA com `crossFade` suave entre clipes (`idle`, `talking`, `thinking`, `relax`, `surprised`, `clapping`) + fallback procedural se o modelo/clipe falhar.
+- [x] Implementar máquina de estados comportamental (`idle`, `listening`, `thinking`, `talking`) com respiração procedural, piscar orgânico seguro, sacadas oculares e `VRMLookAt` suavizado.
+- [x] Implementar parser de emoções (`[emotion:...]`) e mapeamento compatível VRM 1.0 (`happy`/`sad`/`angry`/`surprised`/`relaxed`) e VRM 0.x (`joy`/`sorrow`/`angry`/`fun`), cedendo visemas durante a fala.
+- [x] Implementar Modo Reação Musical (análise de graves/beat via `AnalyserNode` em microfone ou áudio/batida local).
+
+## Fase 3 — Cérebro (LLM Unificado, Streaming, Memória & Tools)
+- [x] Implementar camada unificada compatível com OpenAI SDK (`POST /api/chat`) suportando Groq, OpenRouter Free, Gemini Free, Ollama local e fallback Demo local inteligente (sem erro quando sem chave).
+- [x] Implementar os 3 presets de personalidade (`Sarcástico/Gamer`, `Produtivo/Jarvis`, `Amigável/Zen`) com suporte bilíngue (`pt-BR` / `en-US`) e botão **Modo Aleatório** (avatar + voz + personalidade).
+- [x] Implementar memória persistente em IndexedDB (`idb`): curto prazo (sessão) + longo prazo (fatos do usuário com resumo/extração automática e painel de inspeção/limpeza).
+- [x] Implementar ferramentas reais (Function Calling): clima atual (Open-Meteo sem API key), data/hora local, notas/lembretes persistidos em IndexedDB, cronômetro/alarme com alerta sonoro e busca web gratuita (`/api/tools/search`).
+
+## Fase 4 — Voz (STT, TTS Neural Free & Lip-Sync Formant)
+- [x] Implementar STT híbrido: Web Speech API nativa (Push-to-Talk + Modo Contínuo com VAD Web Audio e Barge-In) + fallback Groq Whisper (`POST /api/stt`).
+- [x] Implementar TTS neural gratuito (`POST /api/tts` via `msedge-tts` com vozes PT-BR e EN-US + sanitização XML), fallback automático para `window.speechSynthesis` offline e interface modular para Kokoro/Piper.
+- [x] Implementar fila de sentenças em baixa latência (`SentenceSplitter` + `TTSQueueManager`) para falar frase a frase durante o streaming.
+- [x] Implementar Lip-Sync em tempo real via `AnalyserNode` FFT mapeado para os 5 visemas (`aa`, `ih`, `ou`, `ee`, `oh`) + envelope sintético para fallback SpeechSynthesis.
+
+## Fase 5 — Interface Mobile-First & Modo Holograma (Pepper's Ghost)
+- [x] Construir interface dark minimalista/futurista thumb-zone first (`100dvh`, safe areas, tipografia Geist + Geist Mono, Phosphor icons, bottom sheets e `<dialog>` acessíveis com `overscroll-behavior: contain`).
+- [x] Construir Modo Holograma 1-toque: fundo `#000000` OLED absoluto, ocultação total da HUD (reaparece com toque duplo), e controles de espelhamento (`flipH`, `flipV`, rotação `0°/90°/180°/270°`, escala e offset X/Y).
+- [x] Construir gaveta de Settings mobile (provedor LLM, API key local, modelo, voz, idioma, upload VRM, gerenciamento de memória/notas/alarmes).
+
+## Fase 6 — Testes, Auditoria Visual & Entrega Git
+- [x] Escrever testes unitários/integração (`vitest`) cobrindo parser de emoções, divisor de sentenças, tools, memória e API routes.
+- [x] Validar `npx tsc --noEmit`, `npm run lint` e `npm run build` sem erros.
+- [x] Executar suíte E2E / Visual QA em servidor real via Playwright em viewport Mobile (`390x844`) e Desktop (`1440x900`): carregamento dos VRMs sem erros console/CORS, estados `idle/listening/thinking/talking`, chat + tools + memória, pipeline de voz/lip-sync, modo holograma e manifesto/SW PWA.
+- [x] Escrever `README.md` claro com setup em 3 passos (Groq/OpenRouter/Gemini/Ollama e como adicionar novos `.vrm`).
+- [x] Inicializar repositório Git em `./ai-companion-mobile`, validar ausência de segredos e subir no GitHub (`raruffles/ai-companion-mobile`).
