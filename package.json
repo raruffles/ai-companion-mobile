@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "overlay": "python3 scripts/desktop_overlay.py",
     "test": "vitest run",
     "test:e2e": "playwright test"
   },

@@ -518,4 +518,116 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
 
     expect(consoleErrors).toEqual([]);
   });
+
+  test("verifies Phase 16 memory recording/recall, natural agenda, rain default OFF, free AI key auto-activate & transparent PC overlay", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+    // 1. Pre-seed legacy rain='rain' in localStorage and verify fresh load ALWAYS resets rain to OFF!
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => {
+      const raw = localStorage.getItem("kora_companion_settings_v1");
+      const parsed = raw ? JSON.parse(raw) : {};
+      parsed.ambientSound = "rain";
+      localStorage.setItem("kora_companion_settings_v1", JSON.stringify(parsed));
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("vrm-canvas")).toBeVisible({ timeout: 25_000 });
+    await expect
+      .poll(async () => page.getByText("LOADING VRM").isVisible(), { timeout: 25_000 })
+      .toBe(false);
+
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const raw = localStorage.getItem("kora_companion_settings_v1");
+          return raw ? JSON.parse(raw).ambientSound : "missing";
+        }),
+      )
+      .toBe("off");
+
+    // 2. Teach AINE user's name & verify real memory recording + recall in same session!
+    await page.getByTestId("vrm-stage").click({ position: { x: 195, y: 380 } });
+    await expect(page.getByTestId("assistant-overlay")).toBeVisible();
+
+    await page.getByTestId("chat-input").fill("Meu nome é Raphael");
+    await page.getByTestId("send-btn").click();
+    await page.waitForTimeout(700);
+
+    await page.getByTestId("chat-input").fill("Qual é o meu nome?");
+    await page.getByTestId("send-btn").click();
+    await expect(page.getByTestId("assistant-overlay")).toBeVisible();
+    await page.waitForTimeout(700);
+
+    // Open Chat History drawer to verify assistant replied remembering "Raphael"!
+    await page.getByTestId("open-chat-drawer").click();
+    const chatDialog = page.locator("dialog[open]");
+    await expect(chatDialog).toContainText(/Seu nome é Raphael/i, { timeout: 10_000 });
+    await chatDialog.getByRole("button", { name: /^(fechar|close)$/i }).click();
+
+    // 3. Natural Agenda speech ("Tenho dentista amanhã às 15h") -> persists in Agenda Hub
+    if (!(await page.getByTestId("assistant-overlay").isVisible())) {
+      await page.getByTestId("vrm-stage").click({ position: { x: 195, y: 380 } });
+    }
+    await page.getByTestId("chat-input").fill("Tenho dentista amanhã às 15h");
+    await page.getByTestId("send-btn").click();
+    await page.waitForTimeout(700);
+
+    await page.getByTestId("open-agent-hub").click();
+    const agentDialog = page.locator("dialog[open]");
+    await expect(agentDialog.getByText("dentista", { exact: true })).toBeVisible({
+      timeout: 10_000,
+    });
+    await agentDialog.getByRole("button", { name: /^(fechar|close)$/i }).click();
+
+    // 4. Verify /pc Integrations AI Brain auto-activates provider on key paste + Transparent Overlay card
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/pc", { waitUntil: "domcontentloaded" });
+    await page.getByTestId("pc-tab-integrations").click();
+    await expect(page.getByTestId("pc-ai-brain-card")).toBeVisible();
+    await expect(page.getByTestId("pc-ai-status-badge")).toContainText(/Modo Local/i);
+    await expect(page.getByTestId("copy-overlay-cmd-btn")).toBeVisible();
+    await page.getByTestId("pc-gemini-key-input").fill("AIzaSyTestAutoActivate123");
+    await expect(page.getByTestId("pc-ai-status-badge")).toContainText(/IA Ativa: GEMINI/i);
+    await page.screenshot({ path: `${QA_DIR}/qa-p16-pc-brain-overlay.png` });
+    // Clear test key so localStorage stays clean
+    await page.getByTestId("pc-gemini-key-input").fill("");
+
+    // 5. Verify /overlay?transparent=1 truly renders transparent backdrop + interactive quick chat
+    await page.setViewportSize({ width: 300, height: 420 });
+    await page.goto("/overlay?transparent=1", { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("desktop-overlay-root")).toHaveAttribute(
+      "data-transparent-mode",
+      "on",
+    );
+    await expect
+      .poll(async () => page.getByText("LOADING VRM").isVisible(), { timeout: 30_000 })
+      .toBe(false);
+
+    const overlayBg = await page.evaluate(() => ({
+      htmlBg: getComputedStyle(document.documentElement).backgroundColor,
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      mainBg: getComputedStyle(document.querySelector('[data-testid="desktop-overlay-root"]')!)
+        .backgroundColor,
+    }));
+    expect(overlayBg.htmlBg).toBe("rgba(0, 0, 0, 0)");
+    expect(overlayBg.bodyBg).toBe("rgba(0, 0, 0, 0)");
+    expect(overlayBg.mainBg).toBe("rgba(0, 0, 0, 0)");
+
+    await page.getByTestId("vrm-stage").click({ position: { x: 150, y: 210 } });
+    await expect(page.getByTestId("overlay-action-chat")).toBeVisible();
+    await page.getByTestId("overlay-action-chat").click();
+    await expect(page.getByTestId("overlay-chat-input")).toBeVisible();
+    await page.waitForTimeout(550);
+    await page.screenshot({ path: `${QA_DIR}/qa-p16-overlay-transparent.png`, omitBackground: true });
+
+    expect(consoleErrors).toEqual([]);
+  });
 });

@@ -151,12 +151,25 @@ export function SettingsDrawer({
           : "";
 
   const setActiveApiKey = (val: string) => {
+    const trimmed = val.trim();
     if (settings.llmProvider === "groq") {
-      onUpdateSettings({ ...settings, apiKeys: { ...settings.apiKeys, groq: val } });
+      onUpdateSettings({
+        ...settings,
+        llmProvider: trimmed ? "groq" : settings.llmProvider,
+        apiKeys: { ...settings.apiKeys, groq: val },
+      });
     } else if (settings.llmProvider === "openrouter") {
-      onUpdateSettings({ ...settings, apiKeys: { ...settings.apiKeys, openrouter: val } });
+      onUpdateSettings({
+        ...settings,
+        llmProvider: trimmed ? "openrouter" : settings.llmProvider,
+        apiKeys: { ...settings.apiKeys, openrouter: val },
+      });
     } else if (settings.llmProvider === "gemini") {
-      onUpdateSettings({ ...settings, apiKeys: { ...settings.apiKeys, gemini: val } });
+      onUpdateSettings({
+        ...settings,
+        llmProvider: trimmed ? "gemini" : settings.llmProvider,
+        apiKeys: { ...settings.apiKeys, gemini: val },
+      });
     }
   };
 
@@ -324,12 +337,29 @@ export function SettingsDrawer({
                   }
                   className="min-h-[44px] w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-base text-zinc-100 outline-none focus:border-cyan-400"
                 >
-                  <option value="demo">Demo Local (Zero API Key)</option>
-                  <option value="groq">Groq Free (Llama 3.3 70B)</option>
+                  <option value="demo">Modo Local (Memória, Agenda & Comandos)</option>
+                  <option value="gemini">Google Gemini 2.5 Flash (Grátis • Recomendado)</option>
+                  <option value="groq">Groq Llama 3.3 70B (Grátis • Ultrarrápido)</option>
                   <option value="openrouter">OpenRouter Free</option>
-                  <option value="gemini">Google Gemini Free (OpenAI Compat)</option>
                   <option value="ollama">Ollama Local (127.0.0.1)</option>
                 </select>
+                {settings.llmProvider === "demo" && (
+                  <p className="mt-1.5 rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-100">
+                    {settings.language === "pt-BR" ? (
+                      <>
+                        Dica: para conversa livre inteligente, escolha{" "}
+                        <strong>Google Gemini</strong> ou <strong>Groq</strong> acima e cole uma
+                        chave grátis (a chave fica 100% local no aparelho; memórias e agenda
+                        sincronizam com o PC).
+                      </>
+                    ) : (
+                      <>
+                        Tip: pick <strong>Google Gemini</strong> or <strong>Groq</strong> above and
+                        paste a free key for full open-ended AI (or set once in <code>/pc</code>).
+                      </>
+                    )}
+                  </p>
+                )}
               </div>
 
               {(settings.llmProvider === "groq" ||

@@ -163,6 +163,8 @@ export function useCompanionSync({
                 companionName: cur.companionName,
                 avatarId: cur.avatarId,
                 personaId: cur.personaId,
+                llmProvider: cur.llmProvider,
+                llmModel: cur.llmModel,
                 ttsVoice: cur.ttsVoice,
                 ttsProvider: cur.ttsProvider,
                 geminiVoice: cur.geminiVoice,
@@ -210,11 +212,29 @@ export function useCompanionSync({
           const validAvatar = avatarsRef.current.some(
             (a) => a.id === remote.appearance?.avatarId,
           );
+          const remoteProv = remote.appearance.llmProvider;
+          const isValidProv =
+            remoteProv === "demo" ||
+            remoteProv === "groq" ||
+            remoteProv === "openrouter" ||
+            remoteProv === "gemini" ||
+            remoteProv === "ollama";
+          const nextLlmProvider =
+            isValidProv && (remoteProv !== "demo" || cur.llmProvider === "demo")
+              ? remoteProv
+              : cur.llmProvider;
+          const nextLlmModel =
+            typeof remote.appearance.llmModel === "string" && remote.appearance.llmModel.trim()
+              ? remote.appearance.llmModel.trim().slice(0, 80)
+              : cur.llmModel;
+
           cb.updateSettings({
             ...cur,
             companionName: remote.appearance.companionName ?? cur.companionName,
             avatarId: validAvatar ? remote.appearance.avatarId : cur.avatarId,
             personaId: remote.appearance.personaId ?? cur.personaId,
+            llmProvider: nextLlmProvider,
+            llmModel: nextLlmModel,
             ttsVoice: remote.appearance.ttsVoice ?? cur.ttsVoice,
             ttsProvider: remote.appearance.ttsProvider ?? cur.ttsProvider,
             geminiVoice: remote.appearance.geminiVoice ?? cur.geminiVoice,
@@ -233,7 +253,9 @@ export function useCompanionSync({
               Number.isFinite(remote.appearance.screenBrightness)
                 ? remote.appearance.screenBrightness
                 : cur.screenBrightness,
-            ambientSound: remote.appearance.ambientSound ?? cur.ambientSound,
+            // Never auto-enable rain audio from passive remote snapshot sync (only explicit off or live command)
+            ambientSound:
+              remote.appearance.ambientSound === "off" ? "off" : cur.ambientSound,
             gamingMode:
               typeof remote.appearance.gamingMode === "boolean"
                 ? remote.appearance.gamingMode

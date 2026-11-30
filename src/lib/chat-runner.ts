@@ -11,6 +11,7 @@ import type {
 import { resolveEffectiveVoiceFx } from "./avatars";
 import { StreamingEmotionParser } from "./emotion-parser";
 import { StreamingSentenceSplitter } from "./sentence-splitter";
+import { getTodayIsoDate } from "./storage";
 import { executeCompanionTool } from "./tools";
 import type { TTSQueueManager, TTSRequestOptions } from "./tts-queue";
 
@@ -91,7 +92,8 @@ export async function runCompanionChatPipeline(
   const apiKey = getProviderApiKey(settings);
   let activeTtsOptions = buildCharacterTtsOptions(settings, avatar, persona);
   const toolsUsed: ToolInvocationRecord[] = [];
-  const splitter = new StreamingSentenceSplitter(16);
+  // Keep 1-2 sentence replies in ONE seamless neural audio buffer to eliminate mid-speech stutter
+  const splitter = new StreamingSentenceSplitter(95);
 
   let finalEmotion: EmotionTag = persona.defaultEmotion;
   let finalAction: VrmaClipId | undefined;
@@ -121,6 +123,7 @@ export async function runCompanionChatPipeline(
         ollamaBaseUrl: settings.ollamaBaseUrl,
         language: settings.language,
         personaId: settings.personaId,
+        localDate: getTodayIsoDate(),
         memorySummary,
         messages: turnMessages,
         pendingToolResults,
@@ -265,7 +268,12 @@ export async function runCompanionChatPipeline(
     }
   };
 
-  await executeTurn(recentMessages);
+  tts?.beginTurn();
+  try {
+    await executeTurn(recentMessages);
+  } finally {
+    tts?.endTurn();
+  }
 
   return {
     text: streamedText.trim(),

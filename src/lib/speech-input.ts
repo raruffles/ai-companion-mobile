@@ -54,6 +54,7 @@ export class SpeechInputController {
 
   private active = false;
   private pausedForTts = false;
+  private resumePending = false;
   private continuous = true;
   private language: LanguageCode = "pt-BR";
   private provider: STTProviderId = "webspeech";
@@ -63,6 +64,9 @@ export class SpeechInputController {
   private recordedChunks: BlobPart[] = [];
   private speechDetectedInChunk = false;
   private lastVoiceAt = 0;
+  private lastResumedAt = 0;
+  private lastFinalNorm = "";
+  private lastFinalAt = 0;
 
   constructor(callbacks: SpeechInputCallbacks) {
     this.callbacks = callbacks;
@@ -131,16 +135,24 @@ export class SpeechInputController {
    * speakers do not trigger self-echo loops, keeping always-on intent alive.
    */
   public pauseForTts(): void {
-    if (!this.active || this.pausedForTts) return;
+    if (!this.active) return;
+    const wasAlreadyPaused = this.pausedForTts && !this.resumePending;
     this.pausedForTts = true;
+    this.resumePending = false;
     this.clearRestartTimer();
+    if (wasAlreadyPaused && !this.recognition) return;
     if (this.recognition) {
+      const rec = this.recognition;
+      this.recognition = null;
+      // Detach handlers BEFORE abort() so queued onend/onerror cannot trigger a premature restart
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
       try {
-        this.recognition.abort();
+        rec.abort();
       } catch {
         // ignore
       }
-      this.recognition = null;
     }
     if (this.mediaRecorder && this.mediaRecorder.state === "recording") {
       try {
@@ -155,14 +167,20 @@ export class SpeechInputController {
 
   /**
    * Resumes always-on listening right after TTS audio finishes playing.
+   * Keeps pausedForTts=true throughout the 650ms cooldown so Whisper VAD and
+   * stray events cannot fire during speaker echo decay.
    */
   public resumeAfterTts(): void {
-    if (!this.active || !this.pausedForTts) return;
-    this.pausedForTts = false;
+    if (!this.active || !this.pausedForTts || this.resumePending) return;
+    this.resumePending = true;
     this.clearRestartTimer();
 
     this.restartTimer = window.setTimeout(() => {
-      if (!this.active || this.pausedForTts) return;
+      this.restartTimer = null;
+      if (!this.active || !this.resumePending) return;
+      this.resumePending = false;
+      this.pausedForTts = false;
+      this.lastResumedAt = Date.now();
       const canWebSpeech = SpeechInputController.isWebSpeechSupported();
       const useWhisper = this.provider === "groq-whisper" || !canWebSpeech;
       if (!useWhisper && canWebSpeech) {
@@ -171,13 +189,14 @@ export class SpeechInputController {
         this.startMediaRecording(this.mediaStream);
       }
       this.callbacks.onStateChange?.(true);
-    }, 280);
+    }, 650);
   }
 
   public stop(): void {
     if (!this.active) return;
     this.active = false;
     this.pausedForTts = false;
+    this.resumePending = false;
     this.clearRestartTimer();
     this.callbacks.onStateChange?.(false);
     this.callbacks.onVoiceActivity?.(0);
@@ -247,12 +266,24 @@ export class SpeechInputController {
           interim += transcript;
         }
       }
-      if (interim.trim()) {
-        this.callbacks.onBargeIn?.();
-        this.callbacks.onInterim?.(interim.trim());
+      const cleanInterim = interim.trim();
+      const nowMs = Date.now();
+      if (cleanInterim) {
+        if (cleanInterim.length >= 5 && nowMs - this.lastResumedAt > 450) {
+          this.callbacks.onBargeIn?.();
+        }
+        this.callbacks.onInterim?.(cleanInterim);
       }
-      if (finalText.trim()) {
-        this.callbacks.onFinal(finalText.trim());
+      const cleanFinal = finalText.trim();
+      if (cleanFinal) {
+        const norm = cleanFinal.toLowerCase().replace(/\s+/g, " ");
+        // Deduplicate back-to-back Android Chrome SpeechRecognition identical onFinal events
+        if (norm === this.lastFinalNorm && nowMs - this.lastFinalAt < 1800) {
+          return;
+        }
+        this.lastFinalNorm = norm;
+        this.lastFinalAt = nowMs;
+        this.callbacks.onFinal(cleanFinal);
         if (!this.continuous) {
           this.stop();
         }
@@ -293,6 +324,7 @@ export class SpeechInputController {
     };
 
     this.recognition = rec;
+    this.lastResumedAt = Date.now();
     try {
       rec.start();
     } catch (err) {
@@ -367,7 +399,9 @@ export class SpeechInputController {
         if (!this.pausedForTts && level > 0.16) {
           this.lastVoiceAt = now;
           this.speechDetectedInChunk = true;
-          this.callbacks.onBargeIn?.();
+          if (Date.now() - this.lastResumedAt > 450) {
+            this.callbacks.onBargeIn?.();
+          }
         } else if (
           !this.pausedForTts &&
           recordForWhisper &&
@@ -427,6 +461,7 @@ export class SpeechInputController {
     };
 
     this.mediaRecorder = recorder;
+    this.lastResumedAt = Date.now();
     recorder.start(250);
   }
 

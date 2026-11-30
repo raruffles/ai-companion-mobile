@@ -1,4 +1,12 @@
 import type { LanguageCode, PersonaId, ToolInvocationRecord } from "@/types/companion";
+import {
+  buildContextualFallbackReply,
+  buildMemoryRecallReply,
+  extractMemoryFactToSave,
+  extractNaturalAgendaEvent,
+  isMemoryRecallQuery,
+  isMemorySaveRequest,
+} from "./demo-conversation";
 
 interface DemoDecision {
   text?: string;
@@ -7,15 +15,6 @@ interface DemoDecision {
     name: string;
     arguments: Record<string, unknown>;
   };
-}
-
-function getIsoDateOffset(daysOffset: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + daysOffset);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
 }
 
 function extractCity(text: string): string {
@@ -55,25 +54,6 @@ function extractTaskContent(text: string): {
     )
     .trim();
   return { title: title || text.trim(), dueTime, priority };
-}
-
-function extractAgendaEvent(text: string): { title: string; date: string; time: string } {
-  const isTomorrow = /(amanhã|amanha|tomorrow)/i.test(text);
-  const date = getIsoDateOffset(isTomorrow ? 1 : 0);
-  const timeMatch = text.match(/\b(\d{1,2})(?:[:h](\d{2})|h)\b/i);
-  const time = timeMatch
-    ? `${timeMatch[1].padStart(2, "0")}:${timeMatch[2] ?? "00"}`
-    : "10:00";
-  const title = text
-    .replace(
-      /^(agendar|agenda|marcar|marca|colocar|coloca|schedule|add)\s+(?:na\s+agenda|um\s+compromisso|compromisso|evento|event|to\s+calendar)?\s*/i,
-      "",
-    )
-    .replace(/(?:^|\s)(?:hoje|amanhã|amanha|today|tomorrow)(?=\s|$|[.,!?])/gi, " ")
-    .replace(/(?:^|\s)(?:às|as|at)\s*\d{1,2}(?:[:h]\d{2}|h)(?=\s|$|[.,!?])/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return { title: title || text.trim(), date, time };
 }
 
 function extractTimerSeconds(text: string): { seconds: number; label: string } {
@@ -463,6 +443,8 @@ export function decideDemoResponse(
   persona: PersonaId,
   lang: LanguageCode,
   toolResults?: ToolInvocationRecord[],
+  memorySummary = "",
+  recentMessages?: Array<{ role: string; content?: string | null }>,
 ): DemoDecision {
   if (toolResults && toolResults.length > 0) {
     const last = toolResults[toolResults.length - 1];
@@ -472,6 +454,25 @@ export function decideDemoResponse(
   }
 
   const lower = userText.toLowerCase();
+
+  // Memory Recall FIRST so "o que você lembra de mim?" is NEVER stolen by manage_notes!
+  if (isMemoryRecallQuery(lower)) {
+    return {
+      text: buildMemoryRecallReply(userText, memorySummary, lang),
+    };
+  }
+
+  // Explicit Memory Save ("lembra que...", "grava que...", "meu nome é...", "eu trabalho com...")
+  if (isMemorySaveRequest(lower)) {
+    const { fact, category } = extractMemoryFactToSave(userText);
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "save_memory",
+        arguments: { fact, category },
+      },
+    };
+  }
 
   // Alexa / Google Style Volume & Audio Controls
   const volNumMatch = lower.match(/(?:volume|som)\s*(?:para|em|no|to|at)?\s*(\d{1,3})\s*%?/i);
@@ -999,8 +1000,8 @@ export function decideDemoResponse(
     };
   }
 
-  // Calendar / Agenda commands
-  if (/(qual minha agenda|ver agenda|meus compromissos|o que tenho hoje|my agenda|my calendar|my schedule)/i.test(lower)) {
+  // Calendar / Agenda commands (explicit + natural speech like "tenho dentista amanhã às 15h")
+  if (/(qual minha agenda|ver agenda|meus compromissos|o que tenho hoje|o que tenho amanh|my agenda|my calendar|my schedule)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
@@ -1009,13 +1010,18 @@ export function decideDemoResponse(
       },
     };
   }
-  if (/(agendar|marcar na agenda|colocar na agenda|novo compromisso|schedule|add.*calendar)/i.test(lower)) {
-    const parsed = extractAgendaEvent(userText);
+  const naturalAgenda = extractNaturalAgendaEvent(userText);
+  if (naturalAgenda) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
         name: "manage_agenda",
-        arguments: { action: "add", title: parsed.title, date: parsed.date, time: parsed.time },
+        arguments: {
+          action: "add",
+          title: naturalAgenda.title,
+          date: naturalAgenda.date,
+          time: naturalAgenda.time,
+        },
       },
     };
   }
@@ -1226,7 +1232,7 @@ export function decideDemoResponse(
       },
     };
   }
-  if (/(clima|tempo|previsão|temperatura|weather|forecast)/i.test(lower)) {
+  if (/(clima|previs[ãa]o(\s+do\s+tempo)?|como\s+est[áa]\s+o\s+tempo|tempo\s+(?:hoje|amanh[ãa]|agora|em|no|na)|temperatura|vai\s+chover|quantos\s+graus|weather|forecast)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
@@ -1253,7 +1259,24 @@ export function decideDemoResponse(
       },
     };
   }
-  if (/(anota|anote|lembra|lembrar|salva.*nota|add note|remember to|save note)/i.test(lower)) {
+  if (/(me lembra de|lembrar de|preciso\s+\w+\s+.*(?:\d{1,2}[:h]|hoje|amanh[ãa])|remind me to)/i.test(lower)) {
+    const parsed = extractTaskContent(
+      userText.replace(/^(?:me\s+lembra\s+de|lembrar\s+de|preciso|remind\s+me\s+to)\s*/i, ""),
+    );
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "manage_tasks",
+        arguments: {
+          action: "add",
+          title: parsed.title,
+          dueTime: parsed.dueTime,
+          priority: parsed.priority,
+        },
+      },
+    };
+  }
+  if (/(anota|anote|salva.*nota|add note|save note)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
@@ -1272,7 +1295,11 @@ export function decideDemoResponse(
       },
     };
   }
-  if (/(pesquis|busca|quem é|o que é|build|estrat[ée]gia|search|who is|what is)/i.test(lower)) {
+  if (
+    /(pesquis|busca|build|estrat[ée]gia|search)/i.test(lower) ||
+    (/(quem [ée]|o que [ée]|who is|what is)/i.test(lower) &&
+      !/(quem [ée] voc[êe]|who are you|o que [ée] voc[êe]|o que voc[êe] faz|o que vc faz)/i.test(lower))
+  ) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
@@ -1286,28 +1313,8 @@ export function decideDemoResponse(
       },
     };
   }
-  if (/(meu nome é|me chamo|eu gosto de|my name is|i like)/i.test(lower)) {
-    return {
-      toolCall: {
-        id: `demo_tool_${Date.now()}`,
-        name: "save_memory",
-        arguments: { fact: userText.trim(), category: "profile" },
-      },
-    };
-  }
-
-  if (lang === "pt-BR") {
-    if (persona === "gamer") {
-      return {
-        text: "[emotion:happy] AINE Gamer Pro online! Posso controlar volume, brilho, timers de jogo, som de foco, agenda, trocar cabelo ou sincronizar com seu PC.",
-      };
-    }
-    return {
-      text: "[emotion:happy] Oi! Eu sou a AINE! Experimente dizer 'sentar na cadeira', 'puxar cama', 'aumentar som', 'agendar reunião hoje às 18h', 'rabo de cavalo' ou 'sincronizar com o PC'.",
-    };
-  }
 
   return {
-    text: "[emotion:happy] Hi! I'm AINE! Try 'sit down', 'pull bed', 'volume up', 'schedule meeting at 18:00', 'ponytail', or 'sync PC'.",
+    text: buildContextualFallbackReply(userText, persona, lang, memorySummary, recentMessages),
   };
 }

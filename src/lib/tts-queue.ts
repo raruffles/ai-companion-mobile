@@ -46,6 +46,8 @@ export class TTSQueueManager {
   private nextSubmitSequence = 0;
   private drainGeneration = 0;
   private processing = false;
+  private turnLocked = false;
+  private turnWakeResolver: (() => void) | null = null;
   private aborted = false;
   private abortActivePlayback: (() => void) | null = null;
   private activeObjectUrls: string[] = [];
@@ -59,6 +61,39 @@ export class TTSQueueManager {
   ) {
     this.analyzer = analyzer;
     this.onSpeakingChange = onSpeakingChange;
+  }
+
+  /**
+   * Holds the active speaking session across streamed sentence chunks so
+   * drain() never prematurely emits onSpeakingChange(false) mid-reply and
+   * never re-opens the microphone between sentences.
+   */
+  public beginTurn(): void {
+    this.aborted = false;
+    this.turnLocked = true;
+  }
+
+  public endTurn(): void {
+    if (!this.turnLocked) return;
+    this.turnLocked = false;
+    this.wakeDrainWaiter();
+    if (!this.processing && this.queue.size === 0) {
+      for (const resolve of this.idleResolvers.splice(0)) {
+        resolve();
+      }
+    }
+  }
+
+  private wakeDrainWaiter(): void {
+    const wake = this.turnWakeResolver;
+    this.turnWakeResolver = null;
+    wake?.();
+  }
+
+  private waitForNextChunkOrTurnEnd(): Promise<void> {
+    return new Promise((resolve) => {
+      this.turnWakeResolver = resolve;
+    });
   }
 
   private ensureAudioElement(): HTMLAudioElement {
@@ -81,8 +116,10 @@ export class TTSQueueManager {
     this.aborted = false;
 
     const sequence = this.nextSubmitSequence++;
-    const audioPromise = this.fetchSpeechAudio(clean, options);
+    const fetchGen = this.drainGeneration;
+    const audioPromise = this.fetchSpeechAudio(clean, options, fetchGen);
     this.queue.set(sequence, { sequence, text: clean, options, audioPromise });
+    this.wakeDrainWaiter();
 
     if (!this.processing) {
       void this.drain();
@@ -92,46 +129,56 @@ export class TTSQueueManager {
   private async fetchSpeechAudio(
     text: string,
     options: TTSRequestOptions,
+    fetchGen: number,
   ): Promise<FetchedSpeechAudio> {
     if (options.provider === "webspeech") {
       return { fallbackBrowserSpeech: true, engine: "webspeech" };
     }
 
-    try {
-      const res = await fetch("/api/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text,
-          voice: options.voice,
-          geminiVoice: options.geminiVoice,
-          geminiApiKey: options.geminiApiKey,
-          provider: options.provider,
-          language: options.language,
-          rate: options.rate,
-          pitch: options.pitch,
-          kokoroUrl: options.kokoroUrl,
-        }),
-      });
+    const payload = JSON.stringify({
+      text,
+      voice: options.voice,
+      geminiVoice: options.geminiVoice,
+      geminiApiKey: options.geminiApiKey,
+      provider: options.provider,
+      language: options.language,
+      rate: options.rate,
+      pitch: options.pitch,
+      kokoroUrl: options.kokoroUrl,
+    });
 
-      if (!res.ok) {
-        return { fallbackBrowserSpeech: true, engine: "webspeech" };
+    // Attempt once + 1 fast retry on transient Edge/network hiccup before falling back to browser TTS
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (this.aborted || fetchGen !== this.drainGeneration) {
+        return { fallbackBrowserSpeech: false, engine: "aborted" };
       }
+      try {
+        const res = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: payload,
+        });
 
-      const arrayBuffer = await res.arrayBuffer();
-      if (arrayBuffer.byteLength < 128) {
-        return { fallbackBrowserSpeech: true, engine: "webspeech" };
+        if (res.ok) {
+          const arrayBuffer = await res.arrayBuffer();
+          if (arrayBuffer.byteLength >= 128) {
+            return {
+              arrayBuffer,
+              mimeType: res.headers.get("Content-Type") || "audio/mpeg",
+              engine: res.headers.get("X-TTS-Engine") || "edge-neural-96k",
+              fallbackBrowserSpeech: false,
+            };
+          }
+        }
+      } catch {
+        // retry once below
       }
-
-      return {
-        arrayBuffer,
-        mimeType: res.headers.get("Content-Type") || "audio/mpeg",
-        engine: res.headers.get("X-TTS-Engine") || "edge-neural-96k",
-        fallbackBrowserSpeech: false,
-      };
-    } catch {
-      return { fallbackBrowserSpeech: true, engine: "webspeech" };
+      if (attempt === 0 && !this.aborted && fetchGen === this.drainGeneration) {
+        await new Promise((r) => setTimeout(r, 180));
+      }
     }
+
+    return { fallbackBrowserSpeech: true, engine: "webspeech" };
   }
 
   private async drain(): Promise<void> {
@@ -140,11 +187,12 @@ export class TTSQueueManager {
     this.onSpeakingChange?.(true);
 
     try {
-      while (
-        !this.aborted &&
-        gen === this.drainGeneration &&
-        this.queue.has(this.nextExpectedSequence)
-      ) {
+      while (!this.aborted && gen === this.drainGeneration) {
+        if (!this.queue.has(this.nextExpectedSequence)) {
+          if (!this.turnLocked) break;
+          await this.waitForNextChunkOrTurnEnd();
+          continue;
+        }
         const item = this.queue.get(this.nextExpectedSequence)!;
         this.queue.delete(this.nextExpectedSequence);
         this.nextExpectedSequence++;
@@ -155,7 +203,7 @@ export class TTSQueueManager {
 
         if (result.arrayBuffer) {
           this.lastEngine = result.engine || "neural";
-          const playedWebAudio = await this.playAudioBuffer(result.arrayBuffer)
+          const playedWebAudio = await this.playAudioBuffer(result.arrayBuffer, gen)
             .then(() => true)
             .catch(() => false);
 
@@ -172,7 +220,7 @@ export class TTSQueueManager {
               }
             });
           }
-        } else {
+        } else if (result.fallbackBrowserSpeech) {
           this.lastEngine = "webspeech";
           await this.speakWithBrowserSynthesis(item.text, item.options);
         }
@@ -180,6 +228,7 @@ export class TTSQueueManager {
     } finally {
       if (gen === this.drainGeneration) {
         this.processing = false;
+        this.turnWakeResolver = null;
         this.abortActivePlayback = null;
         this.analyzer.setSyntheticSpeech(false);
         this.onSpeakingChange?.(false);
@@ -191,14 +240,16 @@ export class TTSQueueManager {
     }
   }
 
-  private async playAudioBuffer(rawBuffer: ArrayBuffer): Promise<void> {
+  private async playAudioBuffer(rawBuffer: ArrayBuffer, gen: number): Promise<void> {
     const ctx = this.analyzer.ensureContext();
     if (ctx.state === "suspended") {
       await ctx.resume().catch(() => {});
     }
+    if (this.aborted || gen !== this.drainGeneration) return;
     // Clone buffer because decodeAudioData detaches the passed ArrayBuffer
     const copy = rawBuffer.slice(0);
     const decoded = await ctx.decodeAudioData(copy);
+    if (this.aborted || gen !== this.drainGeneration) return;
 
     return new Promise((resolve, reject) => {
       try {
@@ -360,7 +411,7 @@ export class TTSQueueManager {
   }
 
   public waitUntilIdle(): Promise<void> {
-    if (!this.processing && this.queue.size === 0) {
+    if (!this.processing && !this.turnLocked && this.queue.size === 0) {
       return Promise.resolve();
     }
     return new Promise((resolve) => {
@@ -369,11 +420,14 @@ export class TTSQueueManager {
   }
 
   public stop(): void {
+    const wasSpeaking = this.processing || this.turnLocked;
     this.aborted = true;
+    this.turnLocked = false;
     this.drainGeneration++;
     this.processing = false;
     this.queue.clear();
     this.nextExpectedSequence = this.nextSubmitSequence;
+    this.wakeDrainWaiter();
 
     const abortPlayback = this.abortActivePlayback;
     this.abortActivePlayback = null;
@@ -401,7 +455,9 @@ export class TTSQueueManager {
       window.speechSynthesis.cancel();
     }
 
-    this.onSpeakingChange?.(false);
+    if (wasSpeaking) {
+      this.onSpeakingChange?.(false);
+    }
     this.cleanupUrls();
     for (const resolve of this.idleResolvers.splice(0)) {
       resolve();

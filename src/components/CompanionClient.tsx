@@ -45,6 +45,7 @@ import { UI_COPY } from "@/lib/i18n";
 import { AudioLipSyncAnalyzer } from "@/lib/lip-sync";
 import { buildPromptContext, extractLocalMemories } from "@/lib/memory-summarizer";
 import { PERSONA_PRESETS } from "@/lib/personas";
+import { sanitizeTextForSpeech } from "@/lib/sentence-splitter";
 import { SpeechInputController } from "@/lib/speech-input";
 import {
   addAgendaEvent,
@@ -165,8 +166,12 @@ export function CompanionClient() {
   const settingsRef = useRef(settings);
   const messagesRef = useRef(messages);
   const memoriesRef = useRef(memories);
+  const agendaEventsRef = useRef(agendaEvents);
+  const tasksRef = useRef(tasks);
+  const notesRef = useRef(notes);
   const avatarsRef = useRef(avatars);
   const isListeningRef = useRef(isListening);
+  const lastSpokenRef = useRef<{ text: string; at: number }>({ text: "", at: 0 });
   const liveStatusRef = useRef({
     state,
     idleActivity,
@@ -179,6 +184,9 @@ export function CompanionClient() {
     settingsRef.current = settings;
     messagesRef.current = messages;
     memoriesRef.current = memories;
+    agendaEventsRef.current = agendaEvents;
+    tasksRef.current = tasks;
+    notesRef.current = notes;
     avatarsRef.current = avatars;
     isListeningRef.current = isListening;
     liveStatusRef.current = { state, idleActivity, trackingSource, detectedMeshes };
@@ -186,6 +194,9 @@ export function CompanionClient() {
     settings,
     messages,
     memories,
+    agendaEvents,
+    tasks,
+    notes,
     avatars,
     isListening,
     state,
@@ -273,6 +284,9 @@ export function CompanionClient() {
         avatarsRef.current[0];
       const persona = PERSONA_PRESETS[activeSettings.personaId] ?? PERSONA_PRESETS.openbot;
       const fx = resolveEffectiveVoiceFx(activeSettings.voiceFx, av);
+      const cleanSpeech = sanitizeTextForSpeech(text);
+      const willSpeak =
+        Boolean(cleanSpeech) && !activeSettings.muted && activeSettings.masterVolume > 0.01;
       voiceUnlockedRef.current = true;
       analyzer.ensureContext();
       analyzer.setVoiceFx(fx);
@@ -282,7 +296,11 @@ export function CompanionClient() {
       }
       setSubtitle(text);
       if (interrupt) ttsRef.current?.stop();
-      ttsRef.current?.enqueue(text, buildCharacterTtsOptions(activeSettings, av, persona));
+      if (willSpeak) {
+        sttRef.current?.pauseForTts();
+        lastSpokenRef.current = { text, at: Date.now() };
+        ttsRef.current?.enqueue(text, buildCharacterTtsOptions(activeSettings, av, persona));
+      }
     },
     [analyzer],
   );
@@ -453,7 +471,10 @@ export function CompanionClient() {
         sttRef.current?.pauseForTts();
         setState("talking");
       } else {
-        sttRef.current?.resumeAfterTts();
+        // Keep STT paused while an LLM chat turn is still thinking; handleSendMessage finally resumes it.
+        if (liveStatusRef.current.state !== "thinking") {
+          sttRef.current?.resumeAfterTts();
+        }
         setState((prev) =>
           prev === "talking"
             ? isListeningRef.current || settingsRef.current.alwaysOnVoice
@@ -583,9 +604,11 @@ export function CompanionClient() {
       chatAbortRef.current = controller;
       const myTurnId = ++turnSeqRef.current;
 
+      // Stop any previous TTS first, THEN pause STT so stop()'s speaking=false never undoes pauseForTts()
+      ttsRef.current?.stop();
+      sttRef.current?.pauseForTts();
       voiceUnlockedRef.current = true;
       stageRef.current?.notifyInteraction();
-      ttsRef.current?.stop();
       analyzer.ensureContext();
       setInterimText("");
 
@@ -608,18 +631,36 @@ export function CompanionClient() {
       void saveMessage(userMsg);
       syncPushRef.current();
 
-      void extractLocalMemories(text, activeSettings.language).then((saved) => {
-        if (saved.length > 0) void refreshLocalData();
-      });
-
       setState("thinking");
       setEmotion("thinking");
       setSubtitle("");
 
+      // Extract & persist local memories BEFORE building context so she remembers immediately on the same turn!
+      let currentMemories = memoriesRef.current;
+      try {
+        const extracted = await extractLocalMemories(text, activeSettings.language);
+        if (extracted.length > 0) {
+          currentMemories = await listMemories();
+          memoriesRef.current = currentMemories;
+          setMemories(currentMemories);
+          syncPushRef.current();
+        }
+      } catch {
+        // continue gracefully if IndexedDB unavailable
+      }
+
+      if (turnSeqRef.current !== myTurnId || controller.signal.aborted) return;
+
       const { memorySummary, recentMessages } = buildPromptContext(
         nextHistory,
-        memoriesRef.current,
+        currentMemories,
         activeSettings.language,
+        14,
+        {
+          agendaEvents: agendaEventsRef.current,
+          tasks: tasksRef.current,
+          notes: notesRef.current,
+        },
       );
 
       try {
@@ -648,6 +689,7 @@ export function CompanionClient() {
         if (turnSeqRef.current !== myTurnId || controller.signal.aborted) return;
 
         if (result.text) {
+          lastSpokenRef.current = { text: result.text, at: Date.now() };
           const assistantMsg: ChatMessage = {
             id: crypto.randomUUID(),
             role: "assistant",
@@ -665,6 +707,7 @@ export function CompanionClient() {
 
         await ttsRef.current?.waitUntilIdle();
         if (turnSeqRef.current !== myTurnId) return;
+        lastSpokenRef.current = { text: lastSpokenRef.current.text, at: Date.now() };
         setState((prev) =>
           prev === "talking" || prev === "thinking"
             ? isListeningRef.current
@@ -677,6 +720,10 @@ export function CompanionClient() {
         showToast(err instanceof Error ? err.message : "Erro ao processar resposta");
         setState(isListeningRef.current ? "listening" : "idle");
         setEmotion("sad");
+      } finally {
+        if (turnSeqRef.current === myTurnId) {
+          sttRef.current?.resumeAfterTts();
+        }
       }
     },
     [analyzer, handleControlCommand, handleDeviceAction, refreshLocalData, showToast],
@@ -715,10 +762,33 @@ export function CompanionClient() {
   }, [pushNow, sendRemotePrompt]);
 
   useEffect(() => {
+    const isLikelySelfEcho = (heard: string): boolean => {
+      const spoken = lastSpokenRef.current;
+      if (!spoken.text || Date.now() - spoken.at > 4500) return false;
+      const norm = (s: string) =>
+        s
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^a-z0-9\s]/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+      const h = norm(heard);
+      const s = norm(spoken.text);
+      if (h.length < 4 || !s) return false;
+      if (h.length >= 10 && s.includes(h)) return true;
+      const hWords = h.split(" ").filter((w) => w.length > 2);
+      if (hWords.length < 3) return false;
+      const sSet = new Set(s.split(" "));
+      const hits = hWords.filter((w) => sSet.has(w)).length;
+      return hits / hWords.length >= 0.72;
+    };
+
     const stt = new SpeechInputController({
       onInterim: (text) => setInterimText(text),
       onFinal: (text) => {
         setInterimText("");
+        if (isLikelySelfEcho(text)) return;
         const cur = settingsRef.current;
         if (cur.wakeWordEnabled && Date.now() > wakeActiveUntilRef.current) {
           const av =
@@ -748,7 +818,11 @@ export function CompanionClient() {
         void handleSendMessage(text);
       },
       onVoiceActivity: (level) => stageRef.current?.setUserMicEnergy(level),
-      onBargeIn: () => ttsRef.current?.stop(),
+      onBargeIn: () => {
+        if (liveStatusRef.current.state === "talking") {
+          ttsRef.current?.stop();
+        }
+      },
       onStateChange: (listening) => {
         setIsListening(listening);
         setState((prev) =>

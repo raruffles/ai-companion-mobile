@@ -101,7 +101,7 @@ export function getTodayIsoDate(): string {
   return `${y}-${m}-${day}`;
 }
 
-export const SETTINGS_VERSION = 6;
+export const SETTINGS_VERSION = 7;
 
 export const DEFAULT_SETTINGS: CompanionSettings = {
   settingsVersion: SETTINGS_VERSION,
@@ -196,7 +196,8 @@ function getDb(): Promise<IDBPDatabase<CompanionDBSchema>> {
   return dbPromise;
 }
 
-export function loadSettings(): CompanionSettings {
+export function loadSettings(options?: { forceResetAmbient?: boolean }): CompanionSettings {
+  const forceResetAmbient = options?.forceResetAmbient ?? true;
   if (typeof window === "undefined") return DEFAULT_SETTINGS;
   const deviceType = detectDeviceType();
   const defaultDeviceLabel = deviceType === "mobile" ? "Celular" : "PC";
@@ -228,7 +229,9 @@ export function loadSettings(): CompanionSettings {
     };
     const prevVersion = parsed.settingsVersion ?? 0;
     const needsMigration = prevVersion < 3;
-    const needsSaveUpgrade = prevVersion < SETTINGS_VERSION;
+    const needsSaveUpgrade =
+      prevVersion < SETTINGS_VERSION ||
+      (forceResetAmbient && Boolean(parsed.ambientSound) && parsed.ambientSound !== "off");
     const rawPersona = parsed.personaId === "razer" ? "gamer" : parsed.personaId;
     const validPersona =
       rawPersona === "openbot" ||
@@ -309,6 +312,14 @@ export function loadSettings(): CompanionSettings {
       masterVolume: safeVolume,
       screenBrightness: safeBrightness,
       muted: typeof parsed.muted === "boolean" ? parsed.muted : DEFAULT_SETTINGS.muted,
+      // Always start with ambient rain/focus audio OFF on boot so rain never auto-plays unexpectedly
+      ambientSound: forceResetAmbient
+        ? "off"
+        : parsed.ambientSound === "rain" ||
+            parsed.ambientSound === "cyber-focus" ||
+            parsed.ambientSound === "off"
+          ? parsed.ambientSound
+          : "off",
       showAmbientClock:
         typeof parsed.showAmbientClock === "boolean"
           ? parsed.showAmbientClock

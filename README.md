@@ -16,7 +16,10 @@
   - 5 estilos de cabelo 3D (`Original`, `Maria-Chiquinha 3D`, `Rabo de Cavalo Alto`, `Coque Duplo`, `Coroa & Mechas Neon`).
   - Acessórios posicionados por medição geométrica real de olhos/cabeça/costas em cada VRM (`Óculos Fashion`, `Laço/Tiara`, `Choker`, `Mochila 3D`, `Headset Gato`, `Visor Cyber`, `Asas Holo 3D`, `Cubos Holo`, `Base LED`).
   - Cores independentes por peça sem sobreposição nem mutação cruzada.
-- **Vozes HD Naturais:** Web Audio `AudioBufferSourceNode` com **Neural HD 96kbps Grátis**, **Gemini 2.5 Studio HD** (chave grátis) e **OmniVoice Local** (`python3 scripts/omnivoice_server.py`).
+- **Vozes HD Sem Travamento & Memória/Agenda Inteligentes:**
+  - Fila TTS com trava de turno (`beginTurn`/`endTurn`), divisor de sentenças otimizado, retry automático e anti-eco de `650ms` para nunca cortar a fala no meio.
+  - Gravação e consulta real de memórias (`"meu nome é..."`, `"lembra que..."`, `"qual é o meu nome?"`), agendamento em linguagem natural (`"tenho médico quarta às 10h"`) e som de chuva sempre desativado por padrão.
+  - **Cérebro IA Grátis:** cole uma chave gratuita do [Google Gemini](https://aistudio.google.com/apikey) ou [Groq](https://console.groq.com/keys) em **Ajustes → Cérebro** (celular) ou `/pc` → **Integrações & PC** (ativa na hora, chave 100% local no aparelho).
 - **Integrações & Controle Real do PC (`/pc` → Integrações & PC):**
   - **Agenda do Computador:** importar arquivo `.ICS` ou sincronizar URL iCal (Google / Outlook / Apple Calendar) via `/api/calendar/ical`.
   - **APIs Grátis:** Gemini, Groq, OpenRouter e Ollama Local.
@@ -27,7 +30,7 @@
   - **Eco Bateria (`batterySaverMode`):** FPS adaptativo (`20 FPS` ativo → `10 FPS` idle → `4 FPS` dormindo), fundo OLED preto puro `#000000`, liberação automática do Wake Lock quando parada, polling de sync reduzido (`12s`) e rastreamento desligado — mantendo suavização anti-serrilhado ativa!
 - **Modo Pet / Sobreposição de Tela no PC (`/overlay` + PiP + `scripts/desktop_overlay.py`):**
   - **1 clique sem instalar:** clique em **Pet na Tela PC** no `/pc` para soltar a AINE em uma janela **Sempre no Topo** via Document Picture-in-Picture (Chrome/Edge) ou **Mini Pet Arrastável** direto na tela.
-  - **App Nativo Transparente Sem Bordas (Windows/Linux):** rode `python3 scripts/desktop_overlay.py` (usa `pywebview` ou `PySide6`/`PyQt6` para fundo 100% transparente arrastável sobre jogos e apps, com fallback automático para janela compacta Chrome/Edge).
+  - **App Nativo 100% Transparente Sobre Tudo (Linux / Windows):** rode `npm run overlay` (ou `python3 scripts/desktop_overlay.py`) — no Linux usa **GTK3 + WebKit2 nativo sem instalar nada**, flutuando com fundo 100% transparente, sem bordas, sempre no topo e micro-chat integrado; no Windows usa `pywebview` ou `PySide6`/`PyQt6`.
 
 ---
 
@@ -47,7 +50,7 @@ npm run dev
 1. **No PC (`/pc`):** abra `http://localhost:3000/pc` (ou https://ai-companion-mobile.vercel.app/pc) para personalizar avatar, cabelo 3D, voz HD, agenda `.ICS`, integrações e memória.
 2. **No Celular (`/`):** escaneie o QR Code ou digite o código `AINE-XXXXXX` em https://ai-companion-mobile.vercel.app e toque em **Tocar para Tela Cheia** (ou instale como PWA na tela inicial).
 3. *(Opcional)* **Controle real do PC:** rode `python3 scripts/pc_bridge.py` e cole o token exibido na aba **Integrações & PC**.
-4. *(Opcional)* **Pet Transparente na Tela do PC:** rode `python3 scripts/desktop_overlay.py` (instale `pip install pywebview` para modo sem bordas 100% transparente) ou clique em **Pet na Tela PC** no `/pc`.
+4. **Overlay 100% Transparente na Tela do PC:** rode `npm run overlay` (ou `python3 scripts/desktop_overlay.py --pair AINE-XXXXXX`) — nativo no Linux (zero instalação), ou `pip install pywebview` no Windows.
 
 ---
 

@@ -494,6 +494,8 @@ export interface SyncSnapshotPayload {
     companionName?: string;
     avatarId: string;
     personaId: PersonaId;
+    llmProvider?: LLMProviderId;
+    llmModel?: string;
     ttsVoice?: string;
     ttsProvider?: TTSProviderId;
     geminiVoice?: string;

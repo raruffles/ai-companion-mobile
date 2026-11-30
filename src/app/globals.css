@@ -24,6 +24,12 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+html.transparent-overlay-page,
+body.transparent-overlay-page {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
 /* Native <dialog> modal scroll containment (modern-web-guidance) */
 dialog:modal {
   overscroll-behavior: contain;

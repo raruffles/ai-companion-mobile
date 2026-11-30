@@ -6,12 +6,15 @@ import {
   ArrowsClockwise,
   ArrowSquareOut,
   CalendarPlus,
+  Check,
   Clock,
+  Copy,
   Desktop,
   Key,
   PictureInPicture,
   Plug,
   Play,
+  Sparkle,
   SpeakerHigh,
   SpeakerLow,
   SpeakerSlash,
@@ -47,7 +50,105 @@ export function PcIntegrationsPanel({
   const icsFileRef = useRef<HTMLInputElement | null>(null);
   const [syncingIcal, setSyncingIcal] = useState(false);
   const [testingWebhook, setTestingWebhook] = useState(false);
+  const [testingAi, setTestingAi] = useState(false);
+  const [aiStatus, setAiStatus] = useState<string>("");
+  const [copiedCmd, setCopiedCmd] = useState(false);
   const [bridgeStatus, setBridgeStatus] = useState<string>("");
+
+  const safeRoomCode = /^[A-Z0-9-]{6,32}$/.test(settings.sync.roomCode.trim().toUpperCase())
+    ? settings.sync.roomCode.trim().toUpperCase()
+    : "";
+
+  const overlayCmd = `python3 scripts/desktop_overlay.py${
+    safeRoomCode ? ` --pair ${safeRoomCode}` : ""
+  }`;
+
+  const activeProviderHasKey =
+    settings.llmProvider === "ollama" ||
+    (settings.llmProvider === "gemini" && Boolean(settings.apiKeys.gemini.trim())) ||
+    (settings.llmProvider === "groq" && Boolean(settings.apiKeys.groq.trim())) ||
+    (settings.llmProvider === "openrouter" && Boolean(settings.apiKeys.openrouter.trim()));
+
+  const handleCopyOverlayCmd = async () => {
+    try {
+      await navigator.clipboard.writeText(overlayCmd);
+      setCopiedCmd(true);
+      onShowToast("Comando copiado! Cole no terminal do PC para abrir com fundo transparente.");
+      window.setTimeout(() => setCopiedCmd(false), 2000);
+    } catch {
+      onShowToast("Copie o comando exibido na caixa.");
+    }
+  };
+
+  const handleTestAiBrain = async () => {
+    setTestingAi(true);
+    setAiStatus("");
+    const activeKey =
+      settings.llmProvider === "gemini"
+        ? settings.apiKeys.gemini.trim()
+        : settings.llmProvider === "groq"
+          ? settings.apiKeys.groq.trim()
+          : settings.llmProvider === "openrouter"
+            ? settings.apiKeys.openrouter.trim()
+            : "";
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: settings.llmProvider,
+          model: settings.llmModel,
+          apiKey: activeKey,
+          ollamaBaseUrl: settings.ollamaBaseUrl,
+          language: settings.language,
+          personaId: settings.personaId,
+          messages: [{ role: "user", content: "Diga apenas: Olá! Cérebro conectado." }],
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({ error: `HTTP ${res.status}` }))) as {
+          error?: string;
+        };
+        setAiStatus(`❌ ${err.error ?? `HTTP ${res.status}`}`);
+        onShowToast(err.error ?? `Falha HTTP ${res.status}`);
+        return;
+      }
+      const raw = await res.text();
+      let errMsg = "";
+      let usedProv: string = settings.llmProvider;
+      let usedModel = "";
+      for (const line of raw.split("\n")) {
+        if (!line.startsWith("data: ")) continue;
+        try {
+          const ev = JSON.parse(line.slice(6).trim()) as {
+            type?: string;
+            message?: string;
+            provider?: string;
+            model?: string;
+          };
+          if (ev.type === "error" && ev.message) errMsg = ev.message;
+          if (ev.type === "done") {
+            if (ev.provider) usedProv = ev.provider;
+            if (ev.model) usedModel = ev.model;
+          }
+        } catch {
+          // ignore non-JSON SSE line
+        }
+      }
+      if (errMsg) {
+        setAiStatus(`❌ ${errMsg}`);
+        onShowToast(errMsg);
+        return;
+      }
+      setAiStatus(`✅ Online: ${usedProv.toUpperCase()} ${usedModel ? `(${usedModel})` : ""}`);
+      onShowToast(`✅ Cérebro IA respondendo via ${usedProv.toUpperCase()}!`);
+    } catch {
+      setAiStatus("❌ Erro de rede ao testar cérebro.");
+      onShowToast("Erro de rede ao testar cérebro.");
+    } finally {
+      setTestingAi(false);
+    }
+  };
 
   const updateIntegrations = (patch: Partial<IntegrationsConfig>) => {
     onUpdateSettings({
@@ -254,18 +355,25 @@ export function PcIntegrationsPanel({
           </div>
           <div className="rounded-2xl border border-white/10 bg-black/45 p-3">
             <p className="mb-1 text-[11px] font-semibold text-pink-200">
-              Opção 2 — App Nativo Sem Bordas e Transparente (Windows/Linux)
+              Opção 2 — Sobreposição 100% Transparente Sobre Tudo (Linux / Windows)
             </p>
-            <div className="mb-1 flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/70 px-2.5 py-1.5 font-mono text-[11px] text-cyan-300">
+            <div className="mb-1.5 flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/70 px-2.5 py-1.5 font-mono text-[11px] text-cyan-300">
               <TerminalWindow size={14} className="shrink-0" />
-              <span className="truncate">
-                python3 scripts/desktop_overlay.py
-                {settings.sync.roomCode ? ` --pair ${settings.sync.roomCode}` : ""}
-              </span>
+              <span className="min-w-0 flex-1 truncate">{overlayCmd}</span>
+              <button
+                type="button"
+                data-testid="copy-overlay-cmd-btn"
+                onClick={() => void handleCopyOverlayCmd()}
+                aria-label="Copiar comando overlay"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-white/10 bg-white/5 text-zinc-200 hover:bg-cyan-400/20 hover:text-cyan-200"
+              >
+                {copiedCmd ? <Check size={12} weight="bold" /> : <Copy size={12} />}
+              </button>
             </div>
-            <p className="text-[10px] text-zinc-500">
-              Instale <code className="text-zinc-300">pip install pywebview</code> para fundo 100%
-              transparente sem janela; sem pywebview abre janela compacta automática.
+            <p className="text-[10px] leading-relaxed text-zinc-400">
+              No Linux abre <strong>nativo 100% transparente sem bordas e sempre no topo</strong>{" "}
+              (GTK3/WebKit2 — zero instalação, também via <code className="text-cyan-300">npm run overlay</code>).
+              No Windows use <code className="text-zinc-300">pip install pywebview</code>.
             </p>
           </div>
         </div>
@@ -328,17 +436,59 @@ export function PcIntegrationsPanel({
         </div>
       </div>
 
-      {/* 2. AI BRAIN & VOICE API KEYS (100% Free Providers Optional) */}
-      <div className="space-y-3 rounded-3xl border border-emerald-400/25 bg-emerald-500/[0.04] p-5">
-        <div className="flex items-center gap-2">
-          <Key size={20} className="text-emerald-400" />
-          <h2 className="text-sm font-semibold text-white">APIs de Inteligência & Voz (Opcional)</h2>
+      {/* 2. AI BRAIN & VOICE API KEYS (100% Free Providers — Auto-Activates on Paste!) */}
+      <div
+        data-testid="pc-ai-brain-card"
+        className="space-y-3 rounded-3xl border border-emerald-400/25 bg-emerald-500/[0.04] p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Key size={20} className="text-emerald-400" />
+            <h2 className="text-sm font-semibold text-white">Cérebro Inteligente IA (Grátis)</h2>
+          </div>
+          <span
+            data-testid="pc-ai-status-badge"
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${
+              activeProviderHasKey
+                ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-200"
+                : "border-amber-400/40 bg-amber-500/15 text-amber-200"
+            }`}
+          >
+            <Sparkle size={11} weight="fill" />
+            {activeProviderHasKey
+              ? `IA Ativa: ${settings.llmProvider.toUpperCase()}`
+              : "Modo Local (Cole 1 chave grátis)"}
+          </span>
         </div>
+
+        <p className="text-xs leading-relaxed text-zinc-300">
+          Para conversar como assistente completa com raciocínio livre + memória + agenda, cole{" "}
+          <strong>apenas 1 chave gratuita</strong> abaixo (ativa na hora e fica 100% local neste
+          aparelho):{" "}
+          <a
+            href="https://aistudio.google.com/apikey"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-cyan-300 underline underline-offset-2 hover:text-cyan-200"
+          >
+            Gemini Grátis
+          </a>{" "}
+          ou{" "}
+          <a
+            href="https://console.groq.com/keys"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-emerald-300 underline underline-offset-2 hover:text-emerald-200"
+          >
+            Groq Grátis
+          </a>
+          .
+        </p>
 
         <div className="grid grid-cols-5 gap-1.5">
           {(
             [
-              { id: "demo", label: "Demo" },
+              { id: "demo", label: "Local" },
               { id: "gemini", label: "Gemini" },
               { id: "groq", label: "Groq" },
               { id: "openrouter", label: "OpenR." },
@@ -363,43 +513,65 @@ export function PcIntegrationsPanel({
         <div className="space-y-2">
           <input
             type="password"
+            data-testid="pc-gemini-key-input"
             value={settings.apiKeys.gemini}
-            onChange={(e) =>
+            onChange={(e) => {
+              const val = e.target.value;
               onUpdateSettings({
                 ...settings,
-                apiKeys: { ...settings.apiKeys, gemini: e.target.value },
-              })
-            }
-            placeholder="Gemini API Key grátis (IA + Voz Studio 2.5)"
+                llmProvider: val.trim() ? "gemini" : settings.llmProvider,
+                apiKeys: { ...settings.apiKeys, gemini: val },
+              });
+            }}
+            placeholder="Cole Gemini API Key grátis (AIza...) — ativa Gemini 2.5 Flash automático"
             className="min-h-[40px] w-full rounded-xl border border-white/15 bg-black/50 px-3 text-xs text-white outline-none focus:border-emerald-400"
           />
           <input
             type="password"
+            data-testid="pc-groq-key-input"
             value={settings.apiKeys.groq}
-            onChange={(e) =>
+            onChange={(e) => {
+              const val = e.target.value;
               onUpdateSettings({
                 ...settings,
-                apiKeys: { ...settings.apiKeys, groq: e.target.value },
-              })
-            }
-            placeholder="Groq API Key grátis (Llama 3.3 ultrarrápido + Whisper)"
+                llmProvider: val.trim() ? "groq" : settings.llmProvider,
+                apiKeys: { ...settings.apiKeys, groq: val },
+              });
+            }}
+            placeholder="Cole Groq API Key grátis (gsk_...) — ativa Llama 3.3 70B automático"
             className="min-h-[40px] w-full rounded-xl border border-white/15 bg-black/50 px-3 text-xs text-white outline-none focus:border-emerald-400"
           />
           <input
             type="password"
             value={settings.apiKeys.openrouter}
-            onChange={(e) =>
+            onChange={(e) => {
+              const val = e.target.value;
               onUpdateSettings({
                 ...settings,
-                apiKeys: { ...settings.apiKeys, openrouter: e.target.value },
-              })
-            }
-            placeholder="OpenRouter API Key (modelos grátis/personalizados)"
+                llmProvider: val.trim() ? "openrouter" : settings.llmProvider,
+                apiKeys: { ...settings.apiKeys, openrouter: val },
+              });
+            }}
+            placeholder="OpenRouter API Key (sk-or-... modelos grátis/personalizados)"
             className="min-h-[40px] w-full rounded-xl border border-white/15 bg-black/50 px-3 text-xs text-white outline-none focus:border-emerald-400"
           />
         </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            data-testid="pc-test-ai-btn"
+            disabled={testingAi}
+            onClick={() => void handleTestAiBrain()}
+            className="min-h-[36px] rounded-xl bg-emerald-400 px-3.5 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-300 disabled:opacity-50"
+          >
+            {testingAi ? "Testando..." : "Testar Cérebro IA"}
+          </button>
+          {aiStatus && <span className="font-mono text-[11px] text-zinc-200">{aiStatus}</span>}
+        </div>
         <p className="text-[10px] text-zinc-500">
-          Chaves ficam salvas apenas localmente neste navegador. Sem chave, o modo Demo + Voz Neural 96k já funciona grátis.
+          Privacidade: chaves API ficam 100% locais no aparelho (nunca enviadas ao servidor de
+          sync). Sem chave, o Modo Local ainda grava memórias, agenda, tarefas e controla tudo.
         </p>
       </div>
 

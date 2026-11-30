@@ -32,6 +32,7 @@ const ChatRequestSchema = z.object({
   ollamaBaseUrl: z.string().optional().default("http://127.0.0.1:11434/v1"),
   language: z.enum(["pt-BR", "en-US"]).default("pt-BR"),
   personaId: z.enum(["openbot", "gamer", "sarcastic", "jarvis", "zen"]).default("openbot"),
+  localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   memorySummary: z.string().optional().default(""),
   messages: z.array(ChatMessageInputSchema).min(1),
   pendingToolResults: z
@@ -118,8 +119,17 @@ export async function POST(req: Request): Promise<Response> {
     );
 
     const persona = PERSONA_PRESETS[input.personaId];
+    const nowLocal = new Date();
+    const todayIso =
+      input.localDate ||
+      `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, "0")}-${String(nowLocal.getDate()).padStart(2, "0")}`;
+    const liveContextLine =
+      input.language === "pt-BR"
+        ? `Data atual de referência: ${todayIso}. Sempre que o usuário compartilhar dados pessoais, preferências ou pedir para lembrar/gravar algo, chame save_memory imediatamente. Sempre que mencionar compromissos com data/horário, chame manage_agenda (action: "add"). Sempre consulte a memória/agenda abaixo ao responder.`
+        : `Current reference date: ${todayIso}. Whenever the user shares personal info, preferences, or asks to remember something, call save_memory immediately. Whenever they mention scheduled appointments, call manage_agenda (action: "add"). Always use the memory and agenda below when replying.`;
     const systemParts = [
       persona.systemPrompt[input.language],
+      liveContextLine,
       input.memorySummary.trim(),
     ].filter(Boolean);
 
@@ -132,6 +142,8 @@ export async function POST(req: Request): Promise<Response> {
         input.personaId,
         input.language,
         input.pendingToolResults,
+        input.memorySummary,
+        input.messages,
       );
 
       const stream = new ReadableStream({
