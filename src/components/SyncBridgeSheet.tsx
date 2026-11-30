@@ -41,10 +41,11 @@ export function SyncBridgeSheet({
   onSendRemoteSpeak,
 }: SyncBridgeSheetProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [joinCode, setJoinCode] = useState(sync.roomCode);
+  const [draftCode, setDraftCode] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
   const [copied, setCopied] = useState(false);
   const [remoteText, setRemoteText] = useState("");
+  const joinCode = draftCode ?? sync.roomCode;
   const t = UI_COPY[language];
 
   useEffect(() => {
@@ -83,13 +84,14 @@ export function SyncBridgeSheet({
 
   const handleCreateRoom = () => {
     const code = generateRoomCode();
-    setJoinCode(code);
+    setDraftCode(null);
     onUpdateSync({ ...sync, enabled: true, roomCode: code });
   };
 
   const handleJoinRoom = () => {
     const clean = joinCode.trim().toUpperCase();
     if (clean.length < 6) return;
+    setDraftCode(null);
     onUpdateSync({ ...sync, enabled: true, roomCode: clean });
   };
 
@@ -110,6 +112,7 @@ export function SyncBridgeSheet({
       aria-labelledby="sync-sheet-title"
       onClose={() => {
         if (dialogRef.current) dialogRef.current.returnValue = "";
+        setDraftCode(null);
         onClose();
       }}
       onClick={(e) => {
@@ -196,7 +199,7 @@ export function SyncBridgeSheet({
               type="text"
               data-testid="sync-room-input"
               value={joinCode}
-              onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+              onChange={(e) => setDraftCode(e.target.value.toUpperCase())}
               placeholder="KORA-XXXX-XXXX"
               className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 font-mono text-sm uppercase tracking-wider text-zinc-100 outline-none focus:border-cyan-400"
             />

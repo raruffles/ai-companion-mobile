@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
+  AgendaEvent,
   AvatarEntry,
   CameraFraming,
   ChatMessage,
@@ -14,13 +15,16 @@ import type {
   SyncRemoteCommand,
   SyncSnapshotPayload,
 } from "@/types/companion";
+import { buildCharacterTtsOptions } from "@/lib/chat-runner";
 import { PERSONA_PRESETS } from "@/lib/personas";
 import {
+  listAgendaEvents,
   listMemories,
   listMessages,
   listNotes,
   listTasks,
   listTimers,
+  mergeAgendaEvents,
   mergeMemories,
   mergeMessages,
   mergeNotes,
@@ -41,6 +45,7 @@ interface UseCompanionSyncParams {
   setMemories: (mems: MemoryFact[]) => void;
   setNotes: (notes: CompanionNote[]) => void;
   setTasks: (tasks: CompanionTask[]) => void;
+  setAgendaEvents: (events: AgendaEvent[]) => void;
   setTimers: (timers: CompanionTimer[]) => void;
   setSubtitle: (text: string) => void;
   showToast: (msg: string) => void;
@@ -59,6 +64,7 @@ export function useCompanionSync({
   setMemories,
   setNotes,
   setTasks,
+  setAgendaEvents,
   setTimers,
   setSubtitle,
   showToast,
@@ -76,11 +82,12 @@ export function useCompanionSync({
   useEffect(() => {
     const client = new CompanionSyncClient({
       getLocalSnapshot: async (): Promise<SyncSnapshotPayload> => {
-        const [msgs, mems, nts, tks, tms] = await Promise.all([
+        const [msgs, mems, nts, tks, ags, tms] = await Promise.all([
           listMessages(80),
           listMemories(),
           listNotes(),
           listTasks(),
+          listAgendaEvents(),
           listTimers(),
         ]);
         const cur = settingsRef.current;
@@ -89,6 +96,7 @@ export function useCompanionSync({
           memories: mems,
           notes: nts,
           tasks: tks,
+          agendaEvents: ags,
           timers: tms,
           appearance: cur.sync.syncAppearance
             ? {
@@ -101,17 +109,19 @@ export function useCompanionSync({
         };
       },
       onRemoteSnapshot: async (remote) => {
-        const [msgs, mems, nts, tks, tms] = await Promise.all([
+        const [msgs, mems, nts, tks, ags, tms] = await Promise.all([
           mergeMessages(remote.messages ?? []),
           mergeMemories(remote.memories ?? []),
           mergeNotes(remote.notes ?? []),
           mergeTasks(remote.tasks ?? []),
+          mergeAgendaEvents(remote.agendaEvents ?? []),
           mergeTimers(remote.timers ?? []),
         ]);
         setMessages(msgs);
         setMemories(mems);
         setNotes(nts);
         setTasks(tks);
+        setAgendaEvents(ags);
         setTimers(tms);
 
         const cur = settingsRef.current;
@@ -134,15 +144,9 @@ export function useCompanionSync({
         if (cmd.kind === "speak") {
           const cur = settingsRef.current;
           const persona = PERSONA_PRESETS[cur.personaId] ?? PERSONA_PRESETS.openbot;
+          const av = avatarsRef.current.find((a) => a.id === cur.avatarId);
           setSubtitle(cmd.payload);
-          ttsRef.current?.enqueue(cmd.payload, {
-            provider: cur.ttsProvider,
-            voice: cur.ttsVoice,
-            language: cur.language,
-            rate: persona.speechRate,
-            pitch: persona.speechPitch,
-            kokoroUrl: cur.kokoroUrl,
-          });
+          ttsRef.current?.enqueue(cmd.payload, buildCharacterTtsOptions(cur, av, persona));
         } else if (cmd.kind === "prompt") {
           showToast(`PC (${cmd.fromLabel}): ${cmd.payload.slice(0, 42)}`);
           onRemotePrompt(cmd.payload);
@@ -160,6 +164,7 @@ export function useCompanionSync({
     avatarsRef,
     onControlCommand,
     onRemotePrompt,
+    setAgendaEvents,
     setMemories,
     setMessages,
     setNotes,

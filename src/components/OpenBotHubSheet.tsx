@@ -2,13 +2,18 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  Calculator,
+  CalendarPlus,
   Check,
-  CloudSun,
+  CloudRain,
   Desktop,
+  DownloadSimple,
+  GameController,
   MapPin,
   Plus,
   Robot,
+  SpeakerHigh,
+  SpeakerSlash,
+  Sun,
   SunHorizon,
   Timer,
   Trash,
@@ -16,14 +21,25 @@ import {
   X,
   YoutubeLogo,
 } from "@phosphor-icons/react";
-import type { CompanionTask, LanguageCode } from "@/types/companion";
+import type {
+  AgendaEvent,
+  AmbientSoundId,
+  CompanionSettings,
+  CompanionTask,
+  LanguageCode,
+} from "@/types/companion";
+import { exportAgendaToIcs, getTodayIsoDate } from "@/lib/storage";
 import { UI_COPY } from "@/lib/i18n";
 
 interface OpenBotHubSheetProps {
   open: boolean;
   language: LanguageCode;
+  settings: CompanionSettings;
   tasks: CompanionTask[];
+  agendaEvents: AgendaEvent[];
   onClose: () => void;
+  onUpdateSettings: (next: CompanionSettings) => void;
+  onToggleGamingMode: () => void;
   onAddTask: (input: {
     title: string;
     priority: CompanionTask["priority"];
@@ -31,6 +47,9 @@ interface OpenBotHubSheetProps {
   }) => void;
   onToggleTask: (id: string) => void;
   onDeleteTask: (id: string) => void;
+  onAddAgendaEvent: (input: { title: string; date: string; time: string }) => void;
+  onDeleteAgendaEvent: (id: string) => void;
+  onStartQuickTimer: (seconds: number, label: string) => void;
   onRunAgentPrompt: (prompt: string) => void;
   onOpenSync: () => void;
 }
@@ -38,11 +57,18 @@ interface OpenBotHubSheetProps {
 export function OpenBotHubSheet({
   open,
   language,
+  settings,
   tasks,
+  agendaEvents,
   onClose,
+  onUpdateSettings,
+  onToggleGamingMode,
   onAddTask,
   onToggleTask,
   onDeleteTask,
+  onAddAgendaEvent,
+  onDeleteAgendaEvent,
+  onStartQuickTimer,
   onRunAgentPrompt,
   onOpenSync,
 }: OpenBotHubSheetProps) {
@@ -50,6 +76,9 @@ export function OpenBotHubSheet({
   const [title, setTitle] = useState("");
   const [dueTime, setDueTime] = useState("");
   const [priority, setPriority] = useState<CompanionTask["priority"]>("medium");
+  const [evTitle, setEvTitle] = useState("");
+  const [evDate, setEvDate] = useState(getTodayIsoDate);
+  const [evTime, setEvTime] = useState("15:00");
   const t = UI_COPY[language];
 
   useEffect(() => {
@@ -62,62 +91,19 @@ export function OpenBotHubSheet({
     }
   }, [open]);
 
-  const routines =
-    language === "pt-BR"
-      ? [
-          {
-            id: "briefing",
-            icon: SunHorizon,
-            label: "Resumo do Dia",
-            prompt: "Resumo do meu dia",
-          },
-          {
-            id: "weather",
-            icon: CloudSun,
-            label: "Clima Agora",
-            prompt: "Como está o clima em São Paulo?",
-          },
-          {
-            id: "focus",
-            icon: Timer,
-            label: "Foco 25 min",
-            prompt: "Inicia um timer de 25 minutos para foco",
-          },
-          {
-            id: "calc",
-            icon: Calculator,
-            label: "Dólar Hoje",
-            prompt: "Quanto é 100 dólares em reais?",
-          },
-        ]
-      : [
-          {
-            id: "briefing",
-            icon: SunHorizon,
-            label: "Daily Briefing",
-            prompt: "Give me my daily briefing",
-          },
-          {
-            id: "weather",
-            icon: CloudSun,
-            label: "Live Weather",
-            prompt: "What's the weather in São Paulo?",
-          },
-          {
-            id: "focus",
-            icon: Timer,
-            label: "25m Focus",
-            prompt: "Start a 25 minute focus timer",
-          },
-          {
-            id: "calc",
-            icon: Calculator,
-            label: "USD → BRL",
-            prompt: "Convert 100 USD to BRL",
-          },
-        ];
+  const handleExportIcs = () => {
+    const ics = exportAgendaToIcs(agendaEvents);
+    const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "kora-agenda.ics";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const pendingCount = tasks.filter((item) => !item.done).length;
+  const volPct = settings.muted ? 0 : Math.round(settings.masterVolume * 100);
 
   return (
     <dialog
@@ -137,7 +123,7 @@ export function OpenBotHubSheet({
           <div className="flex items-center gap-2">
             <Robot size={20} className="text-emerald-400" weight="duotone" />
             <h1 id="openbot-hub-title" className="text-base font-semibold">
-              {t.openBotTitle}
+              {language === "pt-BR" ? "Central Alexa & Razer • Agenda" : "Alexa & Razer • Agenda"}
             </h1>
           </div>
           <button
@@ -150,30 +136,218 @@ export function OpenBotHubSheet({
           </button>
         </div>
 
-        {/* Daily Routines */}
+        {/* Alexa / Google / Razer Quick Hardware & Audio Controls */}
+        <div className="mb-5 space-y-3 rounded-2xl border border-emerald-400/25 bg-emerald-400/[0.04] p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-mono uppercase tracking-wider text-emerald-300">
+              {language === "pt-BR" ? "Controles Alexa & Razer" : "Alexa & Razer Controls"}
+            </span>
+            <button
+              type="button"
+              data-testid="hub-razer-toggle"
+              onClick={onToggleGamingMode}
+              className={`flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition ${
+                settings.gamingMode
+                  ? "bg-emerald-400 text-zinc-950"
+                  : "border border-emerald-400/40 bg-emerald-400/10 text-emerald-200"
+              }`}
+            >
+              <GameController size={15} weight="bold" />
+              <span>{settings.gamingMode ? "Razer ON" : "Modo Gamer"}</span>
+            </button>
+          </div>
+
+          {/* Volume Slider */}
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ ...settings, muted: !settings.muted })}
+              aria-label="Toggle mute"
+              className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-white/10 bg-black/40 text-cyan-300"
+            >
+              {settings.muted ? <SpeakerSlash size={17} className="text-rose-400" /> : <SpeakerHigh size={17} />}
+            </button>
+            <div className="flex-1">
+              <div className="mb-0.5 flex justify-between text-[11px] text-zinc-400">
+                <span>{language === "pt-BR" ? "Volume da Voz & Som" : "Master Volume"}</span>
+                <span className="font-mono text-zinc-200">{volPct}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={volPct}
+                onChange={(e) => {
+                  const v = Number(e.target.value) / 100;
+                  onUpdateSettings({ ...settings, masterVolume: v, muted: v <= 0.01 });
+                }}
+                className="w-full accent-emerald-400"
+              />
+            </div>
+          </div>
+
+          {/* Brightness Slider */}
+          <div className="flex items-center gap-2.5">
+            <div className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-white/10 bg-black/40 text-amber-300">
+              <Sun size={17} />
+            </div>
+            <div className="flex-1">
+              <div className="mb-0.5 flex justify-between text-[11px] text-zinc-400">
+                <span>{language === "pt-BR" ? "Brilho / Dimmer Noturno" : "Screen Brightness"}</span>
+                <span className="font-mono text-zinc-200">
+                  {Math.round(settings.screenBrightness * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={35}
+                max={100}
+                step={5}
+                value={Math.round(settings.screenBrightness * 100)}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    ...settings,
+                    screenBrightness: Number(e.target.value) / 100,
+                  })
+                }
+                className="w-full accent-amber-400"
+              />
+            </div>
+          </div>
+
+          {/* Ambient Soundscape + Game Cooldown Timers */}
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            {(
+              [
+                { id: "off", label: language === "pt-BR" ? "Som Off" : "Off" },
+                { id: "rain", label: language === "pt-BR" ? "Chuva" : "Rain" },
+                { id: "cyber-focus", label: "Cyber Focus" },
+              ] as Array<{ id: AmbientSoundId; label: string }>
+            ).map((amb) => (
+              <button
+                key={amb.id}
+                type="button"
+                onClick={() => onUpdateSettings({ ...settings, ambientSound: amb.id })}
+                className={`flex min-h-[34px] items-center gap-1 rounded-xl border px-2.5 text-xs font-medium ${
+                  settings.ambientSound === amb.id
+                    ? "border-cyan-400/60 bg-cyan-400/15 text-cyan-200"
+                    : "border-white/10 bg-black/30 text-zinc-300"
+                }`}
+              >
+                {amb.id === "rain" && <CloudRain size={14} />}
+                <span>{amb.label}</span>
+              </button>
+            ))}
+
+            <button
+              type="button"
+              onClick={() => onStartQuickTimer(90, "Respawn / Buff 90s")}
+              className="ml-auto flex min-h-[34px] items-center gap-1 rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-2.5 text-xs text-emerald-200"
+            >
+              <Timer size={14} />
+              <span>+90s Game</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Agenda / Calendar Appointments */}
         <div className="mb-5">
-          <span className="mb-2 block text-xs font-mono uppercase tracking-wider text-zinc-400">
-            {language === "pt-BR" ? "Rotinas 1-Toque" : "1-Tap Daily Routines"}
-          </span>
-          <div className="grid grid-cols-2 gap-2">
-            {routines.map((r) => {
-              const Icon = r.icon;
-              return (
-                <button
-                  key={r.id}
-                  type="button"
-                  data-testid={`routine-${r.id}`}
-                  onClick={() => {
-                    onClose();
-                    onRunAgentPrompt(r.prompt);
-                  }}
-                  className="flex min-h-[48px] items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.03] px-3 text-left text-xs font-medium text-zinc-100 transition hover:border-emerald-400/50 active:scale-[0.98]"
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
+              {language === "pt-BR"
+                ? `Agenda & Compromissos (${agendaEvents.length})`
+                : `Calendar Agenda (${agendaEvents.length})`}
+            </span>
+            {agendaEvents.length > 0 && (
+              <button
+                type="button"
+                onClick={handleExportIcs}
+                className="flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 text-[11px] text-cyan-300"
+              >
+                <DownloadSimple size={13} />
+                <span>.ICS</span>
+              </button>
+            )}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!evTitle.trim()) return;
+              onAddAgendaEvent({ title: evTitle.trim(), date: evDate, time: evTime });
+              setEvTitle("");
+            }}
+            className="mb-2.5 space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3"
+          >
+            <input
+              type="text"
+              data-testid="new-agenda-input"
+              value={evTitle}
+              onChange={(e) => setEvTitle(e.target.value)}
+              placeholder={
+                language === "pt-BR"
+                  ? "Ex.: Reunião, Dentista, Treino com o time..."
+                  : "e.g., Team standup, Dentist, Ranked match..."
+              }
+              className="min-h-[40px] w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none focus:border-cyan-400"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="date"
+                aria-label="Event date"
+                value={evDate}
+                onChange={(e) => setEvDate(e.target.value)}
+                className="min-h-[38px] rounded-xl border border-white/15 bg-zinc-900 px-2 text-xs text-zinc-200 outline-none"
+              />
+              <input
+                type="time"
+                aria-label="Event time"
+                value={evTime}
+                onChange={(e) => setEvTime(e.target.value)}
+                className="min-h-[38px] rounded-xl border border-white/15 bg-zinc-900 px-2 text-xs text-zinc-200 outline-none"
+              />
+              <button
+                type="submit"
+                data-testid="add-agenda-btn"
+                className="ml-auto flex min-h-[38px] items-center gap-1 rounded-xl bg-cyan-400 px-3 text-xs font-semibold text-zinc-950"
+              >
+                <CalendarPlus size={15} weight="bold" />
+                <span>{language === "pt-BR" ? "Agendar" : "Schedule"}</span>
+              </button>
+            </div>
+          </form>
+
+          <div className="space-y-1.5">
+            {agendaEvents.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-white/10 py-3 text-center text-xs text-zinc-500">
+                {language === "pt-BR"
+                  ? "Sem compromissos — adicione acima ou diga 'agendar reunião às 18h'."
+                  : "No events — add above or say 'schedule meeting at 18:00'."}
+              </p>
+            ) : (
+              agendaEvents.map((ev) => (
+                <div
+                  key={ev.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-cyan-400/20 bg-cyan-400/[0.04] px-3 py-2 text-xs"
                 >
-                  <Icon size={18} className="shrink-0 text-emerald-400" weight="duotone" />
-                  <span>{r.label}</span>
-                </button>
-              );
-            })}
+                  <div className="min-w-0">
+                    <span className="block truncate font-medium text-zinc-100">{ev.title}</span>
+                    <span className="font-mono text-[10px] text-cyan-300">
+                      {ev.date} • {ev.time}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Delete event"
+                    onClick={() => onDeleteAgendaEvent(ev.id)}
+                    className="flex min-h-[36px] min-w-[36px] items-center justify-center text-zinc-400 hover:text-rose-400"
+                  >
+                    <Trash size={15} />
+                  </button>
+                </div>
+              ))
+            )}
           </div>
         </div>
 
@@ -185,6 +359,17 @@ export function OpenBotHubSheet({
                 ? `Tarefas do Dia (${pendingCount} pendentes)`
                 : `Daily Tasks (${pendingCount} pending)`}
             </span>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onRunAgentPrompt(language === "pt-BR" ? "Resumo do meu dia" : "Daily briefing");
+              }}
+              className="flex items-center gap-1 text-xs text-emerald-300 hover:underline"
+            >
+              <SunHorizon size={14} />
+              <span>{language === "pt-BR" ? "Ouvir Resumo" : "Speak Briefing"}</span>
+            </button>
           </div>
 
           <form
@@ -199,7 +384,7 @@ export function OpenBotHubSheet({
               setTitle("");
               setDueTime("");
             }}
-            className="mb-3 space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3"
+            className="mb-2.5 space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3"
           >
             <input
               type="text"
@@ -211,7 +396,7 @@ export function OpenBotHubSheet({
                   ? "Ex.: Revisar deploy, academia, pagar conta..."
                   : "e.g., Review deploy, gym, pay bill..."
               }
-              className="min-h-[42px] w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none focus:border-emerald-400"
+              className="min-h-[40px] w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none focus:border-emerald-400"
             />
             <div className="flex flex-wrap items-center gap-2">
               <input
@@ -219,13 +404,13 @@ export function OpenBotHubSheet({
                 aria-label="Due time"
                 value={dueTime}
                 onChange={(e) => setDueTime(e.target.value)}
-                className="min-h-[40px] rounded-xl border border-white/15 bg-zinc-900 px-2.5 text-xs text-zinc-200 outline-none focus:border-emerald-400"
+                className="min-h-[38px] rounded-xl border border-white/15 bg-zinc-900 px-2.5 text-xs text-zinc-200 outline-none"
               />
               <select
                 aria-label="Priority"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as CompanionTask["priority"])}
-                className="min-h-[40px] rounded-xl border border-white/15 bg-zinc-900 px-2.5 text-xs text-zinc-200 outline-none"
+                className="min-h-[38px] rounded-xl border border-white/15 bg-zinc-900 px-2.5 text-xs text-zinc-200 outline-none"
               >
                 <option value="low">{language === "pt-BR" ? "Baixa" : "Low"}</option>
                 <option value="medium">{language === "pt-BR" ? "Média" : "Medium"}</option>
@@ -234,7 +419,7 @@ export function OpenBotHubSheet({
               <button
                 type="submit"
                 data-testid="add-task-btn"
-                className="ml-auto flex min-h-[40px] items-center gap-1 rounded-xl bg-emerald-400 px-3.5 text-xs font-semibold text-zinc-950"
+                className="ml-auto flex min-h-[38px] items-center gap-1 rounded-xl bg-emerald-400 px-3 text-xs font-semibold text-zinc-950"
               >
                 <Plus size={15} weight="bold" />
                 <span>{language === "pt-BR" ? "Adicionar" : "Add"}</span>
@@ -243,133 +428,90 @@ export function OpenBotHubSheet({
           </form>
 
           <div className="space-y-1.5">
-            {tasks.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-white/10 py-4 text-center text-xs text-zinc-500">
-                {language === "pt-BR"
-                  ? "Sem tarefas ainda — adicione acima ou peça por voz."
-                  : "No tasks yet — add one above or speak naturally."}
-              </p>
-            ) : (
-              tasks.map((task) => (
-                <div
-                  key={task.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs"
+            {tasks.map((task) => (
+              <div
+                key={task.id}
+                className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs"
+              >
+                <button
+                  type="button"
+                  onClick={() => onToggleTask(task.id)}
+                  className="flex min-h-[36px] flex-1 items-center gap-2 text-left"
                 >
-                  <button
-                    type="button"
-                    onClick={() => onToggleTask(task.id)}
-                    className="flex min-h-[36px] flex-1 items-center gap-2 text-left"
+                  <span
+                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                      task.done
+                        ? "border-emerald-400 bg-emerald-400 text-zinc-950"
+                        : "border-zinc-500"
+                    }`}
                   >
-                    <span
-                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                        task.done
-                          ? "border-emerald-400 bg-emerald-400 text-zinc-950"
-                          : "border-zinc-500"
-                      }`}
-                    >
-                      {task.done && <Check size={12} weight="bold" />}
-                    </span>
-                    <div className="min-w-0">
-                      <span
-                        className={`block truncate ${
-                          task.done ? "text-zinc-500 line-through" : "text-zinc-100"
-                        }`}
-                      >
-                        {task.title}
-                      </span>
-                      <div className="flex items-center gap-1.5 text-[10px] font-mono text-zinc-400">
-                        {task.dueTime && <span>{task.dueTime}</span>}
-                        <span
-                          className={
-                            task.priority === "high"
-                              ? "text-rose-400"
-                              : task.priority === "medium"
-                                ? "text-amber-300"
-                                : "text-zinc-500"
-                          }
-                        >
-                          {task.priority.toUpperCase()}
-                        </span>
-                      </div>
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Delete task"
-                    onClick={() => onDeleteTask(task.id)}
-                    className="flex min-h-[36px] min-w-[36px] items-center justify-center text-zinc-400 hover:text-rose-400"
+                    {task.done && <Check size={12} weight="bold" />}
+                  </span>
+                  <span
+                    className={`truncate ${task.done ? "text-zinc-500 line-through" : "text-zinc-100"}`}
                   >
-                    <Trash size={15} />
-                  </button>
-                </div>
-              ))
-            )}
+                    {task.title}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Delete task"
+                  onClick={() => onDeleteTask(task.id)}
+                  className="flex min-h-[36px] min-w-[36px] items-center justify-center text-zinc-400 hover:text-rose-400"
+                >
+                  <Trash size={15} />
+                </button>
+              </div>
+            ))}
           </div>
         </div>
 
-        {/* Mobile Open Bot Quick App Actions */}
-        <div>
-          <span className="mb-2 block text-xs font-mono uppercase tracking-wider text-zinc-400">
-            {language === "pt-BR" ? "Ações Rápidas Celular & PC" : "Mobile & PC Quick Launchers"}
-          </span>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onRunAgentPrompt(
-                  language === "pt-BR"
-                    ? "Abrir WhatsApp dizendo oi"
-                    : "Open WhatsApp saying hello",
-                );
-              }}
-              className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl border border-white/10 bg-white/[0.03] p-2 text-[11px] text-zinc-200 hover:border-emerald-400/50"
-            >
-              <WhatsappLogo size={18} className="text-emerald-400" />
-              <span>WhatsApp</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onRunAgentPrompt(
-                  language === "pt-BR"
-                    ? "Abrir no Maps cafeteria perto"
-                    : "Open Maps coffee nearby",
-                );
-              }}
-              className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl border border-white/10 bg-white/[0.03] p-2 text-[11px] text-zinc-200 hover:border-cyan-400/50"
-            >
-              <MapPin size={18} className="text-cyan-400" />
-              <span>Maps</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onRunAgentPrompt(
-                  language === "pt-BR"
-                    ? "Abrir YouTube lo-fi focus"
-                    : "Open YouTube lo-fi focus",
-                );
-              }}
-              className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl border border-white/10 bg-white/[0.03] p-2 text-[11px] text-zinc-200 hover:border-rose-400/50"
-            >
-              <YoutubeLogo size={18} className="text-rose-400" />
-              <span>YouTube</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenSync();
-              }}
-              className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl border border-white/10 bg-white/[0.03] p-2 text-[11px] text-zinc-200 hover:border-cyan-400/50"
-            >
-              <Desktop size={18} className="text-cyan-300" />
-              <span>PC Bridge</span>
-            </button>
-          </div>
+        {/* Mobile & PC Quick Launchers */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onRunAgentPrompt(language === "pt-BR" ? "Abrir WhatsApp dizendo oi" : "Open WhatsApp");
+            }}
+            className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl border border-white/10 bg-white/[0.03] p-2 text-[11px] text-zinc-200 hover:border-emerald-400/50"
+          >
+            <WhatsappLogo size={18} className="text-emerald-400" />
+            <span>WhatsApp</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onRunAgentPrompt(language === "pt-BR" ? "Abrir no Maps cafeteria perto" : "Open Maps");
+            }}
+            className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl border border-white/10 bg-white/[0.03] p-2 text-[11px] text-zinc-200 hover:border-cyan-400/50"
+          >
+            <MapPin size={18} className="text-cyan-400" />
+            <span>Maps</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onRunAgentPrompt(language === "pt-BR" ? "Abrir YouTube lo-fi focus" : "Open YouTube");
+            }}
+            className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl border border-white/10 bg-white/[0.03] p-2 text-[11px] text-zinc-200 hover:border-rose-400/50"
+          >
+            <YoutubeLogo size={18} className="text-rose-400" />
+            <span>YouTube</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenSync();
+            }}
+            className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-2xl border border-cyan-400/40 bg-cyan-400/10 p-2 text-[11px] text-cyan-200"
+          >
+            <Desktop size={18} className="text-cyan-300" />
+            <span>Sync PC</span>
+          </button>
         </div>
       </div>
     </dialog>

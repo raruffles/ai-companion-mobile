@@ -1,4 +1,4 @@
-import type { LanguageCode, TTSProviderId } from "@/types/companion";
+import type { LanguageCode, TTSProviderId, VoiceFxMode } from "@/types/companion";
 import type { AudioLipSyncAnalyzer } from "./lip-sync";
 import { sanitizeTextForSpeech } from "./sentence-splitter";
 
@@ -8,6 +8,10 @@ export interface TTSRequestOptions {
   language: LanguageCode;
   rate: number;
   pitch: string;
+  voiceFx?: Exclude<VoiceFxMode, "auto">;
+  webSpeechPitch?: number;
+  volume?: number;
+  muted?: boolean;
   kokoroUrl?: string;
 }
 
@@ -24,8 +28,10 @@ export class TTSQueueManager {
   private queue = new Map<number, QueuedSpeechItem>();
   private nextExpectedSequence = 0;
   private nextSubmitSequence = 0;
+  private drainGeneration = 0;
   private processing = false;
   private aborted = false;
+  private abortActivePlayback: (() => void) | null = null;
   private activeObjectUrls: string[] = [];
   private onSpeakingChange?: (speaking: boolean) => void;
   private idleResolvers: Array<() => void> = [];
@@ -52,6 +58,9 @@ export class TTSQueueManager {
   public enqueue(rawText: string, options: TTSRequestOptions): void {
     const clean = sanitizeTextForSpeech(rawText);
     if (!clean) return;
+    if (options.muted || (typeof options.volume === "number" && options.volume <= 0.01)) {
+      return;
+    }
     this.aborted = false;
 
     const sequence = this.nextSubmitSequence++;
@@ -104,21 +113,27 @@ export class TTSQueueManager {
   }
 
   private async drain(): Promise<void> {
+    const gen = ++this.drainGeneration;
     this.processing = true;
     this.onSpeakingChange?.(true);
 
     try {
-      while (!this.aborted && this.queue.has(this.nextExpectedSequence)) {
+      while (!this.aborted && gen === this.drainGeneration && this.queue.has(this.nextExpectedSequence)) {
         const item = this.queue.get(this.nextExpectedSequence)!;
         this.queue.delete(this.nextExpectedSequence);
         this.nextExpectedSequence++;
 
         const result = await item.audioPromise;
-        if (this.aborted) break;
+        if (this.aborted || gen !== this.drainGeneration) break;
+
+        // Respect live user mute / volume state instead of overwriting with stale queued snapshots
+        if (this.analyzer.isMuted()) {
+          continue;
+        }
 
         if (result.blobUrl) {
           await this.playAudioUrl(result.blobUrl).catch(async () => {
-            if (!this.aborted) {
+            if (!this.aborted && gen === this.drainGeneration && !this.analyzer.isMuted()) {
               await this.speakWithBrowserSynthesis(item.text, item.options);
             }
           });
@@ -127,12 +142,15 @@ export class TTSQueueManager {
         }
       }
     } finally {
-      this.processing = false;
-      this.analyzer.setSyntheticSpeech(false);
-      this.onSpeakingChange?.(false);
-      this.cleanupUrls();
-      for (const resolve of this.idleResolvers.splice(0)) {
-        resolve();
+      if (gen === this.drainGeneration) {
+        this.processing = false;
+        this.abortActivePlayback = null;
+        this.analyzer.setSyntheticSpeech(false);
+        this.onSpeakingChange?.(false);
+        this.cleanupUrls();
+        for (const resolve of this.idleResolvers.splice(0)) {
+          resolve();
+        }
       }
     }
   }
@@ -143,23 +161,44 @@ export class TTSQueueManager {
       this.analyzer.ensureContext();
       this.analyzer.setSyntheticSpeech(false);
 
+      let settled = false;
+      const cleanup = () => {
+        audio.removeEventListener("ended", onEnded);
+        audio.removeEventListener("error", onError);
+        audio.removeEventListener("abort", onEnded);
+        audio.removeEventListener("emptied", onEnded);
+        if (this.abortActivePlayback === onAbort) {
+          this.abortActivePlayback = null;
+        }
+      };
       const onEnded = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve();
+      };
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
         cleanup();
         resolve();
       };
       const onError = () => {
+        if (settled) return;
+        settled = true;
         cleanup();
         reject(new Error("Audio playback failed"));
       };
-      const cleanup = () => {
-        audio.removeEventListener("ended", onEnded);
-        audio.removeEventListener("error", onError);
-      };
 
+      this.abortActivePlayback = onAbort;
       audio.addEventListener("ended", onEnded);
       audio.addEventListener("error", onError);
+      audio.addEventListener("abort", onEnded);
+      audio.addEventListener("emptied", onEnded);
       audio.src = url;
       void audio.play().catch((err) => {
+        if (settled) return;
+        settled = true;
         cleanup();
         reject(err);
       });
@@ -171,15 +210,21 @@ export class TTSQueueManager {
     options: TTSRequestOptions,
   ): Promise<void> {
     return new Promise((resolve) => {
-      if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      if (typeof window === "undefined" || !("speechSynthesis" in window) || this.analyzer.isMuted()) {
         resolve();
         return;
+      }
+
+      if (options.voiceFx === "robot" || options.voiceFx === "cyber-ai") {
+        this.analyzer.playCharacterCue(options.voiceFx);
       }
 
       const synth = window.speechSynthesis;
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = options.language;
       utterance.rate = Math.min(1.4, Math.max(0.7, options.rate));
+      utterance.pitch = Math.min(1.6, Math.max(0.55, options.webSpeechPitch ?? 1));
+      utterance.volume = Math.min(1, Math.max(0, this.analyzer.getVolume()));
 
       const voices = synth.getVoices();
       const matched = voices.find((v) =>
@@ -188,22 +233,27 @@ export class TTSQueueManager {
       if (matched) utterance.voice = matched;
 
       let settled = false;
+      let safetyTimer = 0;
       const finish = () => {
         if (settled) return;
         settled = true;
+        window.clearTimeout(safetyTimer);
+        if (this.abortActivePlayback === finish) {
+          this.abortActivePlayback = null;
+        }
         this.analyzer.setSyntheticSpeech(false);
         resolve();
       };
 
+      this.abortActivePlayback = finish;
       utterance.onstart = () => {
         this.analyzer.setSyntheticSpeech(true);
       };
       utterance.onend = finish;
       utterance.onerror = finish;
 
-      // Safety timeout in case mobile WebView drops onend event
       const maxDurationMs = Math.min(20000, Math.max(3000, text.length * 140));
-      window.setTimeout(finish, maxDurationMs);
+      safetyTimer = window.setTimeout(finish, maxDurationMs);
 
       this.analyzer.setSyntheticSpeech(true);
       synth.speak(utterance);
@@ -221,8 +271,15 @@ export class TTSQueueManager {
 
   public stop(): void {
     this.aborted = true;
+    this.drainGeneration++;
+    this.processing = false;
     this.queue.clear();
     this.nextExpectedSequence = this.nextSubmitSequence;
+
+    const abortPlayback = this.abortActivePlayback;
+    this.abortActivePlayback = null;
+    abortPlayback?.();
+
     this.analyzer.setSyntheticSpeech(false);
 
     if (this.audioEl) {

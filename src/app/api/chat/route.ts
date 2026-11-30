@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import { z } from "zod";
 import { decideDemoResponse } from "@/lib/demo-brain";
 import { PERSONA_PRESETS } from "@/lib/personas";
+import { validateLocalServiceUrl } from "@/lib/safe-url";
 import { COMPANION_TOOL_SCHEMAS } from "@/lib/tools";
 import type { LLMProviderId } from "@/types/companion";
 
@@ -30,7 +31,7 @@ const ChatRequestSchema = z.object({
   apiKey: z.string().optional().default(""),
   ollamaBaseUrl: z.string().optional().default("http://127.0.0.1:11434/v1"),
   language: z.enum(["pt-BR", "en-US"]).default("pt-BR"),
-  personaId: z.enum(["openbot", "sarcastic", "jarvis", "zen"]).default("openbot"),
+  personaId: z.enum(["openbot", "razer", "sarcastic", "jarvis", "zen"]).default("openbot"),
   memorySummary: z.string().optional().default(""),
   messages: z.array(ChatMessageInputSchema).min(1),
   pendingToolResults: z
@@ -66,10 +67,15 @@ function resolveCredentials(
     return { activeProvider: "demo", apiKey: "" };
   }
   if (provider === "ollama") {
+    const rawTarget = ollamaBaseUrl || process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434/v1";
+    const validated = validateLocalServiceUrl(rawTarget);
+    if (!validated.ok) {
+      throw new Error(`Invalid Ollama URL: ${validated.error}`);
+    }
     return {
       activeProvider: "ollama",
       apiKey: "ollama",
-      baseURL: ollamaBaseUrl || process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434/v1",
+      baseURL: validated.url,
     };
   }
   const envKey =
@@ -206,15 +212,18 @@ export async function POST(req: Request): Promise<Response> {
       }),
     ];
 
-    const completion = await client.chat.completions.create({
-      model,
-      messages: formattedMessages,
-      tools: COMPANION_TOOL_SCHEMAS,
-      tool_choice: "auto",
-      stream: true,
-      temperature: 0.7,
-      max_tokens: 450,
-    });
+    const completion = await client.chat.completions.create(
+      {
+        model,
+        messages: formattedMessages,
+        tools: COMPANION_TOOL_SCHEMAS,
+        tool_choice: "auto",
+        stream: true,
+        temperature: 0.7,
+        max_tokens: 450,
+      },
+      { signal: req.signal },
+    );
 
     const stream = new ReadableStream({
       async start(controller) {

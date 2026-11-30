@@ -7,6 +7,7 @@ import {
   LinkSimple,
   MusicNotes,
   Shuffle,
+  SpeakerHigh,
   Trash,
   UploadSimple,
   X,
@@ -17,6 +18,7 @@ import type {
   EmotionTag,
   LanguageCode,
   PersonaId,
+  VoiceFxMode,
   VrmaClipId,
 } from "@/types/companion";
 import {
@@ -24,6 +26,7 @@ import {
   DEFAULT_APPEARANCE,
   RIM_COLOR_PRESETS,
   STUDIO_THEME_LIST,
+  VOICE_FX_OPTIONS,
 } from "@/lib/avatars";
 import { PERSONA_LIST } from "@/lib/personas";
 import { UI_COPY } from "@/lib/i18n";
@@ -35,11 +38,14 @@ interface AvatarPersonaSheetProps {
   activeAvatarId: string;
   activePersonaId: PersonaId;
   appearance: AvatarAppearanceConfig;
+  voiceFx: VoiceFxMode;
   musicReactive: boolean;
   onClose: () => void;
   onSelectAvatar: (avatarId: string) => void;
   onSelectPersona: (personaId: PersonaId) => void;
   onUpdateAppearance: (next: AvatarAppearanceConfig) => void;
+  onSelectVoiceFx: (fx: VoiceFxMode) => void;
+  onTestAvatarVoice: () => void;
   onPreviewEmotion: (emotion: EmotionTag) => void;
   onPreviewAction: (clip: VrmaClipId) => void;
   onRandomize: () => void;
@@ -69,11 +75,14 @@ export function AvatarPersonaSheet({
   activeAvatarId,
   activePersonaId,
   appearance,
+  voiceFx,
   musicReactive,
   onClose,
   onSelectAvatar,
   onSelectPersona,
   onUpdateAppearance,
+  onSelectVoiceFx,
+  onTestAvatarVoice,
   onPreviewEmotion,
   onPreviewAction,
   onRandomize,
@@ -171,7 +180,7 @@ export function AvatarPersonaSheet({
           </div>
         </div>
 
-        {/* Avatars Grid + Upload + URL */}
+        {/* Avatars Grid + Voice Style Badges + Upload + URL */}
         <div className="mb-5">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
@@ -223,7 +232,7 @@ export function AvatarPersonaSheet({
                   value={remoteUrl}
                   onChange={(e) => setRemoteUrl(e.target.value)}
                   placeholder="https://.../avatar.vrm"
-                  className="min-h-[40px] flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none focus:border-cyan-400"
+                  className="min-h-[40px] min-w-0 flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none focus:border-cyan-400"
                 />
                 <button
                   type="button"
@@ -234,7 +243,7 @@ export function AvatarPersonaSheet({
                     setRemoteUrl("");
                     setUrlFormOpen(false);
                   }}
-                  className="min-h-[40px] rounded-xl bg-cyan-400 px-3.5 text-xs font-semibold text-zinc-950"
+                  className="min-h-[40px] shrink-0 rounded-xl bg-cyan-400 px-3.5 text-xs font-semibold text-zinc-950"
                 >
                   {t.labels.save}
                 </button>
@@ -245,6 +254,8 @@ export function AvatarPersonaSheet({
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {avatars.map((avatar) => {
               const selected = avatar.id === activeAvatarId;
+              const isRobot =
+                avatar.voiceProfile?.fx === "robot" || avatar.voiceProfile?.fx === "cyber-ai";
               return (
                 <div
                   key={avatar.id}
@@ -258,18 +269,24 @@ export function AvatarPersonaSheet({
                     type="button"
                     data-testid={`select-avatar-${avatar.id}`}
                     onClick={() => onSelectAvatar(avatar.id)}
-                    className="flex min-h-[44px] flex-1 flex-col items-start justify-center text-left"
+                    className="flex min-h-[44px] min-w-0 flex-1 flex-col items-start justify-center text-left"
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className="h-2 w-2 rounded-full"
+                        className="h-2 w-2 shrink-0 rounded-full"
                         style={{ backgroundColor: avatar.accentHint }}
                       />
                       <span className="text-sm font-medium text-zinc-100">
                         {avatar.name}
                       </span>
-                      <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-mono text-zinc-300">
-                        {avatar.sizeLabel}
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] ${
+                          isRobot
+                            ? "bg-emerald-400/20 text-emerald-300"
+                            : "bg-white/10 text-zinc-300"
+                        }`}
+                      >
+                        {avatar.voiceProfile?.styleLabel[language] ?? avatar.sizeLabel}
                       </span>
                     </div>
                     <span className="mt-0.5 text-xs text-zinc-400">
@@ -296,7 +313,45 @@ export function AvatarPersonaSheet({
           </div>
         </div>
 
-        {/* Visual Customization Studio (Theme, Rim Light, Scale, Height, Angle, Moods) */}
+        {/* Character Voice Style & DSP Preview */}
+        <div className="mb-5 space-y-2.5 rounded-2xl border border-emerald-400/25 bg-emerald-400/[0.05] p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-mono uppercase tracking-wider text-emerald-300">
+              {language === "pt-BR" ? "Voz do Personagem (DSP)" : "Character Voice Style"}
+            </span>
+            <button
+              type="button"
+              data-testid="test-character-voice-btn"
+              onClick={onTestAvatarVoice}
+              className="flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl bg-emerald-400 px-3 text-xs font-semibold text-zinc-950 active:scale-[0.97]"
+            >
+              <SpeakerHigh size={15} weight="bold" />
+              <span>{language === "pt-BR" ? "Testar Voz" : "Test Voice"}</span>
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {VOICE_FX_OPTIONS.map((fx) => {
+              const selected = voiceFx === fx.id;
+              return (
+                <button
+                  key={fx.id}
+                  type="button"
+                  data-testid={`voice-fx-${fx.id}`}
+                  onClick={() => onSelectVoiceFx(fx.id)}
+                  className={`min-h-[38px] rounded-xl border px-2.5 text-xs font-medium transition ${
+                    selected
+                      ? "border-emerald-400/70 bg-emerald-400/20 text-emerald-100"
+                      : "border-white/10 bg-black/35 text-zinc-300"
+                  }`}
+                >
+                  {fx.label[language]}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Visual Customization Studio */}
         <div className="mb-5 space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
@@ -312,7 +367,6 @@ export function AvatarPersonaSheet({
             </button>
           </div>
 
-          {/* Studio Themes */}
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
             {STUDIO_THEME_LIST.map((th) => {
               const selected = appearance.studioTheme === th.id;
@@ -335,7 +389,7 @@ export function AvatarPersonaSheet({
                   }`}
                 >
                   <span
-                    className="h-2.5 w-2.5 rounded-full border border-white/30"
+                    className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/30"
                     style={{ backgroundColor: th.defaultRim }}
                   />
                   <span className="truncate">{th.label[language]}</span>
@@ -344,7 +398,6 @@ export function AvatarPersonaSheet({
             })}
           </div>
 
-          {/* Rim Light Colors */}
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs text-zinc-400">
               {language === "pt-BR" ? "Cor da Aura / Rim" : "Rim Glow Color"}
@@ -367,7 +420,6 @@ export function AvatarPersonaSheet({
             </div>
           </div>
 
-          {/* Sliders */}
           <div className="grid grid-cols-2 gap-3 pt-1">
             <label className="block text-xs text-zinc-400">
               <div className="mb-1 flex justify-between">
@@ -383,10 +435,7 @@ export function AvatarPersonaSheet({
                 step={0.05}
                 value={appearance.avatarScale}
                 onChange={(e) =>
-                  onUpdateAppearance({
-                    ...appearance,
-                    avatarScale: Number(e.target.value),
-                  })
+                  onUpdateAppearance({ ...appearance, avatarScale: Number(e.target.value) })
                 }
                 className="w-full accent-cyan-400"
               />
@@ -406,10 +455,7 @@ export function AvatarPersonaSheet({
                 step={0.05}
                 value={appearance.verticalOffset}
                 onChange={(e) =>
-                  onUpdateAppearance({
-                    ...appearance,
-                    verticalOffset: Number(e.target.value),
-                  })
+                  onUpdateAppearance({ ...appearance, verticalOffset: Number(e.target.value) })
                 }
                 className="w-full accent-cyan-400"
               />
@@ -427,10 +473,7 @@ export function AvatarPersonaSheet({
                 step={5}
                 value={appearance.rotationYDeg}
                 onChange={(e) =>
-                  onUpdateAppearance({
-                    ...appearance,
-                    rotationYDeg: Number(e.target.value),
-                  })
+                  onUpdateAppearance({ ...appearance, rotationYDeg: Number(e.target.value) })
                 }
                 className="w-full accent-cyan-400"
               />
@@ -450,17 +493,13 @@ export function AvatarPersonaSheet({
                 step={0.05}
                 value={appearance.lightIntensity}
                 onChange={(e) =>
-                  onUpdateAppearance({
-                    ...appearance,
-                    lightIntensity: Number(e.target.value),
-                  })
+                  onUpdateAppearance({ ...appearance, lightIntensity: Number(e.target.value) })
                 }
                 className="w-full accent-cyan-400"
               />
             </label>
           </div>
 
-          {/* Mood & Pose Live Trigger */}
           <div>
             <span className="mb-1.5 block text-[11px] text-zinc-400">
               {language === "pt-BR" ? "Testar Expressão & Pose" : "Preview Expression & Pose"}
@@ -486,7 +525,7 @@ export function AvatarPersonaSheet({
         {/* Personas */}
         <div className="mb-5">
           <span className="mb-2 block text-xs font-mono uppercase tracking-wider text-zinc-400">
-            Personality Presets
+            Personality & Gaming Presets
           </span>
           <div className="grid grid-cols-1 gap-2">
             {PERSONA_LIST.map((p) => {

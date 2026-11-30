@@ -1,4 +1,5 @@
 import type {
+  AvatarEntry,
   CompanionControlCommand,
   CompanionSettings,
   DeviceActionRequest,
@@ -7,6 +8,7 @@ import type {
   ToolInvocationRecord,
   VrmaClipId,
 } from "@/types/companion";
+import { resolveEffectiveVoiceFx } from "./avatars";
 import { StreamingEmotionParser } from "./emotion-parser";
 import { StreamingSentenceSplitter } from "./sentence-splitter";
 import { executeCompanionTool } from "./tools";
@@ -14,10 +16,12 @@ import type { TTSQueueManager, TTSRequestOptions } from "./tts-queue";
 
 export interface RunChatPipelineParams {
   settings: CompanionSettings;
+  avatar: AvatarEntry;
   persona: PersonaPreset;
   memorySummary: string;
   recentMessages: Array<{ role: "user" | "assistant"; content: string }>;
   tts: TTSQueueManager | null;
+  signal?: AbortSignal;
   onSubtitle: (text: string) => void;
   onEmotion: (emotion: EmotionTag) => void;
   onAction: (action: VrmaClipId) => void;
@@ -42,16 +46,23 @@ function getProviderApiKey(settings: CompanionSettings): string {
   return "";
 }
 
-function buildTtsOptions(
+export function buildCharacterTtsOptions(
   settings: CompanionSettings,
+  avatar: AvatarEntry | undefined,
   persona: PersonaPreset,
 ): TTSRequestOptions {
+  const voiceFx = resolveEffectiveVoiceFx(settings.voiceFx, avatar);
+  const profile = avatar?.voiceProfile;
   return {
     provider: settings.ttsProvider,
     voice: settings.ttsVoice,
     language: settings.language,
-    rate: persona.speechRate,
-    pitch: persona.speechPitch,
+    rate: profile?.rate ?? persona.speechRate,
+    pitch: profile?.pitch ?? persona.speechPitch,
+    voiceFx,
+    webSpeechPitch: profile?.webSpeechPitch ?? 1,
+    volume: settings.masterVolume,
+    muted: settings.muted,
     kokoroUrl: settings.kokoroUrl,
   };
 }
@@ -61,10 +72,12 @@ export async function runCompanionChatPipeline(
 ): Promise<RunChatPipelineResult> {
   const {
     settings,
+    avatar,
     persona,
     memorySummary,
     recentMessages,
     tts,
+    signal,
     onSubtitle,
     onEmotion,
     onAction,
@@ -74,7 +87,7 @@ export async function runCompanionChatPipeline(
   } = params;
 
   const apiKey = getProviderApiKey(settings);
-  const ttsOptions = buildTtsOptions(settings, persona);
+  let activeTtsOptions = buildCharacterTtsOptions(settings, avatar, persona);
   const toolsUsed: ToolInvocationRecord[] = [];
   const splitter = new StreamingSentenceSplitter(16);
 
@@ -83,8 +96,9 @@ export async function runCompanionChatPipeline(
   let streamedText = "";
 
   const enqueueSentences = (sentences: string[]) => {
+    if (signal?.aborted) return;
     for (const sentence of sentences) {
-      tts?.enqueue(sentence, ttsOptions);
+      tts?.enqueue(sentence, activeTtsOptions);
     }
   };
 
@@ -93,9 +107,11 @@ export async function runCompanionChatPipeline(
     pendingToolResults?: ToolInvocationRecord[],
     depth = 0,
   ): Promise<void> => {
+    if (signal?.aborted) return;
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal,
       body: JSON.stringify({
         provider: settings.llmProvider,
         model: settings.llmModel,
@@ -131,8 +147,12 @@ export async function runCompanionChatPipeline(
     });
 
     while (true) {
+      if (signal?.aborted) {
+        await reader.cancel().catch(() => {});
+        return;
+      }
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done || signal?.aborted) break;
       sseBuffer += decoder.decode(value, { stream: true });
       const lines = sseBuffer.split("\n");
       sseBuffer = lines.pop() ?? "";
@@ -186,16 +206,31 @@ export async function runCompanionChatPipeline(
         } catch {
           parsedArgs = {};
         }
-        const result = await executeCompanionTool(
-          tc.name,
-          parsedArgs,
-          settings.language,
-          {
-            onDataChanged,
-            onControlCommand,
-            onDeviceAction,
+        const result = await executeCompanionTool(tc.name, parsedArgs, settings.language, {
+          onDataChanged,
+          onControlCommand: (cmd) => {
+            // Immediately reflect voice FX / volume / mute changes on this turn's spoken confirmation
+            if (cmd.voiceFx) {
+              activeTtsOptions = {
+                ...activeTtsOptions,
+                voiceFx: resolveEffectiveVoiceFx(cmd.voiceFx, avatar),
+              };
+            }
+            if (typeof cmd.volumeSet === "number") {
+              const v = Math.min(1, Math.max(0, cmd.volumeSet));
+              activeTtsOptions = { ...activeTtsOptions, volume: v, muted: v <= 0.01 };
+            } else if (typeof cmd.volumeDelta === "number") {
+              const base = activeTtsOptions.muted ? 0 : (activeTtsOptions.volume ?? 0.9);
+              const v = Math.min(1, Math.max(0, base + cmd.volumeDelta));
+              activeTtsOptions = { ...activeTtsOptions, volume: v, muted: v <= 0.01 };
+            }
+            if (typeof cmd.muted === "boolean") {
+              activeTtsOptions = { ...activeTtsOptions, muted: cmd.muted };
+            }
+            onControlCommand?.(cmd);
           },
-        );
+          onDeviceAction,
+        });
         const rec = { name: tc.name, args: parsedArgs, result };
         toolsUsed.push(rec);
         newRecords.push(rec);

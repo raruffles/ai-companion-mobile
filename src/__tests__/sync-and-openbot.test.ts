@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { GET as syncGet, POST as syncPost } from "@/app/api/sync/route";
-import { BUILTIN_AVATARS } from "@/lib/avatars";
+import { BUILTIN_AVATARS, resolveEffectiveVoiceFx } from "@/lib/avatars";
+import { applyCompanionControlCommand } from "@/lib/companion-controls";
 import { decideDemoResponse } from "@/lib/demo-brain";
 import { convertUnit, evaluateSafeMath } from "@/lib/math-eval";
+import { validateLocalServiceUrl } from "@/lib/safe-url";
+import { DEFAULT_SETTINGS, exportAgendaToIcs } from "@/lib/storage";
 import { decryptSyncPayload, encryptSyncPayload } from "@/lib/sync-crypto";
 
 describe("Safe Math & Unit Conversions", () => {
@@ -58,8 +61,111 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     expect(calc.toolCall?.arguments.mode).toBe("math");
   });
 
-  it("ships at least 6 built-in VRM avatars", () => {
+  it("ships at least 6 built-in VRM avatars with character-matched voice profiles", () => {
     expect(BUILTIN_AVATARS.length).toBeGreaterThanOrEqual(6);
+    const botbunny = BUILTIN_AVATARS.find((a) => a.id === "botbunny");
+    const orion = BUILTIN_AVATARS.find((a) => a.id === "orion");
+    const nova = BUILTIN_AVATARS.find((a) => a.id === "nova");
+    expect(resolveEffectiveVoiceFx("auto", botbunny)).toBe("robot");
+    expect(resolveEffectiveVoiceFx("auto", orion)).toBe("cyber-ai");
+    expect(resolveEffectiveVoiceFx("auto", nova)).toBe("anime-bright");
+    expect(resolveEffectiveVoiceFx("robot", nova)).toBe("robot");
+  });
+
+  it("routes Alexa / Google / Razer voice commands (volume, mute, brightness, robot voice, gaming mode, ambient, agenda)", () => {
+    const volUp = decideDemoResponse("Aumentar o som", "openbot", "pt-BR");
+    expect(volUp.toolCall?.name).toBe("control_companion");
+    expect(Number(volUp.toolCall?.arguments.volumeDelta)).toBeGreaterThan(0);
+
+    const volDown = decideDemoResponse("Abaixar volume", "openbot", "pt-BR");
+    expect(volDown.toolCall?.name).toBe("control_companion");
+    expect(Number(volDown.toolCall?.arguments.volumeDelta)).toBeLessThan(0);
+
+    const volExact = decideDemoResponse("Volume em 40%", "openbot", "pt-BR");
+    expect(volExact.toolCall?.name).toBe("control_companion");
+    expect(volExact.toolCall?.arguments.volumeSet).toBeCloseTo(0.4, 2);
+
+    const mute = decideDemoResponse("Fica mudo", "openbot", "pt-BR");
+    expect(mute.toolCall?.name).toBe("control_companion");
+    expect(mute.toolCall?.arguments.muted).toBe(true);
+
+    const dim = decideDemoResponse("Diminuir brilho da tela", "openbot", "pt-BR");
+    expect(dim.toolCall?.name).toBe("control_companion");
+    expect(Number(dim.toolCall?.arguments.brightnessDelta)).toBeLessThan(0);
+
+    const robotFx = decideDemoResponse("Coloca voz de robô", "openbot", "pt-BR");
+    expect(robotFx.toolCall?.name).toBe("control_companion");
+    expect(robotFx.toolCall?.arguments.voiceFx).toBe("robot");
+
+    const gamer = decideDemoResponse("Ativar modo gamer razer", "openbot", "pt-BR");
+    expect(gamer.toolCall?.name).toBe("control_companion");
+    expect(gamer.toolCall?.arguments.gamingMode).toBe(true);
+
+    const rain = decideDemoResponse("Tocar som de chuva", "openbot", "pt-BR");
+    expect(rain.toolCall?.name).toBe("control_companion");
+    expect(rain.toolCall?.arguments.ambientSound).toBe("rain");
+
+    const schedule = decideDemoResponse("Agendar dentista amanhã às 14:30", "openbot", "pt-BR");
+    expect(schedule.toolCall?.name).toBe("manage_agenda");
+    expect(schedule.toolCall?.arguments.action).toBe("add");
+    expect(schedule.toolCall?.arguments.title).toBe("dentista");
+    expect(schedule.toolCall?.arguments.time).toBe("14:30");
+
+    const listAgenda = decideDemoResponse("Qual minha agenda hoje?", "openbot", "pt-BR");
+    expect(listAgenda.toolCall?.name).toBe("manage_agenda");
+    expect(listAgenda.toolCall?.arguments.action).toBe("list");
+  });
+
+  it("applies Alexa/Razer control commands immutably with safe clamping", () => {
+    const base = { ...DEFAULT_SETTINGS, masterVolume: 0.9, screenBrightness: 1 };
+    const up = applyCompanionControlCommand(base, { volumeDelta: 0.5 }, BUILTIN_AVATARS);
+    expect(up.nextSettings.masterVolume).toBe(1);
+    expect(base.masterVolume).toBe(0.9);
+
+    const muted = applyCompanionControlCommand(base, { volumeSet: 0 }, BUILTIN_AVATARS);
+    expect(muted.nextSettings.muted).toBe(true);
+
+    const dimmed = applyCompanionControlCommand(base, { brightnessSet: 0.1 }, BUILTIN_AVATARS);
+    expect(dimmed.nextSettings.screenBrightness).toBe(0.35);
+
+    const razer = applyCompanionControlCommand(base, { gamingMode: true }, BUILTIN_AVATARS);
+    expect(razer.nextSettings.gamingMode).toBe(true);
+    expect(razer.nextSettings.personaId).toBe("razer");
+    expect(razer.nextSettings.appearance.studioTheme).toBe("emerald");
+  });
+
+  it("exports agenda events to valid escaped iCalendar (.ics) format and rejects SSRF URLs", () => {
+    const ics = exportAgendaToIcs([
+      {
+        id: "ev-1\r\nINJECTED:1",
+        title: "Reunião KORA, time; final",
+        date: "2026-11-30",
+        time: "18:00",
+        createdAt: 1,
+        updatedAt: 1,
+        reminded: false,
+      },
+    ]);
+    expect(ics).toContain("BEGIN:VCALENDAR");
+    expect(ics).toContain("BEGIN:VEVENT");
+    expect(ics).toContain("UID:ev-1INJECTED1@kora.local");
+    expect(ics).not.toContain("\r\nINJECTED:1");
+    expect(ics).toContain("SUMMARY:Reunião KORA\\, time\\; final");
+    expect(ics).toContain("DTSTART:20261130T180000");
+    expect(ics).toContain("END:VCALENDAR");
+
+    expect(validateLocalServiceUrl("http://127.0.0.1:11434/v1").ok).toBe(true);
+    expect(validateLocalServiceUrl("http://localhost:8880/v1/audio/speech").ok).toBe(true);
+    expect(validateLocalServiceUrl("http://169.254.169.254/latest/meta-data/").ok).toBe(false);
+    expect(validateLocalServiceUrl("http://evil.internal.corp/api").ok).toBe(false);
+
+    const nanResult = applyCompanionControlCommand(
+      DEFAULT_SETTINGS,
+      { volumeSet: Number.NaN, brightnessSet: Number.POSITIVE_INFINITY },
+      BUILTIN_AVATARS,
+    );
+    expect(nanResult.nextSettings.masterVolume).toBe(DEFAULT_SETTINGS.masterVolume);
+    expect(nanResult.nextSettings.screenBrightness).toBe(DEFAULT_SETTINGS.screenBrightness);
   });
 });
 

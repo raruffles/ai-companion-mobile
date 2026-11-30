@@ -41,6 +41,20 @@ const TRACKED_EMOTION_MORPHS = [
   "blinkRight",
 ];
 
+type ProceduralBoneKey = "spine" | "chest" | "neck" | "head";
+
+interface BoneEulerOffset {
+  x: number;
+  y: number;
+  z: number;
+}
+
+const ZERO_OFFSET: BoneEulerOffset = { x: 0, y: 0, z: 0 };
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, v));
+}
+
 export interface VrmEngineCallbacks {
   onLoaded?: (meta: { title: string; vrmVersion: string; expressions: string[] }) => void;
   onError?: (message: string) => void;
@@ -63,6 +77,11 @@ export class VrmCompanionController {
   private actions = new Map<VrmaClipId, THREE.AnimationAction>();
   private vrmaCache = new Map<VrmaClipId, VRMAnimation>();
   private activeClipId: VrmaClipId | null = null;
+  private onceClipTimeoutId: number | null = null;
+
+  // Tracks exact per-frame procedural offsets so un-keyframed bones NEVER accumulate or spin
+  private appliedProcedural = new Map<ProceduralBoneKey, BoneEulerOffset>();
+  private smoothedProcedural = new Map<ProceduralBoneKey, BoneEulerOffset>();
 
   private lookAtTarget = new THREE.Object3D();
   private smoothLookPos = new THREE.Vector3(0, 1.35, 2.2);
@@ -88,7 +107,6 @@ export class VrmCompanionController {
   private disposed = false;
   private loadToken = 0;
 
-  // Measured VRM bounds for responsive full-body / medium / closeup framing
   private modelBounds = { minY: 0, maxY: 1.62, headY: 1.46, hipsY: 0.88 };
   private baseCameraPos = new THREE.Vector3(0, 1.32, 2.05);
   private baseTargetPos = new THREE.Vector3(0, 1.25, 0);
@@ -179,6 +197,16 @@ export class VrmCompanionController {
     this.loop();
   }
 
+  public getHeadRotationDeg(): { x: number; y: number; z: number } {
+    const head = this.vrm?.humanoid?.getNormalizedBoneNode("head");
+    if (!head) return { x: 0, y: 0, z: 0 };
+    return {
+      x: Math.round(THREE.MathUtils.radToDeg(head.rotation.x)),
+      y: Math.round(THREE.MathUtils.radToDeg(head.rotation.y)),
+      z: Math.round(THREE.MathUtils.radToDeg(head.rotation.z)),
+    };
+  }
+
   public updateViewportSize(): void {
     const parent = this.canvas.parentElement;
     const width = Math.max(1, parent?.clientWidth || window.innerWidth);
@@ -238,11 +266,11 @@ export class VrmCompanionController {
     this.appearance = { ...next };
 
     this.vrmRootGroup.scale.setScalar(
-      Math.min(1.4, Math.max(0.65, next.avatarScale || 1)),
+      clamp(next.avatarScale || 1, 0.65, 1.4),
     );
-    this.vrmRootGroup.position.y = Math.min(0.45, Math.max(-0.45, next.verticalOffset || 0));
+    this.vrmRootGroup.position.y = clamp(next.verticalOffset || 0, -0.45, 0.45);
     this.vrmRootGroup.rotation.y = THREE.MathUtils.degToRad(
-      Math.min(60, Math.max(-60, next.rotationYDeg || 0)),
+      clamp(next.rotationYDeg || 0, -60, 60),
     );
 
     this.applyLightingAndBackdrop();
@@ -254,7 +282,7 @@ export class VrmCompanionController {
 
   private applyLightingAndBackdrop(): void {
     const theme = STUDIO_THEMES[this.appearance.studioTheme] ?? STUDIO_THEMES.obsidian;
-    const mult = Math.min(1.6, Math.max(0.55, this.appearance.lightIntensity || 1));
+    const mult = clamp(this.appearance.lightIntensity || 1, 0.55, 1.6);
 
     if (this.hologramEnabled) {
       this.scene.background = new THREE.Color(0x000000);
@@ -282,8 +310,8 @@ export class VrmCompanionController {
   }
 
   public applyFraming(framing: CameraFraming, instant = false): void {
-    const scale = Math.min(1.4, Math.max(0.65, this.appearance.avatarScale || 1));
-    const offsetY = Math.min(0.45, Math.max(-0.45, this.appearance.verticalOffset || 0));
+    const scale = clamp(this.appearance.avatarScale || 1, 0.65, 1.4);
+    const offsetY = clamp(this.appearance.verticalOffset || 0, -0.45, 0.45);
     const minY = this.modelBounds.minY * scale + offsetY;
     const maxY = this.modelBounds.maxY * scale + offsetY;
     const height = Math.max(0.85, maxY - minY);
@@ -299,20 +327,17 @@ export class VrmCompanionController {
     let distance = 2.0;
 
     if (framing === "full-body") {
-      // Fit full head-to-toe model height with generous top/bottom margin
       const desiredSpanY = height * 1.18 * portraitBoost;
       distance = Math.max(2.3, desiredSpanY / (2 * Math.tan(vFovRad / 2)));
       targetY = minY + height * 0.5;
       cameraY = minY + height * 0.54;
     } else if (framing === "medium") {
-      // Classic waist-up companion framing
       const upperSpan = Math.max(0.62, maxY - hipsY * 0.86);
       const desiredSpanY = upperSpan * 1.24 * portraitBoost;
       distance = Math.max(1.42, desiredSpanY / (2 * Math.tan(vFovRad / 2)));
       targetY = hipsY + (headY - hipsY) * 0.62;
       cameraY = targetY + 0.07;
     } else {
-      // Intimate closeup on head & shoulders
       const headSpan = Math.max(0.36, height * 0.28);
       const desiredSpanY = headSpan * 1.38 * portraitBoost;
       distance = Math.max(0.95, desiredSpanY / (2 * Math.tan(vFovRad / 2)));
@@ -334,7 +359,7 @@ export class VrmCompanionController {
       this.cameraAnimating = true;
     }
 
-    this.smoothLookPos.set(0, headY, distance);
+    this.smoothLookPos.set(0, headY, Math.max(1.8, distance));
     this.lookAtTarget.position.copy(this.smoothLookPos);
   }
 
@@ -382,7 +407,6 @@ export class VrmCompanionController {
       if (leftArm) leftArm.rotation.z = -armAngle;
       if (rightArm) rightArm.rotation.z = armAngle;
 
-      // Temporarily reset root transform to measure canonical bounds
       this.vrmRootGroup.scale.setScalar(1);
       this.vrmRootGroup.position.set(0, 0, 0);
       this.vrmRootGroup.rotation.set(0, 0, 0);
@@ -395,6 +419,8 @@ export class VrmCompanionController {
       this.mixer = new THREE.AnimationMixer(nextVrm.scene);
       this.actions.clear();
       this.activeClipId = null;
+      this.appliedProcedural.clear();
+      this.smoothedProcedural.clear();
 
       this.measureVrmBounds(nextVrm);
       this.applyAppearance(this.appearance);
@@ -529,6 +555,15 @@ export class VrmCompanionController {
     const prevAction = this.activeClipId ? this.actions.get(this.activeClipId) : null;
     if (prevAction === nextAction && !once) return;
 
+    if (this.onceClipTimeoutId !== null) {
+      window.clearTimeout(this.onceClipTimeoutId);
+      this.onceClipTimeoutId = null;
+    }
+
+    // Strip any live procedural bone offsets BEFORE Three.js play() calls saveOriginalState()
+    // so unkeyframed bones (e.g. head in idle.vrma) never accumulate tilt across state switches.
+    this.clearPreviousProceduralOffsets();
+
     nextAction.reset();
     if (once) {
       nextAction.setLoop(THREE.LoopOnce, 1);
@@ -544,7 +579,8 @@ export class VrmCompanionController {
 
     if (once) {
       const clipDurMs = Math.max(800, nextAction.getClip().duration * 1000);
-      window.setTimeout(() => {
+      this.onceClipTimeoutId = window.setTimeout(() => {
+        this.onceClipTimeoutId = null;
         if (!this.disposed && this.activeClipId === clipId) {
           this.playClip(
             this.state === "talking"
@@ -616,20 +652,20 @@ export class VrmCompanionController {
     this.saccadeTimer += delta;
     if (this.saccadeTimer >= this.nextSaccadeAt) {
       this.saccadeTimer = 0;
-      this.nextSaccadeAt = 0.8 + Math.random() * 2.4;
+      this.nextSaccadeAt = 1.0 + Math.random() * 2.4;
       if (this.state === "listening") {
         this.saccadeOffset.set(0, 0, 0);
       } else if (this.state === "thinking") {
         this.saccadeOffset.set(
-          (Math.random() > 0.5 ? 1 : -1) * (0.35 + Math.random() * 0.25),
-          0.4 + Math.random() * 0.2,
+          (Math.random() > 0.5 ? 1 : -1) * (0.28 + Math.random() * 0.18),
+          0.26 + Math.random() * 0.14,
           0,
         );
       } else {
-        const glanceAway = Math.random() < 0.35;
+        const glanceAway = Math.random() < 0.3;
         this.saccadeOffset.set(
-          glanceAway ? (Math.random() - 0.5) * 0.45 : (Math.random() - 0.5) * 0.08,
-          glanceAway ? (Math.random() - 0.3) * 0.22 : (Math.random() - 0.5) * 0.06,
+          glanceAway ? (Math.random() - 0.5) * 0.36 : (Math.random() - 0.5) * 0.08,
+          glanceAway ? (Math.random() - 0.3) * 0.18 : (Math.random() - 0.5) * 0.05,
           0,
         );
       }
@@ -638,73 +674,147 @@ export class VrmCompanionController {
     const headWorldY =
       this.modelBounds.headY * (this.appearance.avatarScale || 1) +
       (this.appearance.verticalOffset || 0);
+
+    // Strictly clamp gaze target to a forward cone so eyes/head never flip backward
     const desired = new THREE.Vector3(
-      this.camera.position.x + this.saccadeOffset.x,
-      headWorldY + this.saccadeOffset.y + Math.sin(elapsed * 0.9) * 0.015,
-      Math.max(1.2, this.camera.position.z),
+      clamp(this.camera.position.x * 0.45 + this.saccadeOffset.x, -0.65, 0.65),
+      clamp(
+        headWorldY + this.saccadeOffset.y + Math.sin(elapsed * 0.9) * 0.015,
+        headWorldY - 0.3,
+        headWorldY + 0.3,
+      ),
+      Math.max(1.6, Math.abs(this.camera.position.z)),
     );
-    const k = 1 - Math.exp(-6.5 * delta);
+    const k = 1 - Math.exp(-5.5 * delta);
     this.smoothLookPos.lerp(desired, k);
     this.lookAtTarget.position.copy(this.smoothLookPos);
   }
 
+  /**
+   * Reverses the exact procedural delta applied on the previous frame before
+   * mixer.update(delta), preventing infinite rotation accumulation on bones
+   * not keyframed by the active VRMA clip.
+   */
+  private clearPreviousProceduralOffsets(): void {
+    if (!this.vrm?.humanoid) return;
+    const keys: ProceduralBoneKey[] = ["spine", "chest", "neck", "head"];
+    for (const key of keys) {
+      const prev = this.appliedProcedural.get(key);
+      if (!prev) continue;
+      const bone = this.vrm.humanoid.getNormalizedBoneNode(key);
+      if (bone) {
+        bone.rotation.x -= prev.x;
+        bone.rotation.y -= prev.y;
+        bone.rotation.z -= prev.z;
+      }
+      this.appliedProcedural.set(key, { ...ZERO_OFFSET });
+    }
+  }
+
+  private applyBoundedBoneOffset(
+    key: ProceduralBoneKey,
+    target: BoneEulerOffset,
+    delta: number,
+    limits: { x: number; y: number; z: number },
+  ): void {
+    const bone = this.vrm?.humanoid?.getNormalizedBoneNode(key);
+    if (!bone) return;
+
+    const prevSmooth = this.smoothedProcedural.get(key) ?? { ...ZERO_OFFSET };
+    const k = 1 - Math.exp(-7 * delta);
+    const next: BoneEulerOffset = {
+      x: prevSmooth.x + (target.x - prevSmooth.x) * k,
+      y: prevSmooth.y + (target.y - prevSmooth.y) * k,
+      z: prevSmooth.z + (target.z - prevSmooth.z) * k,
+    };
+    this.smoothedProcedural.set(key, next);
+
+    const beforeX = bone.rotation.x;
+    const beforeY = bone.rotation.y;
+    const beforeZ = bone.rotation.z;
+
+    bone.rotation.x = clamp(beforeX + next.x, -limits.x, limits.x);
+    bone.rotation.y = clamp(beforeY + next.y, -limits.y, limits.y);
+    bone.rotation.z = clamp(beforeZ + next.z, -limits.z, limits.z);
+
+    // Record exact delta applied so the next frame reverses it cleanly
+    this.appliedProcedural.set(key, {
+      x: bone.rotation.x - beforeX,
+      y: bone.rotation.y - beforeY,
+      z: bone.rotation.z - beforeZ,
+    });
+  }
+
   private updateProceduralMotion(delta: number, elapsed: number): void {
     if (!this.vrm?.humanoid) return;
-
-    const spine = this.vrm.humanoid.getNormalizedBoneNode("spine");
-    const chest = this.vrm.humanoid.getNormalizedBoneNode("chest");
-    const head = this.vrm.humanoid.getNormalizedBoneNode("head");
-    const neck = this.vrm.humanoid.getNormalizedBoneNode("neck");
 
     let beatEnergy = 0;
     if (this.musicReactive) {
       const beat = this.analyzer.sampleBeatEnergy();
       beatEnergy = beat.energy;
       if (beat.isBeat) {
-        this.beatPulse = Math.min(1, this.beatPulse + 0.7);
+        this.beatPulse = Math.min(1, this.beatPulse + 0.65);
       }
       this.beatPulse *= Math.exp(-7 * delta);
     } else {
       this.beatPulse = 0;
     }
 
-    const breath = Math.sin(elapsed * 1.75) * 0.022;
-    const sway = Math.sin(elapsed * 0.65) * 0.018;
+    const breath = Math.sin(elapsed * 1.75) * 0.02;
+    const sway = Math.sin(elapsed * 0.65) * 0.015;
 
-    if (chest) {
-      chest.rotation.x += breath + this.beatPulse * 0.06;
-    }
-    if (spine) {
-      spine.rotation.z += sway;
-      spine.rotation.y += Math.sin(elapsed * 0.42) * 0.015;
+    this.applyBoundedBoneOffset(
+      "chest",
+      { x: breath + this.beatPulse * 0.05, y: 0, z: 0 },
+      delta,
+      { x: 0.22, y: 0.22, z: 0.16 },
+    );
+
+    this.applyBoundedBoneOffset(
+      "spine",
+      { x: 0, y: Math.sin(elapsed * 0.42) * 0.014, z: sway },
+      delta,
+      { x: 0.22, y: 0.22, z: 0.16 },
+    );
+
+    const headTarget: BoneEulerOffset = { x: 0, y: 0, z: 0 };
+    if (this.state === "listening") {
+      const nod =
+        this.userMicEnergy > 0.12
+          ? Math.sin(elapsed * 6.2) * 0.035 * this.userMicEnergy
+          : 0;
+      headTarget.x = nod;
+      headTarget.z = 0.042;
+    } else if (this.state === "thinking") {
+      headTarget.x = -0.06;
+      headTarget.y = 0.09;
+      headTarget.z = -0.035;
+    } else if (this.state === "talking") {
+      headTarget.x = Math.sin(elapsed * 3.4) * 0.024;
+      headTarget.y = Math.sin(elapsed * 1.6) * 0.028;
     }
 
-    if (head) {
-      if (this.state === "listening") {
-        const nod =
-          this.userMicEnergy > 0.12
-            ? Math.sin(elapsed * 6.5) * 0.045 * this.userMicEnergy
-            : 0;
-        head.rotation.z += 0.065;
-        head.rotation.x += nod;
-      } else if (this.state === "thinking") {
-        head.rotation.x -= 0.08;
-        head.rotation.y += 0.11;
-        head.rotation.z -= 0.05;
-      } else if (this.state === "talking") {
-        head.rotation.x += Math.sin(elapsed * 3.4) * 0.025;
-        head.rotation.y += Math.sin(elapsed * 1.6) * 0.03;
-      }
-
-      if (this.musicReactive) {
-        head.rotation.x += Math.sin(elapsed * 7.2) * (0.04 + beatEnergy * 0.09);
-        head.rotation.z += Math.cos(elapsed * 3.6) * (0.03 + this.beatPulse * 0.06);
-      }
+    if (this.musicReactive) {
+      headTarget.x += Math.sin(elapsed * 7.2) * (0.03 + beatEnergy * 0.06);
+      headTarget.z += Math.cos(elapsed * 3.6) * (0.025 + this.beatPulse * 0.045);
     }
 
-    if (neck && this.state === "idle") {
-      neck.rotation.y += Math.sin(elapsed * 0.85) * 0.015;
-    }
+    this.applyBoundedBoneOffset("head", headTarget, delta, {
+      x: 0.32,
+      y: 0.42,
+      z: 0.18,
+    });
+
+    this.applyBoundedBoneOffset(
+      "neck",
+      {
+        x: 0,
+        y: this.state === "idle" ? Math.sin(elapsed * 0.85) * 0.014 : 0,
+        z: 0,
+      },
+      delta,
+      { x: 0.2, y: 0.24, z: 0.14 },
+    );
   }
 
   private updateExpressionsAndLipSync(delta: number): void {
@@ -739,6 +849,7 @@ export class VrmCompanionController {
     const elapsed = this.clock.elapsedTime;
 
     this.updateCameraTransition(delta);
+    this.clearPreviousProceduralOffsets();
     this.mixer?.update(delta);
     this.updateProceduralMotion(delta, elapsed);
     this.updateBlink(delta);
@@ -751,6 +862,10 @@ export class VrmCompanionController {
   };
 
   private disposeCurrentVrm(): void {
+    if (this.onceClipTimeoutId !== null) {
+      window.clearTimeout(this.onceClipTimeoutId);
+      this.onceClipTimeoutId = null;
+    }
     if (this.mixer) {
       this.mixer.stopAllAction();
       this.mixer = null;
@@ -758,6 +873,8 @@ export class VrmCompanionController {
     this.actions.clear();
     this.activeClipId = null;
     this.currentExprValues.clear();
+    this.appliedProcedural.clear();
+    this.smoothedProcedural.clear();
 
     if (this.vrm) {
       this.vrmRootGroup.remove(this.vrm.scene);

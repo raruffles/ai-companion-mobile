@@ -1,4 +1,5 @@
 import type {
+  AmbientSoundId,
   CameraFraming,
   CompanionControlCommand,
   CompanionPanelId,
@@ -7,16 +8,21 @@ import type {
   LanguageCode,
   PersonaId,
   StudioThemeId,
+  VoiceFxMode,
   VrmaClipId,
 } from "@/types/companion";
 import { convertUnit, evaluateSafeMath } from "./math-eval";
 import {
+  addAgendaEvent,
   addNote,
   addTask,
   addTimer,
+  deleteAgendaEvent,
   deleteNote,
   deleteTask,
   deleteTimer,
+  getTodayIsoDate,
+  listAgendaEvents,
   listMemories,
   listNotes,
   listTasks,
@@ -27,6 +33,44 @@ import {
 } from "./storage";
 
 export const COMPANION_TOOL_SCHEMAS = [
+  {
+    type: "function" as const,
+    function: {
+      name: "manage_agenda",
+      description:
+        "Creates, lists, or deletes calendar/agenda appointments with date (YYYY-MM-DD) and time (HH:mm), synced across mobile and PC.",
+      parameters: {
+        type: "object",
+        properties: {
+          action: {
+            type: "string",
+            enum: ["add", "list", "delete"],
+          },
+          title: {
+            type: "string",
+            description: "Event title when adding, e.g. 'Dentista' or 'Reunião de equipe'.",
+          },
+          date: {
+            type: "string",
+            description: "ISO date YYYY-MM-DD (defaults to today if omitted).",
+          },
+          time: {
+            type: "string",
+            description: "24h time HH:mm, e.g. '14:30'.",
+          },
+          notes: {
+            type: "string",
+            description: "Optional extra notes.",
+          },
+          eventId: {
+            type: "string",
+            description: "Event ID when deleting.",
+          },
+        },
+        required: ["action"],
+      },
+    },
+  },
   {
     type: "function" as const,
     function: {
@@ -69,26 +113,11 @@ export const COMPANION_TOOL_SCHEMAS = [
             type: "string",
             enum: ["add", "list", "toggle", "delete"],
           },
-          title: {
-            type: "string",
-            description: "Task title when adding.",
-          },
-          priority: {
-            type: "string",
-            enum: ["low", "medium", "high"],
-          },
-          category: {
-            type: "string",
-            enum: ["work", "personal", "health", "errand"],
-          },
-          dueTime: {
-            type: "string",
-            description: "Optional time label, e.g. '09:00' or '18:30'.",
-          },
-          taskId: {
-            type: "string",
-            description: "Task ID when toggling or deleting.",
-          },
+          title: { type: "string" },
+          priority: { type: "string", enum: ["low", "medium", "high"] },
+          category: { type: "string", enum: ["work", "personal", "health", "errand"] },
+          dueTime: { type: "string" },
+          taskId: { type: "string" },
         },
         required: ["action"],
       },
@@ -99,7 +128,7 @@ export const COMPANION_TOOL_SCHEMAS = [
     function: {
       name: "daily_briefing",
       description:
-        "Compiles an instant daily summary of local date/time, pending daily tasks, notes, active timers, and user memories.",
+        "Compiles an instant daily Alexa/Google briefing: local date/time, today's agenda events, pending daily tasks, notes, and active timers.",
       parameters: {
         type: "object",
         properties: {},
@@ -114,18 +143,9 @@ export const COMPANION_TOOL_SCHEMAS = [
       parameters: {
         type: "object",
         properties: {
-          action: {
-            type: "string",
-            enum: ["add", "list", "toggle", "delete"],
-          },
-          text: {
-            type: "string",
-            description: "Note or reminder content when adding.",
-          },
-          noteId: {
-            type: "string",
-            description: "Note ID when toggling or deleting.",
-          },
+          action: { type: "string", enum: ["add", "list", "toggle", "delete"] },
+          text: { type: "string" },
+          noteId: { type: "string" },
         },
         required: ["action"],
       },
@@ -135,26 +155,14 @@ export const COMPANION_TOOL_SCHEMAS = [
     type: "function" as const,
     function: {
       name: "manage_timer",
-      description: "Starts, lists, or cancels a local countdown timer / alarm.",
+      description: "Starts, lists, or cancels a local countdown timer, alarm, or game cooldown timer.",
       parameters: {
         type: "object",
         properties: {
-          action: {
-            type: "string",
-            enum: ["start", "list", "cancel"],
-          },
-          seconds: {
-            type: "number",
-            description: "Countdown duration in seconds (for action='start').",
-          },
-          label: {
-            type: "string",
-            description: "Short label for the timer or alarm.",
-          },
-          timerId: {
-            type: "string",
-            description: "Timer ID when cancelling.",
-          },
+          action: { type: "string", enum: ["start", "list", "cancel"] },
+          seconds: { type: "number" },
+          label: { type: "string" },
+          timerId: { type: "string" },
         },
         required: ["action"],
       },
@@ -165,30 +173,15 @@ export const COMPANION_TOOL_SCHEMAS = [
     function: {
       name: "calculate_and_convert",
       description:
-        "Evaluates math expressions safely or converts units (km/mi, kg/lb, C/F) or live currencies (BRL, USD, EUR, GBP, JPY) via free Frankfurter API.",
+        "Evaluates math expressions safely or converts units (km/mi, kg/lb, C/F) or live currencies (BRL, USD, EUR, GBP, JPY).",
       parameters: {
         type: "object",
         properties: {
-          mode: {
-            type: "string",
-            enum: ["math", "unit", "currency"],
-          },
-          expression: {
-            type: "string",
-            description: "Math expression for mode='math', e.g. '(120 * 1.15) / 3'.",
-          },
-          amount: {
-            type: "number",
-            description: "Numeric value for mode='unit' or mode='currency'.",
-          },
-          from: {
-            type: "string",
-            description: "Source unit or ISO currency code (e.g. 'USD', 'km', 'c').",
-          },
-          to: {
-            type: "string",
-            description: "Target unit or ISO currency code (e.g. 'BRL', 'mi', 'f').",
-          },
+          mode: { type: "string", enum: ["math", "unit", "currency"] },
+          expression: { type: "string" },
+          amount: { type: "number" },
+          from: { type: "string" },
+          to: { type: "string" },
         },
         required: ["mode"],
       },
@@ -199,7 +192,7 @@ export const COMPANION_TOOL_SCHEMAS = [
     function: {
       name: "open_device_action",
       description:
-        "Triggers a real mobile/PC Open Bot action: WhatsApp draft, Google Maps search, YouTube/Spotify search, clipboard copy, share sheet, or send text/command to paired PC.",
+        "Triggers a real mobile/PC Open Bot action: WhatsApp draft, Google Maps, YouTube, Spotify, clipboard, share sheet, or send text to paired PC.",
       parameters: {
         type: "object",
         properties: {
@@ -217,18 +210,9 @@ export const COMPANION_TOOL_SCHEMAS = [
               "send_to_pc",
             ],
           },
-          query: {
-            type: "string",
-            description: "Search query, address, or message text.",
-          },
-          target: {
-            type: "string",
-            description: "Optional phone number or email address.",
-          },
-          text: {
-            type: "string",
-            description: "Message body or clipboard/PC text.",
-          },
+          query: { type: "string" },
+          target: { type: "string" },
+          text: { type: "string" },
         },
         required: ["action"],
       },
@@ -239,22 +223,13 @@ export const COMPANION_TOOL_SCHEMAS = [
     function: {
       name: "control_companion",
       description:
-        "Controls the 3D avatar framing (full-body, medium, closeup), changes avatar/persona/studio theme, toggles always-on voice or fullscreen, or opens/hides panels (settings, avatars, sync, agent, chat, hologram) when the user asks.",
+        "Alexa/Google/Razer voice controls: adjust master volume/mute, screen brightness, ambient sound (rain/cyber-focus/off), character voice FX (robot/cyber-ai/anime-bright/deep-tactical/auto), Razer Gaming Mode, camera framing (full-body/medium/closeup), avatar/persona/theme, always-on voice, fullscreen, or open panels (settings/avatars/sync/agent/chat/hologram).",
       parameters: {
         type: "object",
         properties: {
-          cameraFraming: {
-            type: "string",
-            enum: ["full-body", "medium", "closeup"],
-          },
-          avatarId: {
-            type: "string",
-            description: "Avatar ID ('nova', 'orion', 'kael', 'seedsan', 'hikari', 'botbunny', or 'random').",
-          },
-          personaId: {
-            type: "string",
-            enum: ["openbot", "sarcastic", "jarvis", "zen"],
-          },
+          cameraFraming: { type: "string", enum: ["full-body", "medium", "closeup"] },
+          avatarId: { type: "string" },
+          personaId: { type: "string", enum: ["openbot", "razer", "sarcastic", "jarvis", "zen"] },
           studioTheme: {
             type: "string",
             enum: ["obsidian", "void", "cyber", "sunset", "emerald", "studio"],
@@ -263,15 +238,20 @@ export const COMPANION_TOOL_SCHEMAS = [
             type: "string",
             enum: ["none", "avatars", "settings", "chat", "agent", "sync", "hologram"],
           },
-          alwaysOnVoice: {
-            type: "boolean",
+          volumeSet: { type: "number", description: "Absolute master volume from 0.0 to 1.0." },
+          volumeDelta: { type: "number", description: "Relative volume change, e.g. 0.2 or -0.2." },
+          muted: { type: "boolean" },
+          brightnessSet: { type: "number", description: "Screen brightness from 0.35 to 1.0." },
+          brightnessDelta: { type: "number", description: "Relative brightness change, e.g. 0.15 or -0.15." },
+          voiceFx: {
+            type: "string",
+            enum: ["auto", "none", "anime-bright", "cyber-ai", "robot", "deep-tactical"],
           },
-          fullscreen: {
-            type: "boolean",
-          },
-          hideOverlay: {
-            type: "boolean",
-          },
+          ambientSound: { type: "string", enum: ["off", "rain", "cyber-focus"] },
+          gamingMode: { type: "boolean" },
+          alwaysOnVoice: { type: "boolean" },
+          fullscreen: { type: "boolean" },
+          hideOverlay: { type: "boolean" },
           triggerAction: {
             type: "string",
             enum: ["idle", "talking", "thinking", "relax", "surprised", "clapping"],
@@ -285,18 +265,12 @@ export const COMPANION_TOOL_SCHEMAS = [
     function: {
       name: "save_memory",
       description:
-        "Saves an important persistent fact about the user (name, preferences, goals, context) to long-term IndexedDB memory.",
+        "Saves an important persistent fact about the user to long-term IndexedDB memory.",
       parameters: {
         type: "object",
         properties: {
-          fact: {
-            type: "string",
-            description: "Concise fact about the user.",
-          },
-          category: {
-            type: "string",
-            enum: ["preference", "profile", "goal", "context"],
-          },
+          fact: { type: "string" },
+          category: { type: "string", enum: ["preference", "profile", "goal", "context"] },
         },
         required: ["fact"],
       },
@@ -306,14 +280,11 @@ export const COMPANION_TOOL_SCHEMAS = [
     type: "function" as const,
     function: {
       name: "web_search",
-      description: "Looks up quick factual summaries on the web via free DuckDuckGo/Wikipedia APIs.",
+      description: "Looks up quick factual summaries or gaming builds/tips on the web via free DuckDuckGo/Wikipedia APIs.",
       parameters: {
         type: "object",
         properties: {
-          query: {
-            type: "string",
-            description: "Search query.",
-          },
+          query: { type: "string" },
         },
         required: ["query"],
       },
@@ -340,28 +311,17 @@ async function executeWeather(city: string, lang: LanguageCode): Promise<string>
   const geoRes = await fetch(
     `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cleanCity)}&count=1&language=${lang === "pt-BR" ? "pt" : "en"}`,
   );
-  if (!geoRes.ok) {
-    throw new Error(`Geocoding HTTP ${geoRes.status}`);
-  }
+  if (!geoRes.ok) throw new Error(`Geocoding HTTP ${geoRes.status}`);
   const geo = (await geoRes.json()) as {
-    results?: Array<{
-      name: string;
-      country?: string;
-      latitude: number;
-      longitude: number;
-    }>;
+    results?: Array<{ name: string; country?: string; latitude: number; longitude: number }>;
   };
   const place = geo.results?.[0];
-  if (!place) {
-    return JSON.stringify({ found: false, city: cleanCity });
-  }
+  if (!place) return JSON.stringify({ found: false, city: cleanCity });
 
   const weatherRes = await fetch(
     `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&timezone=auto`,
   );
-  if (!weatherRes.ok) {
-    throw new Error(`Open-Meteo HTTP ${weatherRes.status}`);
-  }
+  if (!weatherRes.ok) throw new Error(`Open-Meteo HTTP ${weatherRes.status}`);
   const weather = (await weatherRes.json()) as {
     current?: {
       temperature_2m: number;
@@ -371,11 +331,8 @@ async function executeWeather(city: string, lang: LanguageCode): Promise<string>
       wind_speed_10m: number;
     };
   };
-
   const cur = weather.current;
-  if (!cur) {
-    return JSON.stringify({ found: false, city: cleanCity });
-  }
+  if (!cur) return JSON.stringify({ found: false, city: cleanCity });
 
   const condition =
     WMO_WEATHER_LABELS[cur.weather_code]?.[lang === "pt-BR" ? "pt" : "en"] ??
@@ -398,12 +355,8 @@ function executeDateTime(lang: LanguageCode): string {
   const locale = lang === "pt-BR" ? "pt-BR" : "en-US";
   return JSON.stringify({
     iso: now.toISOString(),
-    formattedDate: new Intl.DateTimeFormat(locale, {
-      dateStyle: "full",
-    }).format(now),
-    formattedTime: new Intl.DateTimeFormat(locale, {
-      timeStyle: "medium",
-    }).format(now),
+    formattedDate: new Intl.DateTimeFormat(locale, { dateStyle: "full" }).format(now),
+    formattedTime: new Intl.DateTimeFormat(locale, { timeStyle: "medium" }).format(now),
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
 }
@@ -412,9 +365,7 @@ async function executeWebSearch(query: string, lang: LanguageCode): Promise<stri
   const res = await fetch(
     `/api/tools/search?q=${encodeURIComponent(query)}&lang=${encodeURIComponent(lang)}`,
   );
-  if (!res.ok) {
-    return JSON.stringify({ ok: false, status: res.status });
-  }
+  if (!res.ok) return JSON.stringify({ ok: false, status: res.status });
   return res.text();
 }
 
@@ -448,7 +399,6 @@ async function executeCalculateAndConvert(args: Record<string, unknown>): Promis
     });
   }
 
-  // Free live currency via Frankfurter API (ECB rates, zero API key)
   const fromCur = from.toUpperCase().slice(0, 3);
   const toCur = to.toUpperCase().slice(0, 3);
   if (fromCur === toCur) {
@@ -457,9 +407,7 @@ async function executeCalculateAndConvert(args: Record<string, unknown>): Promis
   const res = await fetch(
     `https://api.frankfurter.app/latest?amount=${encodeURIComponent(String(amount))}&from=${encodeURIComponent(fromCur)}&to=${encodeURIComponent(toCur)}`,
   );
-  if (!res.ok) {
-    return JSON.stringify({ ok: false, error: `Currency API HTTP ${res.status}` });
-  }
+  if (!res.ok) return JSON.stringify({ ok: false, error: `Currency API HTTP ${res.status}` });
   const data = (await res.json()) as { rates?: Record<string, number>; date?: string };
   const converted = data.rates?.[toCur];
   if (typeof converted !== "number") {
@@ -490,6 +438,30 @@ export async function executeCompanionTool(
 ): Promise<string> {
   try {
     switch (name) {
+      case "manage_agenda": {
+        const action = String(args.action ?? "list");
+        if (action === "add" && typeof args.title === "string" && args.title.trim()) {
+          const rawDate = typeof args.date === "string" ? args.date.trim() : "";
+          const rawTime = typeof args.time === "string" ? args.time.trim() : "";
+          const validDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : getTodayIsoDate();
+          const validTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(rawTime) ? rawTime : "09:00";
+          const event = await addAgendaEvent({
+            title: args.title,
+            date: validDate,
+            time: validTime,
+            notes: typeof args.notes === "string" ? args.notes : undefined,
+          });
+          callbacks?.onDataChanged?.();
+          return JSON.stringify({ ok: true, added: event });
+        }
+        if (action === "delete" && typeof args.eventId === "string") {
+          await deleteAgendaEvent(args.eventId);
+          callbacks?.onDataChanged?.();
+          return JSON.stringify({ ok: true, deletedId: args.eventId });
+        }
+        const events = await listAgendaEvents();
+        return JSON.stringify({ ok: true, today: getTodayIsoDate(), events: events.slice(0, 20) });
+      }
       case "get_weather": {
         const city = typeof args.city === "string" ? args.city : "São Paulo";
         return await executeWeather(city, lang);
@@ -503,9 +475,7 @@ export async function executeCompanionTool(
           const priority: CompanionTask["priority"] =
             args.priority === "high" || args.priority === "low" ? args.priority : "medium";
           const category: CompanionTask["category"] =
-            args.category === "work" ||
-            args.category === "health" ||
-            args.category === "errand"
+            args.category === "work" || args.category === "health" || args.category === "errand"
               ? args.category
               : "personal";
           const task = await addTask({
@@ -532,12 +502,15 @@ export async function executeCompanionTool(
       }
       case "daily_briefing": {
         const nowInfo = JSON.parse(executeDateTime(lang)) as Record<string, string>;
-        const [tasks, notes, timers, memories] = await Promise.all([
+        const today = getTodayIsoDate();
+        const [agenda, tasks, notes, timers, memories] = await Promise.all([
+          listAgendaEvents(),
           listTasks(),
           listNotes(),
           listTimers(),
           listMemories(),
         ]);
+        const todayEvents = agenda.filter((e) => e.date === today);
         const pendingTasks = tasks.filter((t) => !t.done);
         const pendingNotes = notes.filter((n) => !n.done);
         const activeTimers = timers.filter((tm) => !tm.triggered && tm.targetAt > Date.now());
@@ -545,6 +518,8 @@ export async function executeCompanionTool(
           ok: true,
           date: nowInfo.formattedDate,
           time: nowInfo.formattedTime,
+          todayAgendaCount: todayEvents.length,
+          todayAgenda: todayEvents.slice(0, 5).map((e) => ({ title: e.title, time: e.time })),
           pendingTasksCount: pendingTasks.length,
           pendingTasks: pendingTasks.slice(0, 5).map((t) => ({
             title: t.title,
@@ -638,6 +613,7 @@ export async function executeCompanionTool(
         }
         if (
           args.personaId === "openbot" ||
+          args.personaId === "razer" ||
           args.personaId === "sarcastic" ||
           args.personaId === "jarvis" ||
           args.personaId === "zen"
@@ -665,15 +641,40 @@ export async function executeCompanionTool(
         ) {
           command.openPanel = args.openPanel as CompanionPanelId;
         }
-        if (typeof args.alwaysOnVoice === "boolean") {
-          command.alwaysOnVoice = args.alwaysOnVoice;
+        if (typeof args.volumeSet === "number" && Number.isFinite(args.volumeSet)) {
+          command.volumeSet = args.volumeSet;
         }
-        if (typeof args.fullscreen === "boolean") {
-          command.fullscreen = args.fullscreen;
+        if (typeof args.volumeDelta === "number" && Number.isFinite(args.volumeDelta)) {
+          command.volumeDelta = args.volumeDelta;
         }
-        if (typeof args.hideOverlay === "boolean") {
-          command.hideOverlay = args.hideOverlay;
+        if (typeof args.muted === "boolean") command.muted = args.muted;
+        if (typeof args.brightnessSet === "number" && Number.isFinite(args.brightnessSet)) {
+          command.brightnessSet = args.brightnessSet;
         }
+        if (typeof args.brightnessDelta === "number" && Number.isFinite(args.brightnessDelta)) {
+          command.brightnessDelta = args.brightnessDelta;
+        }
+        if (
+          args.voiceFx === "auto" ||
+          args.voiceFx === "none" ||
+          args.voiceFx === "anime-bright" ||
+          args.voiceFx === "cyber-ai" ||
+          args.voiceFx === "robot" ||
+          args.voiceFx === "deep-tactical"
+        ) {
+          command.voiceFx = args.voiceFx as VoiceFxMode;
+        }
+        if (
+          args.ambientSound === "off" ||
+          args.ambientSound === "rain" ||
+          args.ambientSound === "cyber-focus"
+        ) {
+          command.ambientSound = args.ambientSound as AmbientSoundId;
+        }
+        if (typeof args.gamingMode === "boolean") command.gamingMode = args.gamingMode;
+        if (typeof args.alwaysOnVoice === "boolean") command.alwaysOnVoice = args.alwaysOnVoice;
+        if (typeof args.fullscreen === "boolean") command.fullscreen = args.fullscreen;
+        if (typeof args.hideOverlay === "boolean") command.hideOverlay = args.hideOverlay;
         if (
           args.triggerAction === "idle" ||
           args.triggerAction === "talking" ||
@@ -696,18 +697,14 @@ export async function executeCompanionTool(
           args.category === "context"
             ? args.category
             : "context";
-        if (!fact.trim()) {
-          return JSON.stringify({ ok: false, error: "Empty fact" });
-        }
+        if (!fact.trim()) return JSON.stringify({ ok: false, error: "Empty fact" });
         const saved = await upsertMemory(fact, category);
         callbacks?.onDataChanged?.();
         return JSON.stringify({ ok: true, memory: saved });
       }
       case "web_search": {
         const query = typeof args.query === "string" ? args.query : "";
-        if (!query.trim()) {
-          return JSON.stringify({ ok: false, error: "Empty search query" });
-        }
+        if (!query.trim()) return JSON.stringify({ ok: false, error: "Empty search query" });
         return await executeWebSearch(query, lang);
       }
       default:

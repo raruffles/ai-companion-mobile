@@ -1,16 +1,22 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import QRCode from "qrcode";
 import {
   Brain,
   Check,
+  Copy,
   Desktop,
   Eye,
   EyeSlash,
+  Plug,
   Plus,
+  QrCode,
   Robot,
   Sliders,
   SpeakerHigh,
+  SpeakerSlash,
+  Sun,
   Timer,
   Trash,
   X,
@@ -23,21 +29,27 @@ import type {
   LLMProviderId,
   MemoryFact,
   STTProviderId,
+  SyncConfig,
   TTSProviderId,
+  VoiceFxMode,
 } from "@/types/companion";
-import { CAMERA_FRAMING_OPTIONS } from "@/lib/avatars";
+import { CAMERA_FRAMING_OPTIONS, VOICE_FX_OPTIONS } from "@/lib/avatars";
 import { EDGE_VOICES } from "@/lib/personas";
+import { generateRoomCode } from "@/lib/storage";
+import type { SyncStatusState } from "@/lib/sync-client";
 import { UI_COPY } from "@/lib/i18n";
 
 interface SettingsDrawerProps {
   open: boolean;
   settings: CompanionSettings;
+  syncStatus: SyncStatusState;
   memories: MemoryFact[];
   notes: CompanionNote[];
   timers: CompanionTimer[];
   onClose: () => void;
   onUpdateSettings: (next: CompanionSettings) => void;
   onSelectFraming: (framing: CameraFraming) => void;
+  onTestAvatarVoice: () => void;
   onOpenSync: () => void;
   onOpenAgent: () => void;
   onAddMemory: (fact: string) => void;
@@ -52,12 +64,14 @@ interface SettingsDrawerProps {
 export function SettingsDrawer({
   open,
   settings,
+  syncStatus,
   memories,
   notes,
   timers,
   onClose,
   onUpdateSettings,
   onSelectFraming,
+  onTestAvatarVoice,
   onOpenSync,
   onOpenAgent,
   onAddMemory,
@@ -69,11 +83,15 @@ export function SettingsDrawer({
   onDeleteTimer,
 }: SettingsDrawerProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [tab, setTab] = useState<"brain" | "voice" | "memory">("brain");
+  const [tab, setTab] = useState<"brain" | "voice" | "memory" | "sync">("brain");
   const [showKey, setShowKey] = useState(false);
   const [newMemory, setNewMemory] = useState("");
   const [newNote, setNewNote] = useState("");
   const [nowMs, setNowMs] = useState(0);
+  const [draftJoinCode, setDraftJoinCode] = useState<string | null>(null);
+  const [qrUrl, setQrUrl] = useState("");
+  const [copiedLink, setCopiedLink] = useState(false);
+  const joinCode = draftJoinCode ?? settings.sync.roomCode;
 
   const t = UI_COPY[settings.language];
 
@@ -98,6 +116,30 @@ export function SettingsDrawer({
     }
   }, [open]);
 
+  const pairUrl =
+    typeof window !== "undefined" && settings.sync.roomCode
+      ? `${window.location.origin}/?pair=${encodeURIComponent(settings.sync.roomCode)}`
+      : "";
+
+  useEffect(() => {
+    if (!open || tab !== "sync" || !pairUrl) return;
+    let alive = true;
+    void QRCode.toDataURL(pairUrl, {
+      width: 170,
+      margin: 1,
+      color: { dark: "#06070A", light: "#FFFFFF" },
+    })
+      .then((url) => {
+        if (alive) setQrUrl(url);
+      })
+      .catch(() => {
+        if (alive) setQrUrl("");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open, tab, pairUrl]);
+
   const activeKeyValue =
     settings.llmProvider === "groq"
       ? settings.apiKeys.groq
@@ -117,7 +159,12 @@ export function SettingsDrawer({
     }
   };
 
+  const updateSync = (patch: Partial<SyncConfig>) => {
+    onUpdateSettings({ ...settings, sync: { ...settings.sync, ...patch } });
+  };
+
   const voices = EDGE_VOICES[settings.language];
+  const volPct = settings.muted ? 0 : Math.round(settings.masterVolume * 100);
 
   return (
     <dialog
@@ -125,6 +172,7 @@ export function SettingsDrawer({
       aria-labelledby="settings-title"
       onClose={() => {
         if (dialogRef.current) dialogRef.current.returnValue = "";
+        setDraftJoinCode(null);
         onClose();
       }}
       onClick={(e) => {
@@ -150,76 +198,85 @@ export function SettingsDrawer({
           </button>
         </div>
 
-        {/* Tabs */}
-        <div className="grid grid-cols-3 gap-1.5 border-b border-white/10 px-5 py-2.5">
+        {/* 4 Tabs: Cérebro | Voz & Som | Notas | Sync PC */}
+        <div className="grid grid-cols-4 gap-1 border-b border-white/10 px-3 py-2">
           <button
             type="button"
             onClick={() => setTab("brain")}
-            className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-xs font-medium transition ${
+            className={`flex min-h-[42px] items-center justify-center gap-1 rounded-xl px-1.5 text-[11px] font-medium transition ${
               tab === "brain"
                 ? "border border-cyan-400/40 bg-cyan-400/15 text-cyan-200"
                 : "text-zinc-400 hover:bg-white/5"
             }`}
           >
-            <Brain size={16} />
-            <span>{t.tabs.brain}</span>
+            <Brain size={15} />
+            <span>{settings.language === "pt-BR" ? "Cérebro" : "Brain"}</span>
           </button>
           <button
             type="button"
             onClick={() => setTab("voice")}
-            className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-xs font-medium transition ${
+            className={`flex min-h-[42px] items-center justify-center gap-1 rounded-xl px-1.5 text-[11px] font-medium transition ${
               tab === "voice"
                 ? "border border-cyan-400/40 bg-cyan-400/15 text-cyan-200"
                 : "text-zinc-400 hover:bg-white/5"
             }`}
           >
-            <SpeakerHigh size={16} />
-            <span>{t.tabs.voice}</span>
+            <SpeakerHigh size={15} />
+            <span>{settings.language === "pt-BR" ? "Voz & Som" : "Voice"}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="settings-tab-sync"
+            onClick={() => setTab("sync")}
+            className={`flex min-h-[42px] items-center justify-center gap-1 rounded-xl px-1.5 text-[11px] font-medium transition ${
+              tab === "sync"
+                ? "border border-emerald-400/50 bg-emerald-400/15 text-emerald-200"
+                : "text-cyan-300 hover:bg-white/5"
+            }`}
+          >
+            <Desktop size={15} />
+            <span>Sync PC</span>
           </button>
           <button
             type="button"
             onClick={() => setTab("memory")}
-            className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-xs font-medium transition ${
+            className={`flex min-h-[42px] items-center justify-center gap-1 rounded-xl px-1.5 text-[11px] font-medium transition ${
               tab === "memory"
                 ? "border border-cyan-400/40 bg-cyan-400/15 text-cyan-200"
                 : "text-zinc-400 hover:bg-white/5"
             }`}
           >
-            <Timer size={16} />
-            <span>{t.tabs.memory}</span>
+            <Timer size={15} />
+            <span>{settings.language === "pt-BR" ? "Notas" : "Notes"}</span>
           </button>
         </div>
 
         {/* Body */}
         <div className="flex-1 space-y-4 overflow-y-auto p-5 thin-scroll">
-          {/* Quick Links to PC Sync & Open Bot */}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenSync();
-              }}
-              className="flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-cyan-400/30 bg-cyan-400/10 text-xs font-medium text-cyan-200"
-            >
-              <Desktop size={16} />
-              <span>{t.syncTitle}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenAgent();
-              }}
-              className="flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-emerald-400/30 bg-emerald-400/10 text-xs font-medium text-emerald-200"
-            >
-              <Robot size={16} />
-              <span>Open Bot Hub</span>
-            </button>
-          </div>
-
           {tab === "brain" && (
             <>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTab("sync")}
+                  className="flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-cyan-400/35 bg-cyan-400/10 text-xs font-medium text-cyan-200"
+                >
+                  <QrCode size={16} />
+                  <span>{t.syncTitle}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenAgent();
+                  }}
+                  className="flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-emerald-400/35 bg-emerald-400/10 text-xs font-medium text-emerald-200"
+                >
+                  <Robot size={16} />
+                  <span>Alexa & Agenda</span>
+                </button>
+              </div>
+
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-zinc-300">
                   {t.labels.language}
@@ -291,7 +348,7 @@ export function SettingsDrawer({
                       value={activeKeyValue}
                       onChange={(e) => setActiveApiKey(e.target.value)}
                       placeholder="gsk_... / sk-or-... / AIza..."
-                      className="min-h-[44px] flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-base text-zinc-100 outline-none focus:border-cyan-400"
+                      className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-base text-zinc-100 outline-none focus:border-cyan-400"
                     />
                     <button
                       type="button"
@@ -350,10 +407,7 @@ export function SettingsDrawer({
                   type="checkbox"
                   checked={settings.lowPowerGraphics}
                   onChange={(e) =>
-                    onUpdateSettings({
-                      ...settings,
-                      lowPowerGraphics: e.target.checked,
-                    })
+                    onUpdateSettings({ ...settings, lowPowerGraphics: e.target.checked })
                   }
                   className="h-5 w-5 accent-cyan-400"
                 />
@@ -363,6 +417,97 @@ export function SettingsDrawer({
 
           {tab === "voice" && (
             <>
+              {/* Master Volume & Brightness */}
+              <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ ...settings, muted: !settings.muted })}
+                    className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-white/10 bg-black/40 text-cyan-300"
+                  >
+                    {settings.muted ? <SpeakerSlash size={17} className="text-rose-400" /> : <SpeakerHigh size={17} />}
+                  </button>
+                  <div className="flex-1">
+                    <div className="mb-0.5 flex justify-between text-xs text-zinc-300">
+                      <span>{settings.language === "pt-BR" ? "Volume Geral" : "Master Volume"}</span>
+                      <span className="font-mono text-cyan-300">{volPct}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={volPct}
+                      onChange={(e) => {
+                        const v = Number(e.target.value) / 100;
+                        onUpdateSettings({ ...settings, masterVolume: v, muted: v <= 0.01 });
+                      }}
+                      className="w-full accent-cyan-400"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <div className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-white/10 bg-black/40 text-amber-300">
+                    <Sun size={17} />
+                  </div>
+                  <div className="flex-1">
+                    <div className="mb-0.5 flex justify-between text-xs text-zinc-300">
+                      <span>{settings.language === "pt-BR" ? "Brilho da Tela" : "Brightness"}</span>
+                      <span className="font-mono text-amber-300">
+                        {Math.round(settings.screenBrightness * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={35}
+                      max={100}
+                      step={5}
+                      value={Math.round(settings.screenBrightness * 100)}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          screenBrightness: Number(e.target.value) / 100,
+                        })
+                      }
+                      className="w-full accent-amber-400"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Character Voice FX */}
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label htmlFor="voice-fx-select" className="text-xs font-medium text-zinc-300">
+                    {settings.language === "pt-BR"
+                      ? "Estilo / Efeito de Voz (Robô, Cyber, Anime)"
+                      : "Character Voice DSP (Robot, Cyber, Anime)"}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={onTestAvatarVoice}
+                    className="rounded-lg bg-emerald-400/20 px-2.5 py-1 text-[11px] font-medium text-emerald-300"
+                  >
+                    {settings.language === "pt-BR" ? "Testar Voz" : "Test Voice"}
+                  </button>
+                </div>
+                <select
+                  id="voice-fx-select"
+                  value={settings.voiceFx}
+                  onChange={(e) =>
+                    onUpdateSettings({ ...settings, voiceFx: e.target.value as VoiceFxMode })
+                  }
+                  className="min-h-[44px] w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-base text-zinc-100 outline-none focus:border-cyan-400"
+                >
+                  {VOICE_FX_OPTIONS.map((fx) => (
+                    <option key={fx.id} value={fx.id}>
+                      {fx.label[settings.language]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               {/* Camera Framing */}
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-zinc-300">
@@ -396,9 +541,7 @@ export function SettingsDrawer({
                     onUpdateSettings({
                       ...settings,
                       alwaysOnVoice: e.target.checked,
-                      continuousListening: e.target.checked
-                        ? true
-                        : settings.continuousListening,
+                      continuousListening: e.target.checked ? true : settings.continuousListening,
                     })
                   }
                   className="h-5 w-5 accent-emerald-400"
@@ -452,27 +595,6 @@ export function SettingsDrawer({
                 </select>
               </div>
 
-              {settings.ttsProvider === "kokoro" && (
-                <div>
-                  <label
-                    htmlFor="kokoro-url-input"
-                    className="mb-1.5 block text-xs font-medium text-zinc-300"
-                  >
-                    {t.labels.kokoroUrl}
-                  </label>
-                  <input
-                    id="kokoro-url-input"
-                    type="url"
-                    value={settings.kokoroUrl}
-                    onChange={(e) =>
-                      onUpdateSettings({ ...settings, kokoroUrl: e.target.value })
-                    }
-                    placeholder="http://127.0.0.1:8880/v1/audio/speech"
-                    className="min-h-[44px] w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-base text-zinc-100 outline-none focus:border-cyan-400"
-                  />
-                </div>
-              )}
-
               <div>
                 <label
                   htmlFor="stt-provider-select"
@@ -497,30 +619,12 @@ export function SettingsDrawer({
               </div>
 
               <label className="flex min-h-[44px] cursor-pointer items-center justify-between rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-2">
-                <span className="text-sm text-zinc-200">{t.labels.continuousMode}</span>
-                <input
-                  type="checkbox"
-                  checked={settings.continuousListening}
-                  onChange={(e) =>
-                    onUpdateSettings({
-                      ...settings,
-                      continuousListening: e.target.checked,
-                    })
-                  }
-                  className="h-5 w-5 accent-cyan-400"
-                />
-              </label>
-
-              <label className="flex min-h-[44px] cursor-pointer items-center justify-between rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-2">
                 <span className="text-sm text-zinc-200">{t.labels.subtitles}</span>
                 <input
                   type="checkbox"
                   checked={settings.showSubtitles}
                   onChange={(e) =>
-                    onUpdateSettings({
-                      ...settings,
-                      showSubtitles: e.target.checked,
-                    })
+                    onUpdateSettings({ ...settings, showSubtitles: e.target.checked })
                   }
                   className="h-5 w-5 accent-cyan-400"
                 />
@@ -532,10 +636,7 @@ export function SettingsDrawer({
                   type="checkbox"
                   checked={settings.autoFullscreen}
                   onChange={(e) =>
-                    onUpdateSettings({
-                      ...settings,
-                      autoFullscreen: e.target.checked,
-                    })
+                    onUpdateSettings({ ...settings, autoFullscreen: e.target.checked })
                   }
                   className="h-5 w-5 accent-cyan-400"
                 />
@@ -543,9 +644,112 @@ export function SettingsDrawer({
             </>
           )}
 
+          {tab === "sync" && (
+            <div className="space-y-3">
+              <div className="rounded-2xl border border-cyan-400/30 bg-cyan-400/5 p-3.5">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-semibold text-zinc-100">
+                      {syncStatus.connected
+                        ? `Conectado (${settings.sync.roomCode})`
+                        : settings.language === "pt-BR"
+                          ? "Parear PC ↔ Celular"
+                          : "Pair PC ↔ Mobile"}
+                    </p>
+                    <p className="text-[11px] text-zinc-400">
+                      {settings.language === "pt-BR"
+                        ? "1. Clique em Gerar Sala no PC • 2. Escaneie o QR no celular"
+                        : "1. Click New Room on PC • 2. Scan QR on phone"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="settings-generate-room-btn"
+                    onClick={() => {
+                      const code = generateRoomCode();
+                      setDraftJoinCode(null);
+                      updateSync({ enabled: true, roomCode: code });
+                    }}
+                    className="flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-cyan-400 px-3 text-xs font-semibold text-zinc-950"
+                  >
+                    <QrCode size={15} weight="bold" />
+                    <span>{settings.language === "pt-BR" ? "Gerar Sala" : "New Room"}</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={joinCode}
+                    onChange={(e) => setDraftJoinCode(e.target.value.toUpperCase())}
+                    placeholder="KORA-XXXX-XXXX"
+                    className="min-h-[42px] min-w-0 flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 font-mono text-sm uppercase text-zinc-100 outline-none focus:border-cyan-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = joinCode.trim().toUpperCase();
+                      if (clean.length >= 6) {
+                        setDraftJoinCode(null);
+                        updateSync({ enabled: true, roomCode: clean });
+                      }
+                    }}
+                    className="flex min-h-[42px] shrink-0 items-center gap-1 rounded-xl border border-cyan-400/50 bg-cyan-400/15 px-3 text-xs font-medium text-cyan-200"
+                  >
+                    <Plug size={15} />
+                    <span>{settings.language === "pt-BR" ? "Conectar" : "Connect"}</span>
+                  </button>
+                </div>
+
+                {settings.sync.enabled && qrUrl && (
+                  <div className="mt-3 flex flex-col items-center gap-2.5 rounded-2xl border border-white/10 bg-black/60 p-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={qrUrl}
+                      alt={`QR Code ${settings.sync.roomCode}`}
+                      width={150}
+                      height={150}
+                      className="rounded-xl bg-white p-1.5"
+                    />
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!pairUrl) return;
+                          void navigator.clipboard?.writeText(pairUrl);
+                          setCopiedLink(true);
+                          window.setTimeout(() => setCopiedLink(false), 1800);
+                        }}
+                        className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 text-xs text-cyan-200"
+                      >
+                        {copiedLink ? <Check size={14} /> : <Copy size={14} />}
+                        <span>
+                          {copiedLink
+                            ? "Copiado!"
+                            : settings.language === "pt-BR"
+                              ? "Copiar link"
+                              : "Copy link"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenSync();
+                        }}
+                        className="min-h-[38px] rounded-xl border border-emerald-400/40 bg-emerald-400/15 px-3 text-xs text-emerald-200"
+                      >
+                        {settings.language === "pt-BR" ? "Painel Completo" : "Full Sync Panel"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {tab === "memory" && (
             <>
-              {/* Long-Term Memories */}
               <div>
                 <p className="mb-2 text-xs font-mono uppercase tracking-wider text-zinc-400">
                   {t.labels.memories} ({memories.length})
@@ -556,7 +760,7 @@ export function SettingsDrawer({
                     value={newMemory}
                     onChange={(e) => setNewMemory(e.target.value)}
                     placeholder={t.labels.addMemoryPlaceholder}
-                    className="min-h-[44px] flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-base text-zinc-100 outline-none focus:border-cyan-400"
+                    className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-base text-zinc-100 outline-none focus:border-cyan-400"
                   />
                   <button
                     type="button"
@@ -592,7 +796,6 @@ export function SettingsDrawer({
                 </div>
               </div>
 
-              {/* Notes */}
               <div>
                 <p className="mb-2 text-xs font-mono uppercase tracking-wider text-zinc-400">
                   {t.labels.notes} ({notes.length})
@@ -603,7 +806,7 @@ export function SettingsDrawer({
                     value={newNote}
                     onChange={(e) => setNewNote(e.target.value)}
                     placeholder={t.labels.addNotePlaceholder}
-                    className="min-h-[44px] flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-base text-zinc-100 outline-none focus:border-cyan-400"
+                    className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-base text-zinc-100 outline-none focus:border-cyan-400"
                   />
                   <button
                     type="button"
@@ -656,7 +859,6 @@ export function SettingsDrawer({
                 </div>
               </div>
 
-              {/* Timers */}
               <div>
                 <div className="mb-2 flex items-center justify-between">
                   <p className="text-xs font-mono uppercase tracking-wider text-zinc-400">

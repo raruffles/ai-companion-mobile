@@ -9,14 +9,19 @@ import {
   Desktop,
   DownloadSimple,
   EyeSlash,
+  GameController,
   Microphone,
   MicrophoneSlash,
   MusicNotes,
   PaperPlaneTilt,
+  QrCode,
   Robot,
   Shuffle,
   Sliders,
   Sparkle,
+  SpeakerHigh,
+  SpeakerLow,
+  SpeakerSlash,
   Translate,
 } from "@phosphor-icons/react";
 import type {
@@ -42,7 +47,7 @@ interface AssistantOverlayProps {
   isFullscreen: boolean;
   wakeLockActive: boolean;
   messagesCount: number;
-  pendingTasksCount: number;
+  pendingCount: number;
   syncStatus: SyncStatusState;
   inputText: string;
   hasInstallPrompt: boolean;
@@ -52,6 +57,9 @@ interface AssistantOverlayProps {
   onResetActivity: () => void;
   onUpdateSettings: (next: CompanionSettings) => void;
   onSelectFraming: (framing: CameraFraming) => void;
+  onVolumeDelta: (delta: number) => void;
+  onToggleMute: () => void;
+  onToggleGamingMode: () => void;
   onToggleMic: () => void;
   onToggleFullscreen: () => void;
   onToggleHologram: () => void;
@@ -76,7 +84,7 @@ export function AssistantOverlay({
   isFullscreen,
   wakeLockActive,
   messagesCount,
-  pendingTasksCount,
+  pendingCount,
   syncStatus,
   inputText,
   hasInstallPrompt,
@@ -86,6 +94,9 @@ export function AssistantOverlay({
   onResetActivity,
   onUpdateSettings,
   onSelectFraming,
+  onVolumeDelta,
+  onToggleMute,
+  onToggleGamingMode,
   onToggleMic,
   onToggleFullscreen,
   onToggleHologram,
@@ -99,6 +110,7 @@ export function AssistantOverlay({
   onTriggerInstall,
 }: AssistantOverlayProps) {
   const t = UI_COPY[settings.language];
+  const volPct = settings.muted ? 0 : Math.round(settings.masterVolume * 100);
 
   return (
     <AnimatePresence>
@@ -113,12 +125,12 @@ export function AssistantOverlay({
           onPointerDown={onResetActivity}
           className="pointer-events-none fixed inset-0 z-20"
         >
-          {/* Clean Top Bar: wide readable identity pill + 3 crisp 44px controls */}
+          {/* Top Bar */}
           <header className="pointer-events-none fixed inset-x-3 top-[calc(env(safe-area-inset-top)+0.75rem)] mx-auto flex max-w-2xl items-center justify-between gap-2">
             <button
               type="button"
               onClick={onOpenAvatars}
-              className="glass-surface pointer-events-auto flex min-h-[44px] min-w-0 max-w-[62%] items-center gap-2.5 rounded-full px-3.5 py-1.5 text-left transition active:scale-[0.98]"
+              className="glass-surface pointer-events-auto flex min-h-[44px] min-w-0 max-w-[60%] items-center gap-2.5 rounded-full px-3.5 py-1.5 text-left transition active:scale-[0.98]"
             >
               <span
                 className={`h-2.5 w-2.5 shrink-0 rounded-full ${
@@ -159,7 +171,7 @@ export function AssistantOverlay({
                 aria-label={t.hologramOn}
                 title={t.hologramOn}
                 onClick={onToggleHologram}
-                className="glass-surface flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-cyan-300 transition active:scale-[0.97]"
+                className="glass-surface flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-cyan-300 active:scale-[0.97]"
               >
                 <CubeFocus size={19} weight="duotone" />
               </button>
@@ -170,7 +182,7 @@ export function AssistantOverlay({
                 aria-label={t.settings}
                 title={t.settings}
                 onClick={onOpenSettings}
-                className="glass-surface flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-zinc-200 transition active:scale-[0.97]"
+                className="glass-surface flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-zinc-200 active:scale-[0.97]"
               >
                 <Sliders size={19} />
               </button>
@@ -181,23 +193,45 @@ export function AssistantOverlay({
                 aria-label={t.hideHud}
                 title={t.hideHud}
                 onClick={onHideOverlay}
-                className="glass-surface flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-zinc-400 transition hover:text-zinc-100 active:scale-[0.97]"
+                className="glass-surface flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-zinc-400 hover:text-zinc-100 active:scale-[0.97]"
               >
                 <EyeSlash size={18} />
               </button>
             </div>
           </header>
 
-          {/* Subtle demo hint only while overlay is open */}
-          {hydrated && settings.llmProvider === "demo" && (
-            <div className="pointer-events-none fixed inset-x-4 top-[calc(env(safe-area-inset-top)+4.1rem)] flex justify-center">
+          {/* Prominent Sync PC ↔ Celular Quick Banner when overlay is tapped */}
+          {hydrated && (
+            <div className="pointer-events-none fixed inset-x-3 top-[calc(env(safe-area-inset-top)+4.1rem)] mx-auto flex max-w-xl items-center justify-center gap-2">
               <button
                 type="button"
-                onClick={onOpenSettings}
-                className="pointer-events-auto rounded-full border border-white/10 bg-black/65 px-3 py-1 font-mono text-[10px] text-zinc-300 backdrop-blur-md transition hover:text-cyan-300"
+                data-testid="top-sync-banner"
+                onClick={onOpenSync}
+                className={`pointer-events-auto flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 text-xs font-medium backdrop-blur-md transition active:scale-[0.97] ${
+                  syncStatus.connected
+                    ? "border-emerald-400/50 bg-emerald-950/75 text-emerald-200"
+                    : "border-cyan-400/40 bg-black/75 text-cyan-200 hover:border-cyan-300"
+                }`}
               >
-                {t.providerDemoBanner}
+                <QrCode size={15} weight="bold" />
+                <span>
+                  {syncStatus.connected
+                    ? `Sync PC Online (${syncStatus.devices.length})`
+                    : settings.language === "pt-BR"
+                      ? "Sincronizar PC ↔ Celular (QR)"
+                      : "Sync PC ↔ Mobile (QR)"}
+                </span>
               </button>
+
+              {settings.llmProvider === "demo" && (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="pointer-events-auto hidden min-h-[36px] items-center rounded-full border border-white/10 bg-black/65 px-3 font-mono text-[10px] text-zinc-300 backdrop-blur-md sm:inline-flex"
+                >
+                  {t.providerDemoBanner}
+                </button>
+              )}
             </div>
           )}
 
@@ -206,7 +240,7 @@ export function AssistantOverlay({
             aria-label="Companion controls"
             className="pointer-events-none fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] mx-auto flex max-w-xl flex-col gap-2"
           >
-            {/* Row 1: Camera Framing (Full Body / Medium / Close-up) + PC Sync */}
+            {/* Row 1: Camera Framing (Full Body / Medium / Close-up) + Quick Alexa Volume */}
             <div className="pointer-events-auto flex items-center justify-between gap-2 overflow-x-auto pb-0.5 thin-scroll">
               <div className="glass-surface flex shrink-0 items-center gap-1 rounded-full p-1">
                 {CAMERA_FRAMING_OPTIONS.map((opt) => {
@@ -230,22 +264,40 @@ export function AssistantOverlay({
                 })}
               </div>
 
-              <button
-                type="button"
-                data-testid="open-sync-sheet"
-                onClick={onOpenSync}
-                className={`glass-surface flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium active:scale-[0.97] ${
-                  syncStatus.connected
-                    ? "border-emerald-400/50 text-emerald-300"
-                    : "text-zinc-200"
-                }`}
-              >
-                <Desktop size={16} weight={syncStatus.connected ? "duotone" : "regular"} />
-                <span>{syncStatus.connected ? `PC (${syncStatus.devices.length})` : "Sync PC"}</span>
-              </button>
+              <div className="glass-surface flex shrink-0 items-center gap-0.5 rounded-full p-1">
+                <button
+                  type="button"
+                  data-testid="vol-down-btn"
+                  aria-label="Abaixar volume"
+                  onClick={() => onVolumeDelta(-0.15)}
+                  className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full text-zinc-300 hover:text-white active:scale-[0.95]"
+                >
+                  <SpeakerLow size={16} />
+                </button>
+                <button
+                  type="button"
+                  data-testid="vol-mute-btn"
+                  aria-label="Silenciar som"
+                  onClick={onToggleMute}
+                  className={`min-h-[36px] rounded-full px-2 font-mono text-[11px] font-medium ${
+                    settings.muted ? "text-rose-400" : "text-cyan-200"
+                  }`}
+                >
+                  {settings.muted ? <SpeakerSlash size={15} /> : `${volPct}%`}
+                </button>
+                <button
+                  type="button"
+                  data-testid="vol-up-btn"
+                  aria-label="Aumentar volume"
+                  onClick={() => onVolumeDelta(0.15)}
+                  className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full text-zinc-300 hover:text-white active:scale-[0.95]"
+                >
+                  <SpeakerHigh size={16} />
+                </button>
+              </div>
             </div>
 
-            {/* Row 2: Single clean horizontal flex rail (zero button overlap on 390px) */}
+            {/* Row 2: Single clean horizontal flex rail */}
             <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto pb-0.5 thin-scroll">
               <button
                 type="button"
@@ -264,12 +316,41 @@ export function AssistantOverlay({
                 className="glass-surface flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-zinc-200 active:scale-[0.97]"
               >
                 <Robot size={16} className="text-emerald-400" weight="duotone" />
-                <span>Open Bot</span>
-                {pendingTasksCount > 0 && (
+                <span>Alexa / Agenda</span>
+                {pendingCount > 0 && (
                   <span className="rounded-full bg-emerald-400/20 px-1.5 py-0.5 font-mono text-[10px] text-emerald-200">
-                    {pendingTasksCount}
+                    {pendingCount}
                   </span>
                 )}
+              </button>
+
+              <button
+                type="button"
+                data-testid="open-sync-sheet"
+                onClick={onOpenSync}
+                className={`glass-surface flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium active:scale-[0.97] ${
+                  syncStatus.connected
+                    ? "border-emerald-400/50 text-emerald-300"
+                    : "text-cyan-200"
+                }`}
+              >
+                <Desktop size={16} weight="duotone" />
+                <span>Sync PC</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="gaming-mode-toggle"
+                aria-pressed={settings.gamingMode}
+                onClick={onToggleGamingMode}
+                className={`glass-surface flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium active:scale-[0.97] ${
+                  settings.gamingMode
+                    ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
+                    : "text-zinc-200"
+                }`}
+              >
+                <GameController size={16} className="text-emerald-400" weight="duotone" />
+                <span>Razer</span>
               </button>
 
               <button

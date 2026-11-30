@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import type {
+  AgendaEvent,
   AvatarEntry,
   ChatMessage,
   CompanionNote,
@@ -8,10 +9,10 @@ import type {
   CompanionTimer,
   MemoryFact,
 } from "@/types/companion";
-import { DEFAULT_APPEARANCE } from "./avatars";
+import { DEFAULT_APPEARANCE, DEFAULT_CUSTOM_VOICE_PROFILE } from "./avatars";
 
 const DB_NAME = "kora-companion-db";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const SETTINGS_KEY = "kora_companion_settings_v1";
 
 export interface StoredCustomAvatar {
@@ -44,6 +45,11 @@ interface CompanionDBSchema extends DBSchema {
     key: string;
     value: CompanionTask;
     indexes: { "by-created": number };
+  };
+  agendaEvents: {
+    key: string;
+    value: AgendaEvent;
+    indexes: { "by-date": string };
   };
   timers: {
     key: string;
@@ -78,6 +84,14 @@ export function generateRoomCode(): string {
   return `KORA-${part1}-${part2}`;
 }
 
+export function getTodayIsoDate(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export const DEFAULT_SETTINGS: CompanionSettings = {
   language: "pt-BR",
   avatarId: "nova",
@@ -92,6 +106,12 @@ export const DEFAULT_SETTINGS: CompanionSettings = {
   ollamaBaseUrl: "http://127.0.0.1:11434/v1",
   ttsProvider: "edge",
   ttsVoice: "pt-BR-ThalitaMultilingualNeural",
+  voiceFx: "auto",
+  masterVolume: 0.9,
+  muted: false,
+  screenBrightness: 1,
+  ambientSound: "off",
+  gamingMode: false,
   kokoroUrl: "",
   sttProvider: "webspeech",
   alwaysOnVoice: true,
@@ -138,6 +158,10 @@ function getDb(): Promise<IDBPDatabase<CompanionDBSchema>> {
           const store = db.createObjectStore("tasks", { keyPath: "id" });
           store.createIndex("by-created", "createdAt");
         }
+        if (!db.objectStoreNames.contains("agendaEvents")) {
+          const store = db.createObjectStore("agendaEvents", { keyPath: "id" });
+          store.createIndex("by-date", "date");
+        }
         if (!db.objectStoreNames.contains("timers")) {
           const store = db.createObjectStore("timers", { keyPath: "id" });
           store.createIndex("by-target", "targetAt");
@@ -172,9 +196,20 @@ export function loadSettings(): CompanionSettings {
       return fresh;
     }
     const parsed = JSON.parse(raw) as Partial<CompanionSettings>;
-    const merged: CompanionSettings = {
+    const safeVolume =
+      typeof parsed.masterVolume === "number" && Number.isFinite(parsed.masterVolume)
+        ? Math.min(1, Math.max(0, parsed.masterVolume))
+        : DEFAULT_SETTINGS.masterVolume;
+    const safeBrightness =
+      typeof parsed.screenBrightness === "number" && Number.isFinite(parsed.screenBrightness)
+        ? Math.min(1, Math.max(0.35, parsed.screenBrightness))
+        : DEFAULT_SETTINGS.screenBrightness;
+    return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      masterVolume: safeVolume,
+      screenBrightness: safeBrightness,
+      muted: typeof parsed.muted === "boolean" ? parsed.muted : DEFAULT_SETTINGS.muted,
       apiKeys: {
         ...DEFAULT_SETTINGS.apiKeys,
         ...(parsed.apiKeys ?? {}),
@@ -191,7 +226,6 @@ export function loadSettings(): CompanionSettings {
         deviceLabel: parsed.sync?.deviceLabel || defaultDeviceLabel,
       },
     };
-    return merged;
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -217,14 +251,23 @@ export async function saveMessage(msg: ChatMessage): Promise<void> {
   await db.put("messages", msg);
 }
 
+function hasValidId(item: unknown): item is { id: string } {
+  return (
+    typeof item === "object" &&
+    item !== null &&
+    typeof (item as { id?: unknown }).id === "string" &&
+    (item as { id: string }).id.length > 0
+  );
+}
+
 export async function mergeMessages(incoming: ChatMessage[]): Promise<ChatMessage[]> {
+  if (!Array.isArray(incoming)) return listMessages(80);
   const db = await getDb();
   const tx = db.transaction("messages", "readwrite");
   for (const msg of incoming) {
+    if (!hasValidId(msg) || typeof msg.content !== "string") continue;
     const existing = await tx.store.get(msg.id);
-    if (!existing) {
-      await tx.store.put(msg);
-    }
+    if (!existing) await tx.store.put(msg);
   }
   await tx.done;
   return listMessages(80);
@@ -265,11 +308,13 @@ export async function upsertMemory(
 }
 
 export async function mergeMemories(incoming: MemoryFact[]): Promise<MemoryFact[]> {
+  if (!Array.isArray(incoming)) return listMemories();
   const db = await getDb();
   const tx = db.transaction("memories", "readwrite");
   for (const mem of incoming) {
+    if (!hasValidId(mem) || typeof mem.fact !== "string") continue;
     const existing = await tx.store.get(mem.id);
-    if (!existing || mem.updatedAt > existing.updatedAt) {
+    if (!existing || (typeof mem.updatedAt === "number" && mem.updatedAt > existing.updatedAt)) {
       await tx.store.put(mem);
     }
   }
@@ -310,13 +355,13 @@ export async function toggleNote(id: string): Promise<CompanionNote | null> {
 }
 
 export async function mergeNotes(incoming: CompanionNote[]): Promise<CompanionNote[]> {
+  if (!Array.isArray(incoming)) return listNotes();
   const db = await getDb();
   const tx = db.transaction("notes", "readwrite");
   for (const note of incoming) {
+    if (!hasValidId(note) || typeof note.text !== "string") continue;
     const existing = await tx.store.get(note.id);
-    if (!existing) {
-      await tx.store.put(note);
-    }
+    if (!existing) await tx.store.put(note);
   }
   await tx.done;
   return listNotes();
@@ -369,11 +414,13 @@ export async function toggleTask(id: string): Promise<CompanionTask | null> {
 }
 
 export async function mergeTasks(incoming: CompanionTask[]): Promise<CompanionTask[]> {
+  if (!Array.isArray(incoming)) return listTasks();
   const db = await getDb();
   const tx = db.transaction("tasks", "readwrite");
   for (const task of incoming) {
+    if (!hasValidId(task) || typeof task.title !== "string") continue;
     const existing = await tx.store.get(task.id);
-    if (!existing || task.updatedAt > existing.updatedAt) {
+    if (!existing || (typeof task.updatedAt === "number" && task.updatedAt > existing.updatedAt)) {
       await tx.store.put(task);
     }
   }
@@ -384,6 +431,101 @@ export async function mergeTasks(incoming: CompanionTask[]): Promise<CompanionTa
 export async function deleteTask(id: string): Promise<void> {
   const db = await getDb();
   await db.delete("tasks", id);
+}
+
+export async function listAgendaEvents(): Promise<AgendaEvent[]> {
+  const db = await getDb();
+  const all = await db.getAllFromIndex("agendaEvents", "by-date");
+  return all.sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
+}
+
+export async function addAgendaEvent(input: {
+  title: string;
+  date?: string;
+  time?: string;
+  notes?: string;
+}): Promise<AgendaEvent> {
+  const db = await getDb();
+  const now = Date.now();
+  const event: AgendaEvent = {
+    id: crypto.randomUUID(),
+    title: input.title.trim(),
+    date: input.date?.trim() || getTodayIsoDate(),
+    time: input.time?.trim() || "09:00",
+    notes: input.notes?.trim() || undefined,
+    reminded: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await db.put("agendaEvents", event);
+  return event;
+}
+
+export async function markAgendaReminded(id: string): Promise<void> {
+  const db = await getDb();
+  const existing = await db.get("agendaEvents", id);
+  if (!existing) return;
+  await db.put("agendaEvents", { ...existing, reminded: true, updatedAt: Date.now() });
+}
+
+export async function mergeAgendaEvents(incoming: AgendaEvent[]): Promise<AgendaEvent[]> {
+  if (!Array.isArray(incoming)) return listAgendaEvents();
+  const db = await getDb();
+  const tx = db.transaction("agendaEvents", "readwrite");
+  for (const ev of incoming) {
+    if (
+      !hasValidId(ev) ||
+      typeof ev.title !== "string" ||
+      typeof ev.date !== "string" ||
+      typeof ev.time !== "string"
+    ) {
+      continue;
+    }
+    const existing = await tx.store.get(ev.id);
+    if (!existing || (typeof ev.updatedAt === "number" && ev.updatedAt > existing.updatedAt)) {
+      await tx.store.put(ev);
+    }
+  }
+  await tx.done;
+  return listAgendaEvents();
+}
+
+export async function deleteAgendaEvent(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete("agendaEvents", id);
+}
+
+function escapeIcsText(raw: string): string {
+  return raw
+    .replace(/\\/g, "\\\\")
+    .replace(/\r?\n/g, "\\n")
+    .replace(/,/g, "\\,")
+    .replace(/;/g, "\\;");
+}
+
+export function exportAgendaToIcs(events: AgendaEvent[]): string {
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//KORA Open Bot//Agenda 1.0//PT",
+  ];
+  for (const ev of events) {
+    const safeId = String(ev.id).replace(/[^a-zA-Z0-9._-]/g, "");
+    const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(ev.date)
+      ? ev.date.replace(/-/g, "")
+      : getTodayIsoDate().replace(/-/g, "");
+    const safeTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(ev.time)
+      ? ev.time.replace(":", "")
+      : "0900";
+    lines.push("BEGIN:VEVENT");
+    lines.push(`UID:${safeId || "event"}@kora.local`);
+    lines.push(`DTSTART:${safeDate}T${safeTime}00`);
+    lines.push(`SUMMARY:${escapeIcsText(ev.title)}`);
+    if (ev.notes) lines.push(`DESCRIPTION:${escapeIcsText(ev.notes)}`);
+    lines.push("END:VEVENT");
+  }
+  lines.push("END:VCALENDAR");
+  return lines.join("\r\n");
 }
 
 export async function listTimers(): Promise<CompanionTimer[]> {
@@ -414,13 +556,13 @@ export async function markTimerTriggered(id: string): Promise<void> {
 }
 
 export async function mergeTimers(incoming: CompanionTimer[]): Promise<CompanionTimer[]> {
+  if (!Array.isArray(incoming)) return listTimers();
   const db = await getDb();
   const tx = db.transaction("timers", "readwrite");
   for (const tm of incoming) {
+    if (!hasValidId(tm) || typeof tm.label !== "string") continue;
     const existing = await tx.store.get(tm.id);
-    if (!existing) {
-      await tx.store.put(tm);
-    }
+    if (!existing) await tx.store.put(tm);
   }
   await tx.done;
   return listTimers();
@@ -460,6 +602,7 @@ export async function saveCustomAvatar(file: File): Promise<AvatarEntry> {
     defaultVoicePt: "pt-BR-FranciscaNeural",
     defaultVoiceEn: "en-US-AvaNeural",
     accentHint: "#38BDF8",
+    voiceProfile: DEFAULT_CUSTOM_VOICE_PROFILE,
     isCustom: true,
   };
 }
@@ -500,6 +643,7 @@ export async function saveRemoteAvatarUrl(name: string, remoteUrl: string): Prom
     defaultVoicePt: "pt-BR-ThalitaMultilingualNeural",
     defaultVoiceEn: "en-US-AvaNeural",
     accentHint: "#A855F7",
+    voiceProfile: DEFAULT_CUSTOM_VOICE_PROFILE,
     isCustom: true,
     isRemoteUrl: true,
   };
@@ -525,6 +669,7 @@ export async function listCustomAvatars(): Promise<AvatarEntry[]> {
         defaultVoicePt: "pt-BR-ThalitaMultilingualNeural",
         defaultVoiceEn: "en-US-AvaNeural",
         accentHint: "#A855F7",
+        voiceProfile: DEFAULT_CUSTOM_VOICE_PROFILE,
         isCustom: true,
         isRemoteUrl: true,
       });
@@ -543,6 +688,7 @@ export async function listCustomAvatars(): Promise<AvatarEntry[]> {
         defaultVoicePt: "pt-BR-FranciscaNeural",
         defaultVoiceEn: "en-US-AvaNeural",
         accentHint: "#38BDF8",
+        voiceProfile: DEFAULT_CUSTOM_VOICE_PROFILE,
         isCustom: true,
       });
     }

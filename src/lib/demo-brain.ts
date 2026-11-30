@@ -9,6 +9,15 @@ interface DemoDecision {
   };
 }
 
+function getIsoDateOffset(daysOffset: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysOffset);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 function extractCity(text: string): string {
   const match = text.match(/(?:em|de|para|in|for|at)\s+([A-ZÀ-Úa-zà-ú\s-]{2,30})/i);
   if (match) {
@@ -27,19 +36,44 @@ function extractNoteContent(text: string): string {
   return stripped || text.trim();
 }
 
-function extractTaskContent(text: string): { title: string; dueTime?: string; priority: "low" | "medium" | "high" } {
-  const timeMatch = text.match(/\b(\d{1,2}[:h]\d{0,2})\b/i);
-  const dueTime = timeMatch ? timeMatch[1].replace("h", ":").replace(/:$/, ":00") : undefined;
+function extractTaskContent(text: string): {
+  title: string;
+  dueTime?: string;
+  priority: "low" | "medium" | "high";
+} {
+  const timeMatch = text.match(/\b(\d{1,2})[:h](\d{2})?\b/i);
+  const dueTime = timeMatch
+    ? `${timeMatch[1].padStart(2, "0")}:${timeMatch[2] ?? "00"}`
+    : undefined;
   const priority = /(urgente|importante|alta prioridade|urgent|high priority)/i.test(text)
     ? "high"
     : "medium";
   const title = text
     .replace(
-      /^(cria|criar|adiciona|adicionar|nova|novo|add|create|new)\s*(uma\s*)?(tarefa|task|compromisso|rotina)\s*(de|para|:)?\s*/i,
+      /^(cria|criar|adiciona|adicionar|nova|novo|add|create|new)\s*(uma\s*)?(tarefa|task|rotina)\s*(de|para|:)?\s*/i,
       "",
     )
     .trim();
   return { title: title || text.trim(), dueTime, priority };
+}
+
+function extractAgendaEvent(text: string): { title: string; date: string; time: string } {
+  const isTomorrow = /(amanhã|amanha|tomorrow)/i.test(text);
+  const date = getIsoDateOffset(isTomorrow ? 1 : 0);
+  const timeMatch = text.match(/\b(\d{1,2})(?:[:h](\d{2})|h)\b/i);
+  const time = timeMatch
+    ? `${timeMatch[1].padStart(2, "0")}:${timeMatch[2] ?? "00"}`
+    : "10:00";
+  const title = text
+    .replace(
+      /^(agendar|agenda|marcar|marca|colocar|coloca|schedule|add)\s+(?:na\s+agenda|um\s+compromisso|compromisso|evento|event|to\s+calendar)?\s*/i,
+      "",
+    )
+    .replace(/(?:^|\s)(?:hoje|amanhã|amanha|today|tomorrow)(?=\s|$|[.,!?])/gi, " ")
+    .replace(/(?:^|\s)(?:às|as|at)\s*\d{1,2}(?:[:h]\d{2}|h)(?=\s|$|[.,!?])/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return { title: title || text.trim(), date, time };
 }
 
 function extractTimerSeconds(text: string): { seconds: number; label: string } {
@@ -53,10 +87,7 @@ function extractTimerSeconds(text: string): { seconds: number; label: string } {
   if (secMatch) seconds += Number(secMatch[1]);
   if (seconds <= 0) seconds = 60;
 
-  return {
-    seconds,
-    label: text.slice(0, 36),
-  };
+  return { seconds, label: text.slice(0, 36) };
 }
 
 function formatToolSummary(
@@ -74,27 +105,79 @@ function formatToolSummary(
 
   if (toolName === "control_companion") {
     const applied = (data.applied as Record<string, unknown>) ?? {};
+    if (typeof applied.volumeSet === "number") {
+      const pct = Math.round(applied.volumeSet * 100);
+      return lang === "pt-BR"
+        ? `[emotion:happy] Volume ajustado para ${pct}%.`
+        : `[emotion:happy] Volume set to ${pct}%.`;
+    }
+    if (typeof applied.volumeDelta === "number") {
+      return lang === "pt-BR"
+        ? applied.volumeDelta > 0
+          ? "[emotion:happy] Aumentei o volume."
+          : "[emotion:relaxed] Abaixei o volume."
+        : applied.volumeDelta > 0
+          ? "[emotion:happy] Turned the volume up."
+          : "[emotion:relaxed] Turned the volume down.";
+    }
+    if (typeof applied.muted === "boolean") {
+      return lang === "pt-BR"
+        ? applied.muted
+          ? "[emotion:relaxed] Som silenciado."
+          : "[emotion:happy] Som reativado."
+        : applied.muted
+          ? "[emotion:relaxed] Audio muted."
+          : "[emotion:happy] Audio unmuted.";
+    }
+    if (typeof applied.brightnessSet === "number" || typeof applied.brightnessDelta === "number") {
+      return lang === "pt-BR"
+        ? "[emotion:happy] Brilho da tela ajustado."
+        : "[emotion:happy] Screen brightness adjusted.";
+    }
+    if (applied.voiceFx) {
+      return lang === "pt-BR"
+        ? `[emotion:happy] Efeito de voz alterado para ${String(applied.voiceFx)}!`
+        : `[emotion:happy] Voice style switched to ${String(applied.voiceFx)}!`;
+    }
+    if (applied.ambientSound) {
+      return lang === "pt-BR"
+        ? applied.ambientSound === "off"
+          ? "[emotion:relaxed] Som ambiente desligado."
+          : `[emotion:relaxed] Som ambiente ${String(applied.ambientSound)} ativado.`
+        : applied.ambientSound === "off"
+          ? "[emotion:relaxed] Ambient audio stopped."
+          : `[emotion:relaxed] Ambient sound ${String(applied.ambientSound)} enabled.`;
+    }
+    if (typeof applied.gamingMode === "boolean") {
+      return lang === "pt-BR"
+        ? applied.gamingMode
+          ? "[emotion:happy] [action:clapping] Modo Gamer Razer ativado! Voz contínua ligada e pronto para callouts."
+          : "[emotion:relaxed] Modo Gamer Razer desativado."
+        : applied.gamingMode
+          ? "[emotion:happy] [action:clapping] Razer Gaming Mode engaged! Always-on voice active."
+          : "[emotion:relaxed] Razer Gaming Mode disabled.";
+    }
     if (applied.cameraFraming === "full-body") {
       return lang === "pt-BR"
-        ? "[emotion:happy] Pronto! Enquadramento ajustado para corpo inteiro (Full Body)."
-        : "[emotion:happy] Done! Camera framing switched to Full Body.";
+        ? "[emotion:happy] Pronto! Câmera em corpo inteiro (Full Body)."
+        : "[emotion:happy] Done! Switched to Full Body.";
     }
     if (applied.cameraFraming === "medium") {
       return lang === "pt-BR"
-        ? "[emotion:happy] Feito! Ajustei a câmera para plano médio (Medium)."
-        : "[emotion:happy] Done! Camera framing switched to Medium.";
+        ? "[emotion:happy] Câmera ajustada para plano médio (Medium)."
+        : "[emotion:happy] Switched to Medium framing.";
     }
     if (applied.cameraFraming === "closeup") {
       return lang === "pt-BR"
         ? "[emotion:happy] Enquadramento em Close-up ativado."
-        : "[emotion:happy] Close-up portrait framing enabled.";
+        : "[emotion:happy] Close-up framing enabled.";
     }
     if (applied.openPanel && applied.openPanel !== "none") {
       const panelNames: Record<string, { pt: string; en: string }> = {
         settings: { pt: "as configurações", en: "Settings" },
-        avatars: { pt: "o estúdio de avatares", en: "Avatar Studio" },
-        sync: { pt: "a sincronização com o PC", en: "PC Sync" },
-        agent: { pt: "a central Open Bot do dia a dia", en: "Open Bot Daily Hub" },
+        avatars: { pt: "o estúdio de avatares e vozes", en: "Avatar & Voice Studio" },
+        sync: { pt: "a sincronização PC ↔ Celular", en: "PC ↔ Mobile Sync" },
+        agent: { pt: "a central Alexa/Razer & Agenda", en: "Alexa/Razer & Agenda Hub" },
         chat: { pt: "o histórico da conversa", en: "Chat History" },
         hologram: { pt: "o modo Holograma", en: "Hologram Mode" },
       };
@@ -107,26 +190,39 @@ function formatToolSummary(
     }
     if (applied.avatarId) {
       return lang === "pt-BR"
-        ? `[emotion:happy] [action:clapping] Avatar alterado para ${String(applied.avatarId)}!`
-        : `[emotion:happy] [action:clapping] Switched avatar to ${String(applied.avatarId)}!`;
+        ? `[emotion:happy] [action:clapping] Avatar e voz trocados para ${String(applied.avatarId)}!`
+        : `[emotion:happy] [action:clapping] Switched avatar and voice to ${String(applied.avatarId)}!`;
     }
     if (applied.hideOverlay) {
       return lang === "pt-BR"
         ? "[emotion:relaxed] Interface oculta. Continuo em tela cheia ouvindo você."
         : "[emotion:relaxed] Interface hidden. Staying full-screen and listening.";
     }
-    if (typeof applied.alwaysOnVoice === "boolean") {
-      return lang === "pt-BR"
-        ? applied.alwaysOnVoice
-          ? "[emotion:happy] Microfone contínuo ativado. Pode conversar comigo a qualquer hora."
-          : "[emotion:relaxed] Microfone contínuo pausado."
-        : applied.alwaysOnVoice
-          ? "[emotion:happy] Always-on voice active. Talk anytime."
-          : "[emotion:relaxed] Continuous microphone paused.";
-    }
     return lang === "pt-BR"
-      ? "[emotion:happy] Visual atualizado com sucesso."
-      : "[emotion:happy] Companion updated.";
+      ? "[emotion:happy] Comando executado com sucesso."
+      : "[emotion:happy] Command applied.";
+  }
+
+  if (toolName === "manage_agenda") {
+    if (data.added) {
+      const ev = data.added as { title?: string; date?: string; time?: string };
+      return lang === "pt-BR"
+        ? `[emotion:happy] Agendado: "${ev.title ?? ""}" em ${ev.date ?? ""} às ${ev.time ?? ""}. Vou te avisar por voz na hora!`
+        : `[emotion:happy] Scheduled: "${ev.title ?? ""}" on ${ev.date ?? ""} at ${ev.time ?? ""}. I'll alert you by voice!`;
+    }
+    const events = (data.events as Array<{ title: string; date: string; time: string }>) ?? [];
+    if (events.length === 0) {
+      return lang === "pt-BR"
+        ? "[emotion:relaxed] Sua agenda está livre por enquanto. Quer marcar algum compromisso?"
+        : "[emotion:relaxed] Your agenda is clear. Want me to schedule something?";
+    }
+    const preview = events
+      .slice(0, 4)
+      .map((e) => `${e.date} ${e.time} — ${e.title}`)
+      .join("; ");
+    return lang === "pt-BR"
+      ? `[emotion:neutral] Seus compromissos na agenda: ${preview}.`
+      : `[emotion:neutral] Your scheduled events: ${preview}.`;
   }
 
   if (toolName === "manage_tasks") {
@@ -134,37 +230,38 @@ function formatToolSummary(
       const added = data.added as { title?: string; dueTime?: string };
       const when = added.dueTime ? ` (${added.dueTime})` : "";
       return lang === "pt-BR"
-        ? `[emotion:happy] Tarefa adicionada à sua rotina: "${added.title ?? ""}"${when}.`
-        : `[emotion:happy] Added daily task: "${added.title ?? ""}"${when}.`;
+        ? `[emotion:happy] Tarefa adicionada: "${added.title ?? ""}"${when}.`
+        : `[emotion:happy] Added task: "${added.title ?? ""}"${when}.`;
     }
     const tasks = (data.tasks as Array<{ title: string; done: boolean; dueTime?: string }>) ?? [];
-    if (tasks.length === 0) {
-      return lang === "pt-BR"
-        ? "[emotion:relaxed] Nenhuma tarefa pendente por enquanto. Quer que eu adicione alguma?"
-        : "[emotion:relaxed] Your daily task list is empty. Want me to add one?";
-    }
     const pending = tasks.filter((t) => !t.done);
+    if (pending.length === 0) {
+      return lang === "pt-BR"
+        ? "[emotion:relaxed] Nenhuma tarefa pendente por enquanto."
+        : "[emotion:relaxed] No pending tasks right now.";
+    }
     const preview = pending
       .slice(0, 4)
       .map((t) => `${t.dueTime ? `[${t.dueTime}] ` : ""}${t.title}`)
       .join("; ");
     return lang === "pt-BR"
-      ? `[emotion:neutral] Você tem ${pending.length} tarefa(s) pendente(s): ${preview || "todas concluídas!"}.`
-      : `[emotion:neutral] You have ${pending.length} pending task(s): ${preview || "all done!"}.`;
+      ? `[emotion:neutral] Você tem ${pending.length} tarefa(s) pendente(s): ${preview}.`
+      : `[emotion:neutral] You have ${pending.length} pending task(s): ${preview}.`;
   }
 
   if (toolName === "daily_briefing") {
+    const agendaCount = Number(data.todayAgendaCount ?? 0);
     const tasksCount = Number(data.pendingTasksCount ?? 0);
     const notesCount = Number(data.pendingNotesCount ?? 0);
     const timersCount = Number(data.activeTimersCount ?? 0);
     const time = String(data.time ?? "");
     const date = String(data.date ?? "");
-    const tasks = (data.pendingTasks as Array<{ title: string; dueTime?: string }>) ?? [];
-    const topTask = tasks[0] ? ` Primeira prioridade: ${tasks[0].title}.` : "";
+    const events = (data.todayAgenda as Array<{ title: string; time: string }>) ?? [];
+    const nextEv = events[0] ? ` Próximo compromisso: ${events[0].title} às ${events[0].time}.` : "";
     if (lang === "pt-BR") {
-      return `[emotion:happy] Resumo do dia (${date}, ${time}): ${tasksCount} tarefa(s) pendente(s), ${notesCount} nota(s) e ${timersCount} alarme(s) ativo(s).${topTask}`;
+      return `[emotion:happy] Resumo do dia (${date}, ${time}): ${agendaCount} compromisso(s) na agenda, ${tasksCount} tarefa(s), ${notesCount} nota(s) e ${timersCount} timer(s).${nextEv}`;
     }
-    return `[emotion:happy] Daily briefing (${date}, ${time}): ${tasksCount} pending task(s), ${notesCount} note(s), and ${timersCount} active timer(s).`;
+    return `[emotion:happy] Daily briefing (${date}, ${time}): ${agendaCount} agenda event(s), ${tasksCount} task(s), ${notesCount} note(s), and ${timersCount} timer(s).`;
   }
 
   if (toolName === "calculate_and_convert") {
@@ -184,17 +281,16 @@ function formatToolSummary(
   }
 
   if (toolName === "open_device_action") {
-    const detail = String(data.detail ?? "ok");
     return lang === "pt-BR"
-      ? `[emotion:happy] Ação executada (${String(data.action)}): ${detail}.`
-      : `[emotion:happy] Action triggered (${String(data.action)}): ${detail}.`;
+      ? `[emotion:happy] Ação executada (${String(data.action)}): ${String(data.detail ?? "ok")}.`
+      : `[emotion:happy] Action triggered (${String(data.action)}): ${String(data.detail ?? "ok")}.`;
   }
 
   if (toolName === "get_weather") {
     if (!data.found) {
       return lang === "pt-BR"
-        ? "[emotion:thinking] Não encontrei essa cidade no radar do Open-Meteo. Tenta passar o nome completo?"
-        : "[emotion:thinking] Couldn't locate that city on Open-Meteo. Try the full city name?";
+        ? "[emotion:thinking] Não encontrei essa cidade no radar do Open-Meteo."
+        : "[emotion:thinking] Couldn't locate that city on Open-Meteo.";
     }
     const city = String(data.city ?? "");
     const temp = data.temperatureC;
@@ -202,39 +298,33 @@ function formatToolSummary(
     const cond = String(data.condition ?? "");
     if (lang === "pt-BR") {
       if (persona === "sarcastic") {
-        return `[emotion:sarcastic] Em ${city} está fazendo ${temp}°C (sensação de ${feels}°C) com ${cond}. Já dá pra decidir se sai de casa ou continua no setup.`;
+        return `[emotion:sarcastic] Em ${city} está fazendo ${temp}°C (sensação de ${feels}°C) com ${cond}.`;
       }
-      if (persona === "jarvis") {
-        return `[emotion:neutral] Telemetria climática de ${city}: ${temp}°C, sensação térmica de ${feels}°C, condição de ${cond}.`;
-      }
-      return `[emotion:relaxed] Agora em ${city} faz ${temp}°C, com sensação de ${feels}°C e ${cond}.`;
+      return `[emotion:happy] Agora em ${city} faz ${temp}°C (sensação de ${feels}°C) com ${cond}.`;
     }
-    return `[emotion:happy] In ${city} it's currently ${temp}°C (feels like ${feels}°C) with ${cond}.`;
+    return `[emotion:happy] In ${city} it's ${temp}°C (feels like ${feels}°C) with ${cond}.`;
   }
 
   if (toolName === "get_datetime") {
     const date = String(data.formattedDate ?? "");
     const time = String(data.formattedTime ?? "");
-    if (lang === "pt-BR") {
-      return persona === "sarcastic"
-        ? `[emotion:sarcastic] São exatamente ${time} de ${date}. O relógio não para nem pra quem esquece de olhar a barra de status.`
-        : `[emotion:neutral] Agora são ${time}, ${date}.`;
-    }
-    return `[emotion:neutral] It is currently ${time} on ${date}.`;
+    return lang === "pt-BR"
+      ? `[emotion:neutral] Agora são ${time}, ${date}.`
+      : `[emotion:neutral] It is currently ${time} on ${date}.`;
   }
 
   if (toolName === "manage_notes") {
     if (data.added) {
       const added = data.added as { text?: string };
       return lang === "pt-BR"
-        ? `[emotion:happy] Anotado na memória local: "${added.text ?? ""}".`
-        : `[emotion:happy] Saved to your local notes: "${added.text ?? ""}".`;
+        ? `[emotion:happy] Anotado: "${added.text ?? ""}".`
+        : `[emotion:happy] Saved note: "${added.text ?? ""}".`;
     }
     const notes = (data.notes as Array<{ text: string; done: boolean }>) ?? [];
     if (notes.length === 0) {
       return lang === "pt-BR"
-        ? "[emotion:relaxed] Sua lista de notas locais está limpa por enquanto."
-        : "[emotion:relaxed] Your local notes list is completely clear.";
+        ? "[emotion:relaxed] Sua lista de notas está limpa."
+        : "[emotion:relaxed] Your notes list is clear.";
     }
     const preview = notes
       .slice(0, 4)
@@ -249,28 +339,28 @@ function formatToolSummary(
     if (data.timer) {
       const timer = data.timer as { durationSeconds: number; label: string };
       return lang === "pt-BR"
-        ? `[emotion:happy] [action:clapping] Cronômetro iniciado por ${timer.durationSeconds} segundos para "${timer.label}".`
+        ? `[emotion:happy] [action:clapping] Timer armado por ${timer.durationSeconds} segundos para "${timer.label}".`
         : `[emotion:happy] [action:clapping] Timer armed for ${timer.durationSeconds} seconds for "${timer.label}".`;
     }
-    const timers = (data.timers as Array<{ label: string; triggered: boolean }>) ?? [];
+    const timers = (data.timers as Array<{ label: string }>) ?? [];
     return lang === "pt-BR"
-      ? `[emotion:neutral] Você tem ${timers.length} cronômetro(s) registrado(s) localmente.`
-      : `[emotion:neutral] You have ${timers.length} local timer(s) registered.`;
+      ? `[emotion:neutral] Você tem ${timers.length} timer(s) ativo(s).`
+      : `[emotion:neutral] You have ${timers.length} active timer(s).`;
   }
 
   if (toolName === "save_memory") {
     const memory = data.memory as { fact?: string } | undefined;
     return lang === "pt-BR"
-      ? `[emotion:happy] Boa! Guardei isso no meu banco de memória local: ${memory?.fact ?? "ok"}.`
-      : `[emotion:happy] Got it! Saved to long-term local memory: ${memory?.fact ?? "ok"}.`;
+      ? `[emotion:happy] Guardei na memória de longo prazo: ${memory?.fact ?? "ok"}.`
+      : `[emotion:happy] Saved to long-term memory: ${memory?.fact ?? "ok"}.`;
   }
 
   if (toolName === "web_search") {
     const summary = String(data.summary ?? "");
     if (!summary) {
       return lang === "pt-BR"
-        ? "[emotion:thinking] Não achei um resumo direto na busca gratuita para esse termo."
-        : "[emotion:thinking] No instant free-web summary turned up for that query.";
+        ? "[emotion:thinking] Não achei resumo direto na busca gratuita para esse termo."
+        : "[emotion:thinking] No instant summary turned up for that query.";
     }
     return `[emotion:thinking] ${summary.slice(0, 340)}`;
   }
@@ -292,6 +382,193 @@ export function decideDemoResponse(
   }
 
   const lower = userText.toLowerCase();
+
+  // Alexa / Google Style Volume & Audio Controls
+  const volNumMatch = lower.match(/(?:volume|som)\s*(?:para|em|no|to|at)?\s*(\d{1,3})\s*%?/i);
+  if (volNumMatch) {
+    const pct = Math.min(100, Math.max(0, Number(volNumMatch[1])));
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { volumeSet: Number((pct / 100).toFixed(2)), muted: pct === 0 },
+      },
+    };
+  }
+  if (/(aumenta|aumentar|sobe|subir|mais alto|volume up|louder).*(som|volume|[áa]udio)?/i.test(lower) && /(som|volume|[áa]udio|alto|louder)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { volumeDelta: 0.2, muted: false },
+      },
+    };
+  }
+  if (/(abaixa|abaixar|diminui|diminuir|reduz|mais baixo|volume down|quieter)/i.test(lower) && /(som|volume|[áa]udio|baixo|quieter)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { volumeDelta: -0.2 },
+      },
+    };
+  }
+  if (/(volume m[áa]ximo|som no m[áa]ximo|max volume)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { volumeSet: 1, muted: false },
+      },
+    };
+  }
+  if (/(tirar do mudo|desmutar|ativar som|unmute)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { muted: false },
+      },
+    };
+  }
+  if (/(silenciar|mutar|ficar muda|ficar mudo|\bmudo\b|\bmute\b)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { muted: true },
+      },
+    };
+  }
+
+  // Screen Brightness Controls
+  const brNumMatch = lower.match(/(?:brilho|brightness)\s*(?:para|em|to|at)?\s*(\d{1,3})\s*%?/i);
+  if (brNumMatch) {
+    const pct = Math.min(100, Math.max(35, Number(brNumMatch[1])));
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { brightnessSet: Number((pct / 100).toFixed(2)) },
+      },
+    };
+  }
+  if (/(diminui|abaixa|reduz|escurec|lower|dim).*(brilho|tela|brightness)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { brightnessDelta: -0.2 },
+      },
+    };
+  }
+  if (/(aumenta|sobe|clare|raise|increase).*(brilho|brightness)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { brightnessDelta: 0.2 },
+      },
+    };
+  }
+
+  // Character Voice FX commands
+  if (/(voz de rob[ôo]|voz rob[óo]tica|modo rob[ôo]|robot voice)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { voiceFx: "robot" },
+      },
+    };
+  }
+  if (/(voz cyber|voz ia|voz jarvis|cyber voice)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { voiceFx: "cyber-ai" },
+      },
+    };
+  }
+  if (/(voz anime|anime voice)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { voiceFx: "anime-bright" },
+      },
+    };
+  }
+  if (/(voz normal|voz natural|voz autom[áa]tica)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { voiceFx: "auto" },
+      },
+    };
+  }
+
+  // Ambient Soundscape & Razer Gaming Mode
+  if (/(som de chuva|tocar chuva|play rain)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { ambientSound: "rain" },
+      },
+    };
+  }
+  if (/(som de foco|som foco|cyber focus|play focus)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { ambientSound: "cyber-focus" },
+      },
+    };
+  }
+  if (/(parar som|pausar som|desligar som ambiente|stop ambient|stop rain)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { ambientSound: "off" },
+      },
+    };
+  }
+  if (/(modo gamer|modo razer|modo jogo|razer mode|gaming mode)/i.test(lower)) {
+    const turnOff = /(sair|desativ|deslig|off|disable)/i.test(lower);
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { gamingMode: !turnOff },
+      },
+    };
+  }
+
+  // Calendar / Agenda commands
+  if (/(qual minha agenda|ver agenda|meus compromissos|o que tenho hoje|my agenda|my calendar|my schedule)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "manage_agenda",
+        arguments: { action: "list" },
+      },
+    };
+  }
+  if (/(agendar|marcar na agenda|colocar na agenda|novo compromisso|schedule|add.*calendar)/i.test(lower)) {
+    const parsed = extractAgendaEvent(userText);
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "manage_agenda",
+        arguments: { action: "add", title: parsed.title, date: parsed.date, time: parsed.time },
+      },
+    };
+  }
 
   // Camera framing voice/text commands
   if (/(full[\s-]?body|corpo inteiro|corpo todo|de pé)/i.test(lower)) {
@@ -332,7 +609,7 @@ export function decideDemoResponse(
       },
     };
   }
-  if (/(sincroniz|parear|conectar.*pc|sync.*pc|pair.*pc)/i.test(lower)) {
+  if (/(sincroniz|parear|conectar.*pc|sync.*pc|pair.*pc|qr\s*code)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
@@ -341,7 +618,7 @@ export function decideDemoResponse(
       },
     };
   }
-  if (/(abrir|abre|mostrar|open).*(open\s*bot|agenda|rotina|hub)/i.test(lower)) {
+  if (/(abrir|abre|mostrar|open).*(open\s*bot|agenda|rotina|hub|alexa|razer)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
@@ -371,7 +648,10 @@ export function decideDemoResponse(
   if (/(troca|trocar|muda|mudar|switch|change).*(avatar|personagem|modelo)/i.test(lower)) {
     const named = lower.match(/\b(nova|orion|kael|seedsan|seed-san|hikari|botbunny|aleat[oó]rio|random)\b/i);
     if (named) {
-      const picked = named[1].toLowerCase().replace("seed-san", "seedsan").replace(/aleat[oó]rio/, "random");
+      const picked = named[1]
+        .toLowerCase()
+        .replace("seed-san", "seedsan")
+        .replace(/aleat[oó]rio/, "random");
       return {
         toolCall: {
           id: `demo_tool_${Date.now()}`,
@@ -389,7 +669,7 @@ export function decideDemoResponse(
     };
   }
 
-  // Daily briefing & tasks (Open Bot daily agent)
+  // Daily briefing & tasks
   if (/(resumo do dia|como está meu dia|como esta meu dia|meu dia|daily briefing|morning briefing)/i.test(lower)) {
     return {
       toolCall: {
@@ -408,7 +688,7 @@ export function decideDemoResponse(
       },
     };
   }
-  if (/(tarefa|task|compromisso)/i.test(lower) && /(cria|adiciona|nova|novo|add|create|new)/i.test(lower)) {
+  if (/(tarefa|task)/i.test(lower) && /(cria|adiciona|nova|novo|add|create|new)/i.test(lower)) {
     const parsed = extractTaskContent(userText);
     return {
       toolCall: {
@@ -425,7 +705,9 @@ export function decideDemoResponse(
   }
 
   // Math & currency
-  const curMatch = userText.match(/(\d+(?:[.,]\d+)?)\s*(usd|brl|eur|gbp|jpy|dólar|dólares|dolar|reais|euros?)\s*(?:em|para|to|in)\s*(usd|brl|eur|gbp|jpy|dólar|dólares|dolar|reais|euros?)/i);
+  const curMatch = userText.match(
+    /(\d+(?:[.,]\d+)?)\s*(usd|brl|eur|gbp|jpy|dólar|dólares|dolar|reais|euros?)\s*(?:em|para|to|in)\s*(usd|brl|eur|gbp|jpy|dólar|dólares|dolar|reais|euros?)/i,
+  );
   if (curMatch) {
     const norm = (c: string) =>
       /d[oó]lar|usd/i.test(c)
@@ -448,7 +730,9 @@ export function decideDemoResponse(
       },
     };
   }
-  const mathMatch = userText.match(/(?:calcula|calcule|quanto é|quanto e|calculate|compute)\s+([0-9+\-*/().,\s^x×÷]+)/i);
+  const mathMatch = userText.match(
+    /(?:calcula|calcule|quanto é|quanto e|calculate|compute)\s+([0-9+\-*/().,\s^x×÷]+)/i,
+  );
   if (mathMatch) {
     return {
       toolCall: {
@@ -459,7 +743,6 @@ export function decideDemoResponse(
     };
   }
 
-  // Open Bot mobile/PC device actions
   if (/(manda.*pc|enviar.*pc|send.*pc)/i.test(lower)) {
     const payload = userText.replace(/^.*?(?:pc|computador)\s*:?\s*/i, "").trim() || userText;
     return {
@@ -481,7 +764,9 @@ export function decideDemoResponse(
     };
   }
   if (/(maps|mapa|rota para|como chegar)/i.test(lower)) {
-    const q = userText.replace(/^.*?(?:maps|mapa|rota para|como chegar\s*(?:em|a|no|na)?)\s*/i, "").trim();
+    const q = userText
+      .replace(/^.*?(?:maps|mapa|rota para|como chegar\s*(?:em|a|no|na)?)\s*/i, "")
+      .trim();
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
@@ -490,7 +775,6 @@ export function decideDemoResponse(
       },
     };
   }
-
   if (/(clima|tempo|previsão|temperatura|weather|forecast)/i.test(lower)) {
     return {
       toolCall: {
@@ -500,7 +784,6 @@ export function decideDemoResponse(
       },
     };
   }
-
   if (/(que horas|hora certa|data de hoje|que dia|what time|current time|today's date)/i.test(lower)) {
     return {
       toolCall: {
@@ -510,7 +793,6 @@ export function decideDemoResponse(
       },
     };
   }
-
   if (/(listar notas|minhas notas|ver notas|list notes|my notes|show notes)/i.test(lower)) {
     return {
       toolCall: {
@@ -520,7 +802,6 @@ export function decideDemoResponse(
       },
     };
   }
-
   if (/(anota|anote|lembra|lembrar|salva.*nota|add note|remember to|save note)/i.test(lower)) {
     return {
       toolCall: {
@@ -530,8 +811,7 @@ export function decideDemoResponse(
       },
     };
   }
-
-  if (/(timer|cronômetro|cronometro|alarme|despertador|daqui a \d+)/i.test(lower)) {
+  if (/(timer|cronômetro|cronometro|alarme|despertador|respawn|drag[ãa]o|buff|daqui a \d+)/i.test(lower)) {
     const { seconds, label } = extractTimerSeconds(userText);
     return {
       toolCall: {
@@ -541,21 +821,20 @@ export function decideDemoResponse(
       },
     };
   }
-
-  if (/(pesquis|busca|quem é|o que é|search|who is|what is)/i.test(lower)) {
+  if (/(pesquis|busca|quem é|o que é|build|estrat[ée]gia|search|who is|what is)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
         name: "web_search",
         arguments: {
           query:
-            userText.replace(/^(pesquise|busque|search|who is|what is|quem é|o que é)\s*/i, "").trim() ||
-            userText,
+            userText
+              .replace(/^(pesquise|busque|search|who is|what is|quem é|o que é)\s*/i, "")
+              .trim() || userText,
         },
       },
     };
   }
-
   if (/(meu nome é|me chamo|eu gosto de|my name is|i like)/i.test(lower)) {
     return {
       toolCall: {
@@ -566,37 +845,18 @@ export function decideDemoResponse(
     };
   }
 
-  if (/(parabéns|consegui|muito bom|incrível|awesome|nailed it|gg)/i.test(lower)) {
-    return {
-      text:
-        lang === "pt-BR"
-          ? "[emotion:happy] [action:clapping] Mandou bem demais! Se quiser ativar o cérebro completo grátis, basta dizer 'abrir configurações' e colar uma chave do Groq ou Gemini."
-          : "[emotion:happy] [action:clapping] Awesome job! Just say 'open settings' anytime to plug in a free Groq, OpenRouter, Gemini, or Ollama model.",
-    };
-  }
-
   if (lang === "pt-BR") {
-    if (persona === "openbot") {
+    if (persona === "razer") {
       return {
-        text: "[emotion:happy] KORA Open Bot pronta em tela cheia! Pode falar comigo naturalmente: criar tarefas, resumo do dia, clima, cálculos, trocar para Full Body ou Medium, mudar avatar ou sincronizar com seu PC — e se tocar na tela ou pedir 'abrir configurações', eu mostro os controles.",
-      };
-    }
-    if (persona === "sarcastic") {
-      return {
-        text: "[emotion:sarcastic] Online em tela cheia no modo Demo Local. Posso mudar para Full Body, trocar avatar, controlar tarefas, clima, cálculos e sincronizar com seu PC — e basta dizer 'abrir configurações' para plugar Groq ou Gemini grátis.",
-      };
-    }
-    if (persona === "jarvis") {
-      return {
-        text: "[emotion:neutral] Sistemas Open Bot ativos em tela cheia. Comandos de rotina diária, enquadramento Full Body/Medium, clima, tarefas e sincronização PC estão operacionais.",
+        text: "[emotion:happy] AVA Razer Gamer online! Posso controlar volume, brilho, timers de respawn/dragão, som de foco, agenda, voz de robô ou sincronizar com seu PC — tudo por voz sem tirar a mão do jogo.",
       };
     }
     return {
-      text: "[emotion:relaxed] Oi! Estou aqui em tela cheia ouvindo você. Pode pedir tarefas do dia, resumo, clima, trocar o avatar ou dizer 'abrir configurações' quando precisar.",
+      text: "[emotion:happy] KORA pronta estilo Alexa & Razer! Experimente dizer 'aumentar som', 'diminuir brilho', 'agendar reunião hoje às 18h', 'voz de robô', 'modo gamer', 'full body' ou 'sincronizar com o PC'.",
     };
   }
 
   return {
-    text: "[emotion:happy] KORA Open Bot is live in full-screen voice mode. Ask for daily tasks, briefing, weather, Full Body or Medium framing, avatar swaps, PC sync, or say 'open settings' anytime.",
+    text: "[emotion:happy] KORA Alexa & Razer Agent ready! Try 'volume up', 'dim brightness', 'schedule meeting at 18:00', 'robot voice', 'gaming mode', 'full body', or 'sync PC'.",
   };
 }

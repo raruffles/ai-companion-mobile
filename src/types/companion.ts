@@ -20,7 +20,7 @@ export type VrmaClipId =
 
 export type LanguageCode = "pt-BR" | "en-US";
 
-export type PersonaId = "openbot" | "sarcastic" | "jarvis" | "zen";
+export type PersonaId = "openbot" | "razer" | "sarcastic" | "jarvis" | "zen";
 
 export type LLMProviderId = "demo" | "groq" | "openrouter" | "gemini" | "ollama";
 
@@ -29,6 +29,16 @@ export type TTSProviderId = "edge" | "webspeech" | "kokoro";
 export type STTProviderId = "webspeech" | "groq-whisper";
 
 export type CameraFraming = "full-body" | "medium" | "closeup";
+
+export type VoiceFxMode =
+  | "auto"
+  | "none"
+  | "anime-bright"
+  | "cyber-ai"
+  | "robot"
+  | "deep-tactical";
+
+export type AmbientSoundId = "off" | "rain" | "cyber-focus";
 
 export type StudioThemeId =
   | "obsidian"
@@ -46,6 +56,21 @@ export type CompanionPanelId =
   | "agent"
   | "sync"
   | "hologram";
+
+export interface AvatarVoiceProfile {
+  fx: Exclude<VoiceFxMode, "auto">;
+  rate: number;
+  pitch: string;
+  webSpeechPitch: number;
+  styleLabel: {
+    "pt-BR": string;
+    "en-US": string;
+  };
+  greeting: {
+    "pt-BR": string;
+    "en-US": string;
+  };
+}
 
 export interface AvatarAppearanceConfig {
   cameraFraming: CameraFraming;
@@ -82,6 +107,7 @@ export interface AvatarEntry {
   defaultVoicePt: string;
   defaultVoiceEn: string;
   accentHint: string;
+  voiceProfile: AvatarVoiceProfile;
   isCustom?: boolean;
   isRemoteUrl?: boolean;
 }
@@ -133,6 +159,12 @@ export interface CompanionSettings {
   ollamaBaseUrl: string;
   ttsProvider: TTSProviderId;
   ttsVoice: string;
+  voiceFx: VoiceFxMode;
+  masterVolume: number;
+  muted: boolean;
+  screenBrightness: number;
+  ambientSound: AmbientSoundId;
+  gamingMode: boolean;
   kokoroUrl: string;
   sttProvider: STTProviderId;
   alwaysOnVoice: boolean;
@@ -197,6 +229,17 @@ export interface CompanionTask {
   updatedAt: number;
 }
 
+export interface AgendaEvent {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:mm
+  notes?: string;
+  reminded: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface CompanionControlCommand {
   cameraFraming?: CameraFraming;
   avatarId?: string;
@@ -208,10 +251,27 @@ export interface CompanionControlCommand {
   fullscreen?: boolean;
   hideOverlay?: boolean;
   triggerAction?: VrmaClipId;
+  volumeSet?: number;
+  volumeDelta?: number;
+  muted?: boolean;
+  brightnessSet?: number;
+  brightnessDelta?: number;
+  voiceFx?: VoiceFxMode;
+  ambientSound?: AmbientSoundId;
+  gamingMode?: boolean;
 }
 
 export interface DeviceActionRequest {
-  action: "whatsapp" | "maps" | "youtube" | "spotify" | "email" | "phone" | "clipboard" | "share" | "send_to_pc";
+  action:
+    | "whatsapp"
+    | "maps"
+    | "youtube"
+    | "spotify"
+    | "email"
+    | "phone"
+    | "clipboard"
+    | "share"
+    | "send_to_pc";
   query?: string;
   target?: string;
   text?: string;
@@ -238,6 +298,7 @@ export interface SyncSnapshotPayload {
   memories: MemoryFact[];
   notes: CompanionNote[];
   tasks: CompanionTask[];
+  agendaEvents: AgendaEvent[];
   timers: CompanionTimer[];
   appearance?: {
     avatarId: string;

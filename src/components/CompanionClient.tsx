@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type {
+  AgendaEvent,
   AvatarAppearanceConfig,
   AvatarEntry,
   CameraFraming,
@@ -19,9 +20,14 @@ import type {
   MemoryFact,
   PersonaId,
   SyncConfig,
+  VoiceFxMode,
 } from "@/types/companion";
-import { BUILTIN_AVATARS, pickRandomCombination } from "@/lib/avatars";
-import { runCompanionChatPipeline } from "@/lib/chat-runner";
+import {
+  BUILTIN_AVATARS,
+  pickRandomCombination,
+  resolveEffectiveVoiceFx,
+} from "@/lib/avatars";
+import { buildCharacterTtsOptions, runCompanionChatPipeline } from "@/lib/chat-runner";
 import { applyCompanionControlCommand } from "@/lib/companion-controls";
 import { runSafeDeviceAction } from "@/lib/device-actions";
 import { UI_COPY } from "@/lib/i18n";
@@ -30,16 +36,20 @@ import { buildPromptContext, extractLocalMemories } from "@/lib/memory-summarize
 import { PERSONA_PRESETS } from "@/lib/personas";
 import { SpeechInputController } from "@/lib/speech-input";
 import {
+  addAgendaEvent,
   addNote,
   addTask,
   addTimer,
   clearMessages,
   DEFAULT_SETTINGS,
+  deleteAgendaEvent,
   deleteCustomAvatar,
   deleteMemory,
   deleteNote,
   deleteTask,
   deleteTimer,
+  getTodayIsoDate,
+  listAgendaEvents,
   listCustomAvatars,
   listMemories,
   listMessages,
@@ -47,6 +57,7 @@ import {
   listTasks,
   listTimers,
   loadSettings,
+  markAgendaReminded,
   markTimerTriggered,
   saveCustomAvatar,
   saveMessage,
@@ -95,6 +106,8 @@ export function CompanionClient() {
   const overlayTimerRef = useRef<number | null>(null);
   const subtitleTimerRef = useRef<number | null>(null);
   const voiceUnlockedRef = useRef(false);
+  const chatAbortRef = useRef<AbortController | null>(null);
+  const turnSeqRef = useRef(0);
   const syncPushRef = useRef<() => void>(() => {});
   const syncSendPromptRef = useRef<(text: string) => Promise<boolean>>(() =>
     Promise.resolve(false),
@@ -107,6 +120,7 @@ export function CompanionClient() {
   const [memories, setMemories] = useState<MemoryFact[]>([]);
   const [notes, setNotes] = useState<CompanionNote[]>([]);
   const [tasks, setTasks] = useState<CompanionTask[]>([]);
+  const [agendaEvents, setAgendaEvents] = useState<AgendaEvent[]>([]);
   const [timers, setTimers] = useState<CompanionTimer[]>([]);
 
   const [state, setState] = useState<CompanionState>("idle");
@@ -118,7 +132,6 @@ export function CompanionClient() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Zero-chrome full-screen default: nothing visible until user taps or requests by voice
   const [overlayVisible, setOverlayVisible] = useState(false);
   const [hologram, setHologram] = useState<HologramConfig>(DEFAULT_HOLOGRAM);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -149,7 +162,7 @@ export function CompanionClient() {
 
   useEffect(() => {
     if (!toast) return;
-    const id = window.setTimeout(() => setToast(null), 2600);
+    const id = window.setTimeout(() => setToast(null), 2400);
     return () => window.clearTimeout(id);
   }, [toast]);
 
@@ -189,18 +202,67 @@ export function CompanionClient() {
   }, []);
 
   const refreshLocalData = useCallback(async (pushToSync = true) => {
-    const [mems, nts, tks, tms] = await Promise.all([
+    const [mems, nts, tks, ags, tms] = await Promise.all([
       listMemories(),
       listNotes(),
       listTasks(),
+      listAgendaEvents(),
       listTimers(),
     ]);
     setMemories(mems);
     setNotes(nts);
     setTasks(tks);
+    setAgendaEvents(ags);
     setTimers(tms);
     if (pushToSync) syncPushRef.current();
   }, []);
+
+  const speakCharacterPhrase = useCallback(
+    (
+      text: string,
+      customSettings?: CompanionSettings,
+      customAvatar?: AvatarEntry,
+      interrupt = true,
+    ) => {
+      const activeSettings = customSettings ?? settingsRef.current;
+      const av =
+        customAvatar ??
+        avatarsRef.current.find((a) => a.id === activeSettings.avatarId) ??
+        avatarsRef.current[0];
+      const persona = PERSONA_PRESETS[activeSettings.personaId] ?? PERSONA_PRESETS.openbot;
+      const fx = resolveEffectiveVoiceFx(activeSettings.voiceFx, av);
+      voiceUnlockedRef.current = true;
+      analyzer.ensureContext();
+      analyzer.setVoiceFx(fx);
+      analyzer.setVolume(activeSettings.masterVolume, activeSettings.muted);
+      if (fx === "robot" || fx === "cyber-ai") {
+        analyzer.playCharacterCue(fx);
+      }
+      setSubtitle(text);
+      if (interrupt) ttsRef.current?.stop();
+      ttsRef.current?.enqueue(text, buildCharacterTtsOptions(activeSettings, av, persona));
+    },
+    [analyzer],
+  );
+
+  // Keep Web Audio DSP, master volume, and ambient soundscape synced to settings
+  useEffect(() => {
+    const av = avatars.find((a) => a.id === settings.avatarId);
+    const fx = resolveEffectiveVoiceFx(settings.voiceFx, av);
+    analyzer.setVoiceFx(fx);
+    analyzer.setVolume(settings.masterVolume, settings.muted);
+    if (voiceUnlockedRef.current || settings.ambientSound === "off") {
+      analyzer.setAmbientSound(settings.ambientSound);
+    }
+  }, [
+    analyzer,
+    avatars,
+    settings.avatarId,
+    settings.voiceFx,
+    settings.masterVolume,
+    settings.muted,
+    settings.ambientSound,
+  ]);
 
   const toggleFullscreen = useCallback(async (force?: boolean) => {
     if (typeof document === "undefined") return;
@@ -300,13 +362,17 @@ export function CompanionClient() {
     });
     ttsRef.current = manager;
     return () => {
+      chatAbortRef.current?.abort();
+      musicStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+      musicStreamRef.current = null;
       manager.stop();
       analyzer.dispose();
     };
   }, [analyzer]);
 
+  // Countdown timers + Alexa-style spoken Agenda reminders
   useEffect(() => {
-    if (timers.length === 0) return;
+    if (timers.length === 0 && agendaEvents.length === 0) return;
     const interval = window.setInterval(() => {
       const now = Date.now();
       for (const tm of timers) {
@@ -314,27 +380,38 @@ export function CompanionClient() {
           void markTimerTriggered(tm.id).then(() => refreshLocalData());
           showToast(`⏰ ${tm.label}`);
           stageRef.current?.triggerAction("clapping");
-          try {
-            const ctx = analyzer.ensureContext();
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            osc.type = "sine";
-            osc.frequency.setValueAtTime(880, ctx.currentTime);
-            osc.frequency.exponentialRampToValueAtTime(587.33, ctx.currentTime + 0.35);
-            gain.gain.setValueAtTime(0.16, ctx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start();
-            osc.stop(ctx.currentTime + 0.46);
-          } catch {
-            // ignore Web Audio autoplay restriction
-          }
+          speakCharacterPhrase(
+            settingsRef.current.language === "pt-BR"
+              ? `Tempo esgotado para ${tm.label}!`
+              : `Timer finished for ${tm.label}!`,
+            undefined,
+            undefined,
+            false,
+          );
         }
       }
-    }, 500);
+
+      const today = getTodayIsoDate();
+      const d = new Date();
+      const hhmm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+      for (const ev of agendaEvents) {
+        if (!ev.reminded && ev.date === today && ev.time === hhmm) {
+          void markAgendaReminded(ev.id).then(() => refreshLocalData());
+          showToast(`📅 ${ev.time} — ${ev.title}`);
+          stageRef.current?.triggerAction("surprised");
+          speakCharacterPhrase(
+            settingsRef.current.language === "pt-BR"
+              ? `Lembrete da agenda agora às ${ev.time}: ${ev.title}.`
+              : `Calendar reminder now at ${ev.time}: ${ev.title}.`,
+            undefined,
+            undefined,
+            false,
+          );
+        }
+      }
+    }, 1000);
     return () => window.clearInterval(interval);
-  }, [timers, analyzer, refreshLocalData, showToast]);
+  }, [timers, agendaEvents, refreshLocalData, showToast, speakCharacterPhrase]);
 
   const handleControlCommand = useCallback(
     (cmd: CompanionControlCommand) => {
@@ -344,10 +421,21 @@ export function CompanionClient() {
         avatarsRef.current,
       );
       if (applied.changed) {
+        if (cmd.ambientSound && cmd.ambientSound !== "off") {
+          voiceUnlockedRef.current = true;
+        }
         updateSettings(applied.nextSettings);
         if (applied.appearanceChanged) syncPushRef.current();
       }
+      if (applied.hudFeedback) showToast(applied.hudFeedback);
       if (applied.nextEmotion) setEmotion(applied.nextEmotion);
+      if (applied.avatarChanged) {
+        const av = applied.avatarChanged;
+        const greeting = av.voiceProfile?.greeting[applied.nextSettings.language];
+        if (greeting) {
+          speakCharacterPhrase(greeting, applied.nextSettings, av);
+        }
+      }
       if (typeof cmd.alwaysOnVoice === "boolean") {
         if (cmd.alwaysOnVoice) void sttRef.current?.start({ silentError: true });
         else sttRef.current?.stop();
@@ -369,7 +457,7 @@ export function CompanionClient() {
         }
       }
     },
-    [toggleFullscreen, updateSettings],
+    [showToast, speakCharacterPhrase, toggleFullscreen, updateSettings],
   );
 
   const handleDeviceAction = useCallback(
@@ -386,12 +474,21 @@ export function CompanionClient() {
       const text = rawText.trim();
       if (!text) return;
 
+      chatAbortRef.current?.abort();
+      const controller = new AbortController();
+      chatAbortRef.current = controller;
+      const myTurnId = ++turnSeqRef.current;
+
+      voiceUnlockedRef.current = true;
       ttsRef.current?.stop();
       analyzer.ensureContext();
       setInterimText("");
 
       const activeSettings = settingsRef.current;
       const persona = PERSONA_PRESETS[activeSettings.personaId] ?? PERSONA_PRESETS.openbot;
+      const activeAv =
+        avatarsRef.current.find((a) => a.id === activeSettings.avatarId) ??
+        avatarsRef.current[0];
 
       const userMsg: ChatMessage = {
         id: crypto.randomUUID(),
@@ -423,17 +520,27 @@ export function CompanionClient() {
       try {
         const result = await runCompanionChatPipeline({
           settings: activeSettings,
+          avatar: activeAv,
           persona,
           memorySummary,
           recentMessages,
           tts: ttsRef.current,
-          onSubtitle: setSubtitle,
-          onEmotion: setEmotion,
-          onAction: (act) => stageRef.current?.triggerAction(act),
+          signal: controller.signal,
+          onSubtitle: (s) => {
+            if (turnSeqRef.current === myTurnId) setSubtitle(s);
+          },
+          onEmotion: (em) => {
+            if (turnSeqRef.current === myTurnId) setEmotion(em);
+          },
+          onAction: (act) => {
+            if (turnSeqRef.current === myTurnId) stageRef.current?.triggerAction(act);
+          },
           onDataChanged: () => void refreshLocalData(),
           onControlCommand: handleControlCommand,
           onDeviceAction: handleDeviceAction,
         });
+
+        if (turnSeqRef.current !== myTurnId || controller.signal.aborted) return;
 
         if (result.text) {
           const assistantMsg: ChatMessage = {
@@ -452,6 +559,7 @@ export function CompanionClient() {
         }
 
         await ttsRef.current?.waitUntilIdle();
+        if (turnSeqRef.current !== myTurnId) return;
         setState((prev) =>
           prev === "talking" || prev === "thinking"
             ? isListeningRef.current
@@ -460,6 +568,7 @@ export function CompanionClient() {
             : prev,
         );
       } catch (err) {
+        if (controller.signal.aborted || turnSeqRef.current !== myTurnId) return;
         showToast(err instanceof Error ? err.message : "Erro ao processar resposta");
         setState(isListeningRef.current ? "listening" : "idle");
         setEmotion("sad");
@@ -479,6 +588,7 @@ export function CompanionClient() {
     setMemories,
     setNotes,
     setTasks,
+    setAgendaEvents,
     setTimers,
     setSubtitle,
     showToast,
@@ -527,7 +637,6 @@ export function CompanionClient() {
     settings.apiKeys.groq,
   ]);
 
-  // Silent Always-On Voice auto-unlock on first user gesture (zero blocking banner)
   useEffect(() => {
     if (!hydrated || !settings.alwaysOnVoice) return;
     const unlockAlwaysOn = () => {
@@ -535,6 +644,9 @@ export function CompanionClient() {
       voiceUnlockedRef.current = true;
       try {
         analyzer.ensureContext();
+        if (settingsRef.current.ambientSound !== "off") {
+          analyzer.setAmbientSound(settingsRef.current.ambientSound);
+        }
       } catch {
         // ignore
       }
@@ -566,16 +678,21 @@ export function CompanionClient() {
   };
 
   const toggleMusicReactive = async () => {
-    const next = !settings.musicReactive;
-    updateSettings({ ...settings, musicReactive: next });
+    const next = !settingsRef.current.musicReactive;
+    updateSettings({ ...settingsRef.current, musicReactive: next });
     if (next && typeof navigator !== "undefined" && navigator.mediaDevices?.getUserMedia) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!settingsRef.current.musicReactive) {
+          stream.getTracks().forEach((tr) => tr.stop());
+          return;
+        }
+        musicStreamRef.current?.getTracks().forEach((tr) => tr.stop());
         musicStreamRef.current = stream;
         analyzer.connectMicrophone(stream);
       } catch {
         showToast(
-          settings.language === "pt-BR"
+          settingsRef.current.language === "pt-BR"
             ? "Sem acesso ao mic — use Testar Batida!"
             : "Mic unavailable — use Test Beat!",
         );
@@ -588,8 +705,11 @@ export function CompanionClient() {
   };
 
   const playDemoBeat = () => {
+    voiceUnlockedRef.current = true;
     const ctx = analyzer.ensureContext();
-    if (!settings.musicReactive) updateSettings({ ...settings, musicReactive: true });
+    if (!settingsRef.current.musicReactive) {
+      updateSettings({ ...settingsRef.current, musicReactive: true });
+    }
     for (let i = 0; i < 4; i++) {
       const start = ctx.currentTime + i * 0.48;
       const osc = ctx.createOscillator();
@@ -600,8 +720,8 @@ export function CompanionClient() {
       gain.gain.setValueAtTime(0.65, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
       osc.connect(gain);
+      // Route exclusively through analyzer -> masterGain so mute & master volume are obeyed
       analyzer.connectNode(gain);
-      gain.connect(ctx.destination);
       osc.start(start);
       osc.stop(start + 0.25);
     }
@@ -627,22 +747,29 @@ export function CompanionClient() {
       personaId: settings.personaId,
       ttsVoice: settings.ttsVoice,
     });
-    updateSettings({
+    const next: CompanionSettings = {
       ...settings,
       avatarId: pick.avatarId,
       personaId: pick.personaId,
       ttsVoice: pick.ttsVoice,
       appearance: { ...settings.appearance, studioTheme: pick.studioTheme },
-    });
+    };
+    updateSettings(next);
     const av = avatars.find((a) => a.id === pick.avatarId);
     const per = PERSONA_PRESETS[pick.personaId];
     setEmotion(per.defaultEmotion);
     showToast(`${av?.name ?? "VRM"} • ${per.name}`);
+    if (av?.voiceProfile) {
+      speakCharacterPhrase(av.voiceProfile.greeting[next.language], next, av);
+    }
   };
 
   const activeAvatar = avatars.find((a) => a.id === settings.avatarId) ?? avatars[0];
   const activePersona = PERSONA_PRESETS[settings.personaId] ?? PERSONA_PRESETS.openbot;
-  const pendingTasksCount = tasks.filter((tk) => !tk.done).length;
+  const pendingCount =
+    tasks.filter((tk) => !tk.done).length +
+    agendaEvents.filter((e) => e.date >= getTodayIsoDate()).length;
+  const dimmerOpacity = Math.max(0, Math.min(0.65, 1 - settings.screenBrightness));
 
   return (
     <main className="relative h-[100dvh] w-full overflow-hidden bg-[#06070A]">
@@ -668,6 +795,16 @@ export function CompanionClient() {
         onAvatarError={(msg) => showToast(msg)}
         onAvatarReady={() => setEmotion(activePersona.defaultEmotion)}
       />
+
+      {/* Alexa/Google Hardware-Safe Screen Dimmer Layer */}
+      {dimmerOpacity > 0.01 && (
+        <div
+          aria-hidden="true"
+          data-testid="brightness-dimmer"
+          className="pointer-events-none fixed inset-0 z-10 bg-black transition-opacity duration-300"
+          style={{ opacity: dimmerOpacity }}
+        />
+      )}
 
       <AnimatePresence>
         {toast && (
@@ -720,7 +857,7 @@ export function CompanionClient() {
         isFullscreen={isFullscreen}
         wakeLockActive={wakeLockActive}
         messagesCount={messages.length}
-        pendingTasksCount={pendingTasksCount}
+        pendingCount={pendingCount}
         syncStatus={syncStatus}
         inputText={inputText}
         hasInstallPrompt={Boolean(installPrompt)}
@@ -735,6 +872,9 @@ export function CompanionClient() {
         onResetActivity={scheduleOverlayAutoHide}
         onUpdateSettings={updateSettings}
         onSelectFraming={handleSelectFraming}
+        onVolumeDelta={(delta) => handleControlCommand({ volumeDelta: delta })}
+        onToggleMute={() => handleControlCommand({ muted: !settings.muted })}
+        onToggleGamingMode={() => handleControlCommand({ gamingMode: !settings.gamingMode })}
         onToggleMic={toggleVoiceInput}
         onToggleFullscreen={() => void toggleFullscreen()}
         onToggleHologram={() => {
@@ -774,11 +914,12 @@ export function CompanionClient() {
         activeAvatarId={settings.avatarId}
         activePersonaId={settings.personaId}
         appearance={settings.appearance}
+        voiceFx={settings.voiceFx}
         musicReactive={settings.musicReactive}
         onClose={() => setSheetOpen(false)}
         onSelectAvatar={(avatarId) => {
           const av = avatars.find((a) => a.id === avatarId);
-          updateSettings({
+          const next: CompanionSettings = {
             ...settings,
             avatarId,
             ttsVoice: av
@@ -786,26 +927,39 @@ export function CompanionClient() {
                 ? av.defaultVoicePt
                 : av.defaultVoiceEn
               : settings.ttsVoice,
-          });
+          };
+          updateSettings(next);
           pushNow();
+          if (av?.voiceProfile) {
+            speakCharacterPhrase(av.voiceProfile.greeting[next.language], next, av);
+          }
         }}
         onSelectPersona={(personaId: PersonaId) => {
           const p = PERSONA_PRESETS[personaId];
           updateSettings({
             ...settings,
             personaId,
+            gamingMode: personaId === "razer",
             ttsVoice: settings.language === "pt-BR" ? p.voicePt : p.voiceEn,
           });
           setEmotion(p.defaultEmotion);
         }}
         onUpdateAppearance={handleUpdateAppearance}
+        onSelectVoiceFx={(fx: VoiceFxMode) => {
+          const next = { ...settings, voiceFx: fx };
+          updateSettings(next);
+          speakCharacterPhrase(activeAvatar.voiceProfile.greeting[next.language], next, activeAvatar);
+        }}
+        onTestAvatarVoice={() =>
+          speakCharacterPhrase(activeAvatar.voiceProfile.greeting[settings.language])
+        }
         onPreviewEmotion={setEmotion}
         onPreviewAction={(clip) => stageRef.current?.triggerAction(clip)}
         onRandomize={handleRandomize}
         onUploadVrm={(file) => {
           void saveCustomAvatar(file).then((entry) => {
             setAvatars((prev) => [...prev, entry]);
-            updateSettings({ ...settings, avatarId: entry.id });
+            updateSettings({ ...settingsRef.current, avatarId: entry.id });
             showToast(`${entry.name} loaded`);
           });
         }}
@@ -813,7 +967,7 @@ export function CompanionClient() {
           void saveRemoteAvatarUrl(name, url)
             .then((entry) => {
               setAvatars((prev) => [...prev, entry]);
-              updateSettings({ ...settings, avatarId: entry.id });
+              updateSettings({ ...settingsRef.current, avatarId: entry.id });
               showToast(`${entry.name} loaded`);
             })
             .catch((err) => {
@@ -823,8 +977,8 @@ export function CompanionClient() {
         onDeleteCustomAvatar={(id) => {
           void deleteCustomAvatar(id).then(() => {
             setAvatars((prev) => prev.filter((a) => a.id !== id));
-            if (settings.avatarId === id) {
-              updateSettings({ ...settings, avatarId: BUILTIN_AVATARS[0].id });
+            if (settingsRef.current.avatarId === id) {
+              updateSettings({ ...settingsRef.current, avatarId: BUILTIN_AVATARS[0].id });
             }
           });
         }}
@@ -835,11 +989,24 @@ export function CompanionClient() {
       <OpenBotHubSheet
         open={agentOpen}
         language={settings.language}
+        settings={settings}
         tasks={tasks}
+        agendaEvents={agendaEvents}
         onClose={() => setAgentOpen(false)}
+        onUpdateSettings={(next) => {
+          if (next.ambientSound !== "off") voiceUnlockedRef.current = true;
+          updateSettings(next);
+        }}
+        onToggleGamingMode={() => handleControlCommand({ gamingMode: !settings.gamingMode })}
         onAddTask={(input) => void addTask(input).then(() => refreshLocalData())}
         onToggleTask={(id) => void toggleTask(id).then(() => refreshLocalData())}
         onDeleteTask={(id) => void deleteTask(id).then(() => refreshLocalData())}
+        onAddAgendaEvent={(input) => void addAgendaEvent(input).then(() => refreshLocalData())}
+        onDeleteAgendaEvent={(id) => void deleteAgendaEvent(id).then(() => refreshLocalData())}
+        onStartQuickTimer={(seconds, label) => {
+          void addTimer(label, seconds).then(() => refreshLocalData());
+          showToast(`⏱️ ${label}`);
+        }}
         onRunAgentPrompt={(prompt) => void handleSendMessage(prompt)}
         onOpenSync={() => setSyncOpen(true)}
       />
@@ -873,12 +1040,16 @@ export function CompanionClient() {
       <SettingsDrawer
         open={settingsOpen}
         settings={settings}
+        syncStatus={syncStatus}
         memories={memories}
         notes={notes}
         timers={timers}
         onClose={() => setSettingsOpen(false)}
         onUpdateSettings={updateSettings}
         onSelectFraming={handleSelectFraming}
+        onTestAvatarVoice={() =>
+          speakCharacterPhrase(activeAvatar.voiceProfile.greeting[settings.language])
+        }
         onOpenSync={() => setSyncOpen(true)}
         onOpenAgent={() => setAgentOpen(true)}
         onAddMemory={(fact) => void upsertMemory(fact, "profile").then(() => refreshLocalData())}

@@ -1,5 +1,6 @@
 import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 import { z } from "zod";
+import { validateLocalServiceUrl } from "@/lib/safe-url";
 
 const TTSRequestSchema = z.object({
   text: z.string().min(1).max(1200),
@@ -88,13 +89,14 @@ export async function POST(req: Request): Promise<Response> {
 
     if (provider === "kokoro") {
       const target = (kokoroUrl || process.env.KOKORO_TTS_URL || "").trim();
-      if (!target) {
+      const validated = validateLocalServiceUrl(target);
+      if (!validated.ok) {
         return Response.json(
-          { error: "Kokoro TTS URL not configured" },
+          { error: `Invalid Kokoro TTS URL: ${validated.error}` },
           { status: 400 },
         );
       }
-      const upstream = await synthesizeKokoro(target, text, voice, rate);
+      const upstream = await synthesizeKokoro(validated.url, text, voice, rate);
       const buffer = await upstream.arrayBuffer();
       return new Response(buffer, {
         headers: {

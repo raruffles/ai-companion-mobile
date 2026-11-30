@@ -11,11 +11,17 @@ export interface AppliedControlResult {
   nextSettings: CompanionSettings;
   changed: boolean;
   appearanceChanged: boolean;
+  avatarChanged?: AvatarEntry;
   nextEmotion?: EmotionTag;
+  hudFeedback?: string;
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, v));
 }
 
 /**
- * Pure immutable reducer applying voice/LLM control_companion commands to settings.
+ * Pure immutable reducer applying Alexa/Google/Razer voice & LLM control_companion commands.
  */
 export function applyCompanionControlCommand(
   cur: CompanionSettings,
@@ -24,7 +30,9 @@ export function applyCompanionControlCommand(
 ): AppliedControlResult {
   let next: CompanionSettings = cur;
   let appearanceChanged = false;
+  let avatarChanged: AvatarEntry | undefined;
   let nextEmotion: EmotionTag | undefined;
+  let hudFeedback: string | undefined;
 
   if (cmd.cameraFraming) {
     next = {
@@ -57,6 +65,7 @@ export function applyCompanionControlCommand(
         personaId: next.personaId,
         ttsVoice: next.ttsVoice,
       });
+      const pickedAvatar = avatars.find((a) => a.id === pick.avatarId);
       next = {
         ...next,
         avatarId: pick.avatarId,
@@ -64,6 +73,7 @@ export function applyCompanionControlCommand(
         ttsVoice: pick.ttsVoice,
         appearance: { ...next.appearance, studioTheme: pick.studioTheme },
       };
+      avatarChanged = pickedAvatar;
     } else {
       const target = cmd.avatarId.toLowerCase();
       const match = avatars.find(
@@ -76,12 +86,13 @@ export function applyCompanionControlCommand(
           ttsVoice:
             next.language === "pt-BR" ? match.defaultVoicePt : match.defaultVoiceEn,
         };
+        avatarChanged = match;
       }
     }
     appearanceChanged = true;
   }
 
-  if (cmd.personaId) {
+  if (cmd.personaId && PERSONA_PRESETS[cmd.personaId]) {
     const p = PERSONA_PRESETS[cmd.personaId];
     next = {
       ...next,
@@ -90,6 +101,76 @@ export function applyCompanionControlCommand(
     };
     nextEmotion = p.defaultEmotion;
     appearanceChanged = true;
+  }
+
+  if (typeof cmd.volumeSet === "number" && Number.isFinite(cmd.volumeSet)) {
+    const vol = Number(clamp(cmd.volumeSet, 0, 1).toFixed(2));
+    next = { ...next, masterVolume: vol, muted: vol <= 0.01 };
+    hudFeedback = `🔊 Volume ${Math.round(vol * 100)}%`;
+  } else if (typeof cmd.volumeDelta === "number" && Number.isFinite(cmd.volumeDelta)) {
+    const base = next.muted ? 0 : next.masterVolume;
+    const vol = Number(clamp(base + cmd.volumeDelta, 0, 1).toFixed(2));
+    next = { ...next, masterVolume: vol, muted: vol <= 0.01 };
+    hudFeedback = `🔊 Volume ${Math.round(vol * 100)}%`;
+  }
+
+  if (typeof cmd.muted === "boolean") {
+    next = { ...next, muted: cmd.muted };
+    hudFeedback = cmd.muted
+      ? next.language === "pt-BR"
+        ? "🔇 Som silenciado"
+        : "🔇 Muted"
+      : `🔊 Volume ${Math.round(next.masterVolume * 100)}%`;
+  }
+
+  if (typeof cmd.brightnessSet === "number" && Number.isFinite(cmd.brightnessSet)) {
+    const br = Number(clamp(cmd.brightnessSet, 0.35, 1).toFixed(2));
+    next = { ...next, screenBrightness: br };
+    hudFeedback = `☀️ ${next.language === "pt-BR" ? "Brilho" : "Brightness"} ${Math.round(br * 100)}%`;
+  } else if (typeof cmd.brightnessDelta === "number" && Number.isFinite(cmd.brightnessDelta)) {
+    const br = Number(clamp(next.screenBrightness + cmd.brightnessDelta, 0.35, 1).toFixed(2));
+    next = { ...next, screenBrightness: br };
+    hudFeedback = `☀️ ${next.language === "pt-BR" ? "Brilho" : "Brightness"} ${Math.round(br * 100)}%`;
+  }
+
+  if (cmd.voiceFx) {
+    next = { ...next, voiceFx: cmd.voiceFx };
+    hudFeedback = `🎙️ Voice FX: ${cmd.voiceFx}`;
+  }
+
+  if (cmd.ambientSound) {
+    next = { ...next, ambientSound: cmd.ambientSound };
+    hudFeedback =
+      cmd.ambientSound === "off"
+        ? next.language === "pt-BR"
+          ? "⏹️ Som ambiente parado"
+          : "⏹️ Ambient audio stopped"
+        : cmd.ambientSound === "rain"
+          ? next.language === "pt-BR"
+            ? "🌧️ Som de chuva ativo"
+            : "🌧️ Rain soundscape on"
+          : next.language === "pt-BR"
+            ? "🎧 Som Cyber Focus ativo"
+            : "🎧 Cyber Focus pad on";
+  }
+
+  if (typeof cmd.gamingMode === "boolean") {
+    next = {
+      ...next,
+      gamingMode: cmd.gamingMode,
+      personaId: cmd.gamingMode ? "razer" : next.personaId === "razer" ? "openbot" : next.personaId,
+      alwaysOnVoice: cmd.gamingMode ? true : next.alwaysOnVoice,
+      continuousListening: cmd.gamingMode ? true : next.continuousListening,
+      appearance: {
+        ...next.appearance,
+        studioTheme: cmd.gamingMode ? "emerald" : "obsidian",
+        rimColor: cmd.gamingMode ? "#10B981" : "#22D3EE",
+      },
+    };
+    appearanceChanged = true;
+    hudFeedback = cmd.gamingMode
+      ? "🎮 Razer Gamer Mode ON"
+      : "🎮 Razer Gamer Mode OFF";
   }
 
   if (typeof cmd.alwaysOnVoice === "boolean") {
@@ -104,6 +185,8 @@ export function applyCompanionControlCommand(
     nextSettings: next,
     changed: next !== cur,
     appearanceChanged,
+    avatarChanged,
     nextEmotion,
+    hudFeedback,
   };
 }

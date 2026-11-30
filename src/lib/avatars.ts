@@ -1,21 +1,38 @@
 import type {
   AvatarAppearanceConfig,
   AvatarEntry,
+  AvatarVoiceProfile,
   CameraFraming,
   LanguageCode,
   PersonaId,
   StudioThemeId,
+  VoiceFxMode,
   VrmaClipId,
 } from "@/types/companion";
 import { EDGE_VOICES, PERSONA_LIST } from "./personas";
+
+export const DEFAULT_CUSTOM_VOICE_PROFILE: AvatarVoiceProfile = {
+  fx: "anime-bright",
+  rate: 1.03,
+  pitch: "+4Hz",
+  webSpeechPitch: 1.08,
+  styleLabel: {
+    "pt-BR": "Voz Anime Clara",
+    "en-US": "Clear Anime Voice",
+  },
+  greeting: {
+    "pt-BR": "Avatar customizado carregado e pronto para conversar!",
+    "en-US": "Custom avatar loaded and ready to talk!",
+  },
+};
 
 export const BUILTIN_AVATARS: AvatarEntry[] = [
   {
     id: "nova",
     name: "Nova",
     subtitle: {
-      "pt-BR": "VRM 1.0 • Expressões & postura completas",
-      "en-US": "VRM 1.0 • Full expressions & rig",
+      "pt-BR": "VRM 1.0 • Voz Anime Expressiva",
+      "en-US": "VRM 1.0 • Expressive Anime Voice",
     },
     url: "/models/nova.vrm",
     license: "MIT / VRM 1.0 Permissive",
@@ -24,13 +41,50 @@ export const BUILTIN_AVATARS: AvatarEntry[] = [
     defaultVoicePt: "pt-BR-ThalitaMultilingualNeural",
     defaultVoiceEn: "en-US-AvaNeural",
     accentHint: "#22D3EE",
+    voiceProfile: {
+      fx: "anime-bright",
+      rate: 1.05,
+      pitch: "+5Hz",
+      webSpeechPitch: 1.12,
+      styleLabel: { "pt-BR": "Anime Expressiva", "en-US": "Bright Anime" },
+      greeting: {
+        "pt-BR": "Oi! Eu sou a Nova. Pode falar comigo quando quiser!",
+        "en-US": "Hey! I'm Nova, ready whenever you need me!",
+      },
+    },
+  },
+  {
+    id: "botbunny",
+    name: "BotBunny",
+    subtitle: {
+      "pt-BR": "Robô Cyber CC0 • Voz de Robô Sintetizada",
+      "en-US": "Cyber Robot CC0 • Synthesized Robot Voice",
+    },
+    url: "/models/botbunny.vrm",
+    license: "CC0 Public Domain",
+    vrmVersion: "0.x",
+    sizeLabel: "4.3 MB",
+    defaultVoicePt: "pt-BR-AntonioNeural",
+    defaultVoiceEn: "en-US-AndrewNeural",
+    accentHint: "#2DD4BF",
+    voiceProfile: {
+      fx: "robot",
+      rate: 1.08,
+      pitch: "+12Hz",
+      webSpeechPitch: 0.72,
+      styleLabel: { "pt-BR": "Voz de Robô", "en-US": "Robot Vocoder" },
+      greeting: {
+        "pt-BR": "Bip bop! BotBunny online em modo robô. Sistemas prontos!",
+        "en-US": "Beep boop! BotBunny online in robot voice mode. All systems ready!",
+      },
+    },
   },
   {
     id: "orion",
     name: "Orion",
     subtitle: {
-      "pt-BR": "Sci-Fi Cyber • Leve & rápido no 4G/5G",
-      "en-US": "Sci-Fi Cyber • Fast mobile load",
+      "pt-BR": "Android Sci-Fi • Voz Cyber IA (Razer)",
+      "en-US": "Sci-Fi Android • Cyber AI Voice",
     },
     url: "/models/orion.vrm",
     license: "CC0 / Permissive Sample",
@@ -38,14 +92,25 @@ export const BUILTIN_AVATARS: AvatarEntry[] = [
     sizeLabel: "5.9 MB",
     defaultVoicePt: "pt-BR-AntonioNeural",
     defaultVoiceEn: "en-US-AndrewNeural",
-    accentHint: "#38BDF8",
+    accentHint: "#10B981",
+    voiceProfile: {
+      fx: "cyber-ai",
+      rate: 1.02,
+      pitch: "-8Hz",
+      webSpeechPitch: 0.84,
+      styleLabel: { "pt-BR": "Cyber IA Android", "en-US": "Cyber AI Android" },
+      greeting: {
+        "pt-BR": "Orion online. Protocolo tático cyber ativado.",
+        "en-US": "Orion online. Tactical cyber AI protocol engaged.",
+      },
+    },
   },
   {
     id: "kael",
     name: "Kael",
     subtitle: {
-      "pt-BR": "VRoid Masculino • Estilo Anime 3D",
-      "en-US": "Male VRoid • Classic 3D Anime",
+      "pt-BR": "Techwear Gamer • Voz Tática Grave",
+      "en-US": "Techwear Gamer • Deep Tactical Voice",
     },
     url: "/models/kael.vrm",
     license: "VRoid CC0 Sample",
@@ -53,14 +118,25 @@ export const BUILTIN_AVATARS: AvatarEntry[] = [
     sizeLabel: "12.5 MB",
     defaultVoicePt: "pt-BR-AntonioNeural",
     defaultVoiceEn: "en-US-AndrewNeural",
-    accentHint: "#10B981",
+    accentHint: "#38BDF8",
+    voiceProfile: {
+      fx: "deep-tactical",
+      rate: 1.04,
+      pitch: "-4Hz",
+      webSpeechPitch: 0.9,
+      styleLabel: { "pt-BR": "Gamer Tático", "en-US": "Deep Tactical" },
+      greeting: {
+        "pt-BR": "Kael na área! Bora dominar o jogo e organizar o dia.",
+        "en-US": "Kael online! Ready to crush your matches and daily goals.",
+      },
+    },
   },
   {
     id: "seedsan",
     name: "Seed-san",
     subtitle: {
-      "pt-BR": "Mascote Oficial VRM • Proporção Full Body",
-      "en-US": "Official VRM Mascot • Full Body",
+      "pt-BR": "Mascote VRM • Voz Anime Energética",
+      "en-US": "VRM Mascot • Energetic Anime Voice",
     },
     url: "/models/seedsan.vrm",
     license: "VRM Public License 1.0",
@@ -69,13 +145,24 @@ export const BUILTIN_AVATARS: AvatarEntry[] = [
     defaultVoicePt: "pt-BR-FranciscaNeural",
     defaultVoiceEn: "en-US-EmmaNeural",
     accentHint: "#A855F7",
+    voiceProfile: {
+      fx: "anime-bright",
+      rate: 1.09,
+      pitch: "+14Hz",
+      webSpeechPitch: 1.24,
+      styleLabel: { "pt-BR": "Anime Energética", "en-US": "Energetic Anime" },
+      greeting: {
+        "pt-BR": "Oii! Seed-san aqui! Vamos deixar o seu dia incrível!",
+        "en-US": "Hiii! Seed-san here! Let's make today awesome!",
+      },
+    },
   },
   {
     id: "hikari",
     name: "Hikari",
     subtitle: {
-      "pt-BR": "Anime CC0 • VRM clássico detalhado",
-      "en-US": "CC0 Anime • Detailed classic VRM",
+      "pt-BR": "Anime Clássica • Voz Suave & Acolhedora",
+      "en-US": "Classic Anime • Warm Gentle Voice",
     },
     url: "/models/hikari.vrm",
     license: "CC0 Public Domain",
@@ -84,22 +171,30 @@ export const BUILTIN_AVATARS: AvatarEntry[] = [
     defaultVoicePt: "pt-BR-FranciscaNeural",
     defaultVoiceEn: "en-US-EmmaNeural",
     accentHint: "#F43F5E",
-  },
-  {
-    id: "botbunny",
-    name: "BotBunny",
-    subtitle: {
-      "pt-BR": "Cyber CC0 • Ultra-leve 4.3 MB",
-      "en-US": "CC0 Cyber • Ultra-light 4.3 MB",
+    voiceProfile: {
+      fx: "none",
+      rate: 0.99,
+      pitch: "+6Hz",
+      webSpeechPitch: 1.08,
+      styleLabel: { "pt-BR": "Anime Suave", "en-US": "Gentle Anime" },
+      greeting: {
+        "pt-BR": "Olá! Eu sou a Hikari. Estou aqui com você o dia inteiro.",
+        "en-US": "Hello! I'm Hikari. Right here with you all day.",
+      },
     },
-    url: "/models/botbunny.vrm",
-    license: "CC0 Public Domain",
-    vrmVersion: "0.x",
-    sizeLabel: "4.3 MB",
-    defaultVoicePt: "pt-BR-ThalitaMultilingualNeural",
-    defaultVoiceEn: "en-US-AvaNeural",
-    accentHint: "#2DD4BF",
   },
+];
+
+export const VOICE_FX_OPTIONS: Array<{
+  id: VoiceFxMode;
+  label: { "pt-BR": string; "en-US": string };
+}> = [
+  { id: "auto", label: { "pt-BR": "Automático (do Avatar)", "en-US": "Auto (Per Avatar)" } },
+  { id: "robot", label: { "pt-BR": "Robô / Vocoder", "en-US": "Robot / Vocoder" } },
+  { id: "cyber-ai", label: { "pt-BR": "Cyber IA (Razer)", "en-US": "Cyber AI (Razer)" } },
+  { id: "anime-bright", label: { "pt-BR": "Anime Brilhante", "en-US": "Bright Anime" } },
+  { id: "deep-tactical", label: { "pt-BR": "Grave Tático", "en-US": "Deep Tactical" } },
+  { id: "none", label: { "pt-BR": "Natural Limpa", "en-US": "Clean Natural" } },
 ];
 
 export interface StudioThemePreset {
@@ -142,7 +237,8 @@ export const STUDIO_THEMES: Record<StudioThemeId, StudioThemePreset> = {
     label: { "pt-BR": "Cyber Neon", "en-US": "Cyber Neon" },
     bgHex: 0x070816,
     cssBg: "#070816",
-    glowGradient: "radial-gradient(circle at 50% 24%, rgba(168,85,247,0.18), rgba(34,211,238,0.08) 45%, transparent 70%)",
+    glowGradient:
+      "radial-gradient(circle at 50% 24%, rgba(168,85,247,0.18), rgba(34,211,238,0.08) 45%, transparent 70%)",
     keyColor: 0xe0f2fe,
     fillSky: 0xc084fc,
     fillGround: 0x090a1a,
@@ -153,7 +249,7 @@ export const STUDIO_THEMES: Record<StudioThemeId, StudioThemePreset> = {
     label: { "pt-BR": "Razer Matrix", "en-US": "Razer Emerald" },
     bgHex: 0x040b08,
     cssBg: "#040B08",
-    glowGradient: "radial-gradient(circle at 50% 30%, rgba(16,185,129,0.16), transparent 60%)",
+    glowGradient: "radial-gradient(circle at 50% 30%, rgba(16,185,129,0.18), transparent 60%)",
     keyColor: 0xecfdf5,
     fillSky: 0xa7f3d0,
     fillGround: 0x02120b,
@@ -164,7 +260,8 @@ export const STUDIO_THEMES: Record<StudioThemeId, StudioThemePreset> = {
     label: { "pt-BR": "Âmbar Cinema", "en-US": "Amber Sunset" },
     bgHex: 0x10080a,
     cssBg: "#10080A",
-    glowGradient: "radial-gradient(circle at 50% 26%, rgba(245,158,11,0.16), rgba(244,63,94,0.08) 48%, transparent 72%)",
+    glowGradient:
+      "radial-gradient(circle at 50% 26%, rgba(245,158,11,0.16), rgba(244,63,94,0.08) 48%, transparent 72%)",
     keyColor: 0xffedd5,
     fillSky: 0xfde68a,
     fillGround: 0x1c0d12,
@@ -235,28 +332,13 @@ export const VRMA_CLIPS: Record<VrmaClipId, string> = {
   clapping: "/animations/clapping.vrma",
 };
 
-export const MIXAMO_VRM_RIG_MAP: Record<string, string> = {
-  mixamorigHips: "hips",
-  mixamorigSpine: "spine",
-  mixamorigSpine1: "chest",
-  mixamorigSpine2: "upperChest",
-  mixamorigNeck: "neck",
-  mixamorigHead: "head",
-  mixamorigLeftShoulder: "leftShoulder",
-  mixamorigLeftArm: "leftUpperArm",
-  mixamorigLeftForeArm: "leftLowerArm",
-  mixamorigLeftHand: "leftHand",
-  mixamorigRightShoulder: "rightShoulder",
-  mixamorigRightArm: "rightUpperArm",
-  mixamorigRightForeArm: "rightLowerArm",
-  mixamorigRightHand: "rightHand",
-  mixamorigLeftUpLeg: "leftUpperLeg",
-  mixamorigLeftLeg: "leftLowerLeg",
-  mixamorigLeftFoot: "leftFoot",
-  mixamorigRightUpLeg: "rightUpperLeg",
-  mixamorigRightLeg: "rightLowerLeg",
-  mixamorigRightFoot: "rightFoot",
-};
+export function resolveEffectiveVoiceFx(
+  settingFx: VoiceFxMode,
+  avatar: AvatarEntry | undefined,
+): Exclude<VoiceFxMode, "auto"> {
+  if (settingFx !== "auto") return settingFx;
+  return avatar?.voiceProfile?.fx ?? "none";
+}
 
 export function pickRandomCombination(
   avatars: AvatarEntry[],
@@ -284,7 +366,11 @@ export function pickRandomCombination(
   return {
     avatarId: avatar.id,
     personaId: persona.id,
-    ttsVoice: voice.id,
+    ttsVoice: avatar
+      ? language === "pt-BR"
+        ? avatar.defaultVoicePt
+        : avatar.defaultVoiceEn
+      : voice.id,
     studioTheme: theme.id,
   };
 }

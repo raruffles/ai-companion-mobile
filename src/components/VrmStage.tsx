@@ -20,6 +20,7 @@ export interface VrmStageHandle {
   setUserMicEnergy: (energy: number) => void;
   setFraming: (framing: CameraFraming, instant?: boolean) => void;
   resetCamera: () => void;
+  getHeadRotationDeg: () => { x: number; y: number; z: number };
 }
 
 interface VrmStageProps {
@@ -76,6 +77,8 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
     setUserMicEnergy: (v) => controllerRef.current?.setUserMicEnergy(v),
     setFraming: (f, instant) => controllerRef.current?.applyFraming(f, instant),
     resetCamera: () => controllerRef.current?.resetCamera(),
+    getHeadRotationDeg: () =>
+      controllerRef.current?.getHeadRotationDeg() ?? { x: 0, y: 0, z: 0 },
   }));
 
   useEffect(() => {
@@ -95,6 +98,12 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
     });
     controllerRef.current = ctrl;
 
+    // Expose non-reactive telemetry attribute for automated head-stability verification
+    const telemetryId = window.setInterval(() => {
+      const deg = ctrl.getHeadRotationDeg();
+      container.dataset.headDeg = `${deg.x},${deg.y},${deg.z}`;
+    }, 250);
+
     const handleVisibility = () => {
       ctrl.setPaused(document.visibilityState === "hidden");
     };
@@ -109,6 +118,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
     container.addEventListener("contentvisibilityautostatechange", handleContentVisibility);
 
     return () => {
+      window.clearInterval(telemetryId);
       document.removeEventListener("visibilitychange", handleVisibility);
       container.removeEventListener("contentvisibilityautostatechange", handleContentVisibility);
       ctrl.dispose();
@@ -144,7 +154,6 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
     ? `translate3d(${hologram.offsetX}px, ${hologram.offsetY}px, 0) scale(${hologram.scale}) rotate(${hologram.rotationDeg}deg) scaleX(${hologram.flipH ? -1 : 1}) scaleY(${hologram.flipV ? -1 : 1})`
     : "none";
 
-  // Subtle zero-chrome ambient edge aura only while actively listening / thinking / talking
   const ambientEdgeShadow =
     hologram.enabled || state === "idle"
       ? "none"
@@ -174,7 +183,6 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
         if (!down) return;
         const dist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
         const duration = performance.now() - down.at;
-        // Dragging orbits the 3D avatar without triggering overlay toggles
         if (dist > 10 || duration > 450) {
           return;
         }
@@ -190,7 +198,6 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
           return;
         }
 
-        // Standard full-screen assistant mode: crisp single tap reveals/hides on-demand controls
         onSingleTap();
       }}
     >
@@ -209,7 +216,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
       />
 
       <div
-        className="h-full w-full transition-transform duration-200 ease-out will-change-transform"
+        className="h-full w-full will-change-transform"
         style={{ transform: hologramTransform }}
       >
         <canvas
