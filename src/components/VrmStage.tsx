@@ -88,6 +88,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
     onTrackingSourceChange,
   });
   const activeUrlRef = useRef(avatarUrl);
+  const initialLowPowerRef = useRef(lowPowerGraphics);
 
   useEffect(() => {
     callbacksRef.current = {
@@ -120,7 +121,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
     const container = containerRef.current;
     if (!canvas || !container) return;
 
-    const ctrl = new VrmCompanionController(canvas, analyzer, false, {
+    const ctrl = new VrmCompanionController(canvas, analyzer, initialLowPowerRef.current, {
       onLoaded: (meta) => {
         setLoadedUrl(activeUrlRef.current);
         callbacksRef.current.onAvatarReady(meta);

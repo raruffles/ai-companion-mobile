@@ -191,21 +191,28 @@ test.describe("KORA Alexa/Razer Full-Screen 3D Companion E2E", () => {
     await page.getByTestId("open-avatar-sheet").click();
     const studioDialog = page.locator("dialog[open]");
     await expect(studioDialog.getByTestId("select-avatar-botbunny")).toContainText("Voz de Robô");
-    await expect(studioDialog.getByTestId("select-avatar-orion")).toContainText("Cyber IA");
+    await expect(studioDialog.getByTestId("select-avatar-orion")).toContainText("Vivienne");
     await expect(studioDialog.getByTestId("select-avatar-kael")).toBeVisible();
     await studioDialog.getByTestId("outfit-preset-razer-cyber").click();
     await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-wardrobe-preset", "razer-cyber");
-    await studioDialog.getByTestId("voice-fx-robot").click();
+    await studioDialog.getByTestId("studio-action-roam").click();
+    await studioDialog.getByTestId("voice-fx-none").click();
     await studioDialog.getByTestId("test-character-voice-btn").click();
     await page.screenshot({ path: `${QA_DIR}/mobile-avatar-studio.png` });
 
     await closeOpenDialog();
-    // Verify Razer Cyber + Cat-Ear Headset + Capsule render visually
+    // Verify Razer Cyber + Cat-Ear Headset + Open Eyes + Capsule render visually
     await page.getByTestId("framing-full-body").click();
     await page.waitForTimeout(700);
     await page.screenshot({ path: `${QA_DIR}/mobile-razer-capsule.png` });
 
-    // Verify Left <-> Right position tracking responds to user movement
+    // Enable sensors tracking and verify Left <-> Right position tracking responds to movement
+    const curMode = await page.getByTestId("vrm-stage").getAttribute("data-tracking-mode");
+    if (curMode !== "sensors") {
+      await page.getByTestId("open-avatar-sheet").click();
+      await page.locator("dialog[open]").getByTestId("studio-tracking-sensors").click();
+      await closeOpenDialog();
+    }
     await page.mouse.move(370, 380);
     await page.waitForTimeout(600);
     const rightYaw = Number(await page.getByTestId("vrm-stage").getAttribute("data-root-yaw"));
@@ -302,10 +309,11 @@ test.describe("KORA Alexa/Razer Full-Screen 3D Companion E2E", () => {
     await page.getByTestId("pc-tracking-camera").click();
     await page.screenshot({ path: `${QA_DIR}/pc-controller-live.png` });
 
-    // Test Wardrobe tab
+    // Test Wardrobe + Natural Female Voice + Aplicar & Sync no Celular button
     await page.getByTestId("pc-tab-wardrobe").click();
     await page.getByTestId("outfit-preset-razer-cyber").click();
-    await page.getByTestId("toggle-cat-headset").click();
+    await page.getByTestId("pc-voice-en-US-AvaMultilingualNeural").click();
+    await page.getByTestId("pc-apply-sync-btn").click();
     await page.screenshot({ path: `${QA_DIR}/pc-controller-wardrobe.png` });
 
     // Test Memory & Agenda tab

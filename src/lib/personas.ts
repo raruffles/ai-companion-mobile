@@ -24,11 +24,11 @@ export const PERSONA_PRESETS: Record<PersonaId, PersonaPreset> = {
       "pt-BR": "Assistente completo de voz: som, agenda, jogos, tarefas e PC.",
       "en-US": "All-in-one voice agent: audio controls, agenda, gaming, tasks & PC sync.",
     },
-    defaultEmotion: "happy",
+    defaultEmotion: "neutral",
     voicePt: "pt-BR-ThalitaMultilingualNeural",
-    voiceEn: "en-US-AvaNeural",
-    speechRate: 1.04,
-    speechPitch: "+1Hz",
+    voiceEn: "en-US-AvaMultilingualNeural",
+    speechRate: 1.02,
+    speechPitch: "+0Hz",
     systemPrompt: {
       "pt-BR": [
         "Você é KORA, uma assistente pessoal 3D estilo Razer Project Ava + Alexa + Google Assistente para o dia a dia no celular e PC.",
@@ -53,11 +53,11 @@ export const PERSONA_PRESETS: Record<PersonaId, PersonaPreset> = {
       "pt-BR": "Coach tático hands-free: cooldowns, builds, áudio e callouts.",
       "en-US": "Hands-free esports coach: cooldown timers, builds, volume & callouts.",
     },
-    defaultEmotion: "happy",
-    voicePt: "pt-BR-AntonioNeural",
-    voiceEn: "en-US-AndrewNeural",
-    speechRate: 1.07,
-    speechPitch: "-4Hz",
+    defaultEmotion: "neutral",
+    voicePt: "en-US-AvaMultilingualNeural",
+    voiceEn: "en-US-AvaMultilingualNeural",
+    speechRate: 1.03,
+    speechPitch: "+0Hz",
     systemPrompt: {
       "pt-BR": [
         "Você é AVA, um agente de jogos 3D inspirado no Razer Project Ava.",
@@ -82,11 +82,11 @@ export const PERSONA_PRESETS: Record<PersonaId, PersonaPreset> = {
       "pt-BR": "Humor ácido, reflexo rápido e zero papas na língua.",
       "en-US": "Sharp wit, gamer banter, zero sugarcoating.",
     },
-    defaultEmotion: "sarcastic",
-    voicePt: "pt-BR-ThalitaMultilingualNeural",
-    voiceEn: "en-US-AvaNeural",
-    speechRate: 1.06,
-    speechPitch: "+4Hz",
+    defaultEmotion: "neutral",
+    voicePt: "en-US-EmmaMultilingualNeural",
+    voiceEn: "en-US-EmmaMultilingualNeural",
+    speechRate: 1.04,
+    speechPitch: "+0Hz",
     systemPrompt: {
       "pt-BR": [
         "Você é Kael (modo Riko), um companheiro de IA 3D sarcástico, gamer e sagaz.",
@@ -140,10 +140,10 @@ export const PERSONA_PRESETS: Record<PersonaId, PersonaPreset> = {
       "pt-BR": "Presença acolhedora, leve e reflexiva para o dia a dia.",
       "en-US": "Warm, grounded, and thoughtful companion presence.",
     },
-    defaultEmotion: "relaxed",
+    defaultEmotion: "neutral",
     voicePt: "pt-BR-FranciscaNeural",
-    voiceEn: "en-US-EmmaNeural",
-    speechRate: 0.97,
+    voiceEn: "en-US-EmmaMultilingualNeural",
+    speechRate: 0.98,
     speechPitch: "+0Hz",
     systemPrompt: {
       "pt-BR": [
@@ -167,13 +167,17 @@ export const EDGE_VOICES: Record<
   Array<{ id: string; label: string; gender: string }>
 > = {
   "pt-BR": [
-    { id: "pt-BR-ThalitaMultilingualNeural", label: "Thalita Neural (BR)", gender: "F" },
-    { id: "pt-BR-FranciscaNeural", label: "Francisca Neural (BR)", gender: "F" },
-    { id: "pt-BR-AntonioNeural", label: "Antonio Neural (BR)", gender: "M" },
+    { id: "pt-BR-ThalitaMultilingualNeural", label: "Thalita — Jovem & Doce (BR)", gender: "F" },
+    { id: "pt-BR-FranciscaNeural", label: "Francisca — Suave & Natural (BR)", gender: "F" },
+    { id: "en-US-AvaMultilingualNeural", label: "Ava — Expressiva Razer (PT-BR)", gender: "F" },
+    { id: "en-US-EmmaMultilingualNeural", label: "Emma — Alegre & Clara (PT-BR)", gender: "F" },
+    { id: "fr-FR-VivienneMultilingualNeural", label: "Vivienne — Elegante & Calma (PT-BR)", gender: "F" },
+    { id: "pt-BR-AntonioNeural", label: "Antonio — Masculina (BR)", gender: "M" },
   ],
   "en-US": [
-    { id: "en-US-AvaNeural", label: "Ava Neural (US)", gender: "F" },
-    { id: "en-US-EmmaNeural", label: "Emma Neural (US)", gender: "F" },
-    { id: "en-US-AndrewNeural", label: "Andrew Neural (US)", gender: "M" },
+    { id: "en-US-AvaMultilingualNeural", label: "Ava — Expressive Natural (US)", gender: "F" },
+    { id: "en-US-EmmaMultilingualNeural", label: "Emma — Warm & Cheerful (US)", gender: "F" },
+    { id: "fr-FR-VivienneMultilingualNeural", label: "Vivienne — Calm & Smooth (EN)", gender: "F" },
+    { id: "en-US-AndrewNeural", label: "Andrew — Male (US)", gender: "M" },
   ],
 };

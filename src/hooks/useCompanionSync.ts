@@ -162,6 +162,8 @@ export function useCompanionSync({
             ? {
                 avatarId: cur.avatarId,
                 personaId: cur.personaId,
+                ttsVoice: cur.ttsVoice,
+                ttsProvider: cur.ttsProvider,
                 voiceFx: cur.voiceFx,
                 masterVolume: cur.masterVolume,
                 muted: cur.muted,
@@ -207,6 +209,8 @@ export function useCompanionSync({
             ...cur,
             avatarId: validAvatar ? remote.appearance.avatarId : cur.avatarId,
             personaId: remote.appearance.personaId ?? cur.personaId,
+            ttsVoice: remote.appearance.ttsVoice ?? cur.ttsVoice,
+            ttsProvider: remote.appearance.ttsProvider ?? cur.ttsProvider,
             voiceFx: remote.appearance.voiceFx ?? cur.voiceFx,
             masterVolume:
               typeof remote.appearance.masterVolume === "number" &&
@@ -275,14 +279,16 @@ export function useCompanionSync({
     syncRef.current?.configure(settings.sync);
   }, [hydrated, settings.sync]);
 
-  const pushNow = useCallback(() => {
-    if (settingsRef.current.sync.enabled) {
-      void syncRef.current?.pushNow();
+  const pushNow = useCallback((): Promise<void> => {
+    if (settingsRef.current.sync.enabled && syncRef.current) {
+      return syncRef.current.pushNow();
     }
+    return Promise.resolve();
   }, [settingsRef]);
 
-  const syncNow = useCallback(() => {
-    void syncRef.current?.pushNow().then(() => syncRef.current?.pullNow());
+  const syncNow = useCallback((): Promise<void> => {
+    if (!syncRef.current) return Promise.resolve();
+    return syncRef.current.pushNow().then(() => syncRef.current?.pullNow());
   }, []);
 
   const sendRemotePrompt = useCallback(

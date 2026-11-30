@@ -47,6 +47,7 @@ export class CompanionSyncClient {
   private lastKnownVersion = 0;
   private processedCommandIds = new Set<string>();
   private pushing = false;
+  private pendingPush = false;
   private status: SyncStatusState = {
     connected: false,
     lastSyncedAt: 0,
@@ -138,7 +139,11 @@ export class CompanionSyncClient {
   }
 
   public async pushNow(): Promise<void> {
-    if (!this.config?.enabled || !this.config.roomCode.trim() || this.pushing) return;
+    if (!this.config?.enabled || !this.config.roomCode.trim()) return;
+    if (this.pushing) {
+      this.pendingPush = true;
+      return;
+    }
     this.pushing = true;
     try {
       const snapshot = await this.callbacks.getLocalSnapshot();
@@ -184,6 +189,10 @@ export class CompanionSyncClient {
       });
     } finally {
       this.pushing = false;
+      if (this.pendingPush) {
+        this.pendingPush = false;
+        void this.pushNow();
+      }
     }
   }
 

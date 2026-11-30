@@ -1,12 +1,18 @@
 /**
  * Client-side AES-256-GCM encryption for PC <-> Mobile sync payloads.
  * The relay only sees opaque ciphertext; the room code stays strictly on user devices.
+ * Uses cached PBKDF2-SHA256 (100,000 iterations) to resist offline brute-force while keeping
+ * mobile encrypt/decrypt overhead sub-millisecond after first derivation.
  */
 
 export interface EncryptedEnvelope {
   iv: string;
   ciphertext: string;
 }
+
+const PBKDF2_ITERATIONS = 100_000;
+const KEY_SALT = new TextEncoder().encode("kora-sync-v2-pbkdf2-salt");
+const keyCache = new Map<string, Promise<CryptoKey>>();
 
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -25,14 +31,36 @@ function base64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
-async function deriveRoomKey(roomCode: string): Promise<CryptoKey> {
+function deriveRoomKey(roomCode: string): Promise<CryptoKey> {
   const normalized = roomCode.trim().toUpperCase();
-  const seed = new TextEncoder().encode(`kora-sync-v1:${normalized}`);
-  const hash = await crypto.subtle.digest("SHA-256", seed);
-  return crypto.subtle.importKey("raw", hash, { name: "AES-GCM" }, false, [
-    "encrypt",
-    "decrypt",
-  ]);
+  const cached = keyCache.get(normalized);
+  if (cached) return cached;
+
+  const promise = (async () => {
+    const keyMaterial = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(`kora-sync-v2:${normalized}`),
+      "PBKDF2",
+      false,
+      ["deriveKey"],
+    );
+    return crypto.subtle.deriveKey(
+      {
+        name: "PBKDF2",
+        salt: KEY_SALT,
+        iterations: PBKDF2_ITERATIONS,
+        hash: "SHA-256",
+      },
+      keyMaterial,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"],
+    );
+  })();
+
+  if (keyCache.size > 16) keyCache.clear();
+  keyCache.set(normalized, promise);
+  return promise;
 }
 
 export async function encryptSyncPayload(

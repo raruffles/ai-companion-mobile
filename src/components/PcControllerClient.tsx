@@ -56,7 +56,7 @@ import {
   VOICE_FX_OPTIONS,
 } from "@/lib/avatars";
 import { applyCompanionControlCommand } from "@/lib/companion-controls";
-import { PERSONA_LIST } from "@/lib/personas";
+import { EDGE_VOICES, PERSONA_LIST } from "@/lib/personas";
 import {
   addAgendaEvent,
   addNote,
@@ -273,11 +273,40 @@ export function PcControllerClient() {
     if (applied.changed) {
       updateSettings(applied.nextSettings);
     }
-    void sendRemoteControl(cmd);
-    pushNow();
+    void sendRemoteControl(cmd).then(() => pushNow());
     if (label || applied.hudFeedback) {
       showToast(label || applied.hudFeedback || "Enviado para o celular");
     }
+  };
+
+  const handleApplyAndSyncAll = async () => {
+    const cur = settingsRef.current;
+    const fullCmd: CompanionControlCommand = {
+      avatarId: cur.avatarId,
+      personaId: cur.personaId,
+      cameraFraming: cur.appearance.cameraFraming,
+      studioTheme: cur.appearance.studioTheme,
+      rimColor: cur.wardrobe.accentColor || cur.appearance.rimColor,
+      ttsVoice: cur.ttsVoice,
+      ttsProvider: cur.ttsProvider,
+      voiceFx: cur.voiceFx,
+      volumeSet: cur.masterVolume,
+      muted: cur.muted,
+      brightnessSet: cur.screenBrightness,
+      ambientSound: cur.ambientSound,
+      gamingMode: cur.gamingMode,
+      wardrobePatch: cur.wardrobe,
+      trackingMode: cur.idleLife.trackingMode,
+      idleLifeEnabled: cur.idleLife.enabled,
+      sleepAfterSec: cur.idleLife.sleepAfterSec,
+    };
+    const ok = await sendRemoteControl(fullCmd);
+    await syncNow();
+    showToast(
+      ok
+        ? "✅ Aplicado e sincronizado no celular!"
+        : "Sincronizado na sala — conecte o celular com o código",
+    );
   };
 
   const handleWardrobeChange = (nextWardrobe: WardrobeConfig) => {
@@ -290,8 +319,9 @@ export function PcControllerClient() {
       },
     };
     updateSettings(nextSettings);
-    void sendRemoteControl({ wardrobePatch: nextWardrobe, rimColor: nextWardrobe.accentColor });
-    pushNow();
+    void sendRemoteControl({ wardrobePatch: nextWardrobe, rimColor: nextWardrobe.accentColor }).then(
+      () => pushNow(),
+    );
   };
 
   const handleSendPromptToPhone = async () => {
@@ -413,12 +443,12 @@ export function PcControllerClient() {
 
             <button
               type="button"
-              onClick={syncNow}
-              aria-label="Sincronizar agora"
-              className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 text-xs text-cyan-200 hover:bg-white/10"
+              data-testid="pc-apply-sync-btn"
+              onClick={() => void handleApplyAndSyncAll()}
+              className="flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-400 px-3.5 text-xs font-semibold text-zinc-950 shadow-lg transition hover:bg-emerald-300 active:scale-[0.98]"
             >
-              <ArrowsClockwise size={15} />
-              <span>Sync</span>
+              <ArrowsClockwise size={15} weight="bold" />
+              <span>Aplicar & Sync no Celular</span>
             </button>
 
             <Link
@@ -861,6 +891,88 @@ export function PcControllerClient() {
                       </button>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* Natural Female Voice Selector + Local PC OmniVoice + Test on Phone */}
+              <div className="space-y-3 rounded-2xl border border-cyan-400/25 bg-cyan-400/[0.04] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="block text-xs font-mono uppercase tracking-wider text-cyan-300">
+                      Voz Feminina Natural (Aplica no Celular)
+                    </span>
+                    <p className="text-[11px] text-zinc-400">
+                      Vozes neurais limpas (zero efeito robô por padrão) ou OmniVoice local do PC.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="pc-test-voice-btn"
+                    onClick={() => {
+                      void handleApplyAndSyncAll().then(() =>
+                        sendRemoteSpeak("Oi! Voz feminina atualizada e pronta para conversar com você!"),
+                      );
+                    }}
+                    className="flex min-h-[38px] items-center gap-1.5 rounded-xl bg-cyan-400 px-3.5 text-xs font-semibold text-zinc-950"
+                  >
+                    <SpeakerHigh size={15} weight="bold" />
+                    <span>Testar Voz no Celular</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {EDGE_VOICES["pt-BR"].map((v) => {
+                    const selected = settings.ttsVoice === v.id;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        data-testid={`pc-voice-${v.id}`}
+                        onClick={() =>
+                          dispatchRemoteControl(
+                            { ttsVoice: v.id, voiceFx: "none" },
+                            `Voz → ${v.label}`,
+                          )
+                        }
+                        className={`flex min-h-[42px] items-center justify-between rounded-xl border px-3 text-left text-xs font-medium ${
+                          selected
+                            ? "border-cyan-400/70 bg-cyan-400/20 text-cyan-100"
+                            : "border-white/10 bg-black/35 text-zinc-300"
+                        }`}
+                      >
+                        <span className="truncate">{v.label}</span>
+                        <span className="ml-2 shrink-0 rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px]">
+                          {v.gender}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+                  <span className="text-zinc-400">Motor de Voz:</span>
+                  <button
+                    type="button"
+                    onClick={() => dispatchRemoteControl({ ttsProvider: "edge", voiceFx: "none" }, "Motor Neural Cloud (Edge/Google)")}
+                    className={`min-h-[34px] rounded-xl border px-3 ${
+                      settings.ttsProvider === "edge"
+                        ? "border-emerald-400/60 bg-emerald-400/15 text-emerald-200"
+                        : "border-white/10 bg-black/30 text-zinc-400"
+                    }`}
+                  >
+                    Neural Cloud Grátis
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => dispatchRemoteControl({ ttsProvider: "kokoro", voiceFx: "none" }, "Motor OmniVoice PC Local")}
+                    className={`min-h-[34px] rounded-xl border px-3 ${
+                      settings.ttsProvider === "kokoro"
+                        ? "border-emerald-400/60 bg-emerald-400/15 text-emerald-200"
+                        : "border-white/10 bg-black/30 text-zinc-400"
+                    }`}
+                  >
+                    OmniVoice Local (PC :8880)
+                  </button>
                 </div>
               </div>
 
@@ -1347,7 +1459,7 @@ export function PcControllerClient() {
                       type="text"
                       value={joinCode}
                       onChange={(e) => setDraftRoom(e.target.value.toUpperCase())}
-                      placeholder="KORA-XXXX-XXXX"
+                      placeholder="KORA-XXXXXX"
                       className="min-h-[44px] min-w-[180px] flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 font-mono text-sm uppercase text-zinc-100 outline-none focus:border-cyan-400"
                     />
                     <button

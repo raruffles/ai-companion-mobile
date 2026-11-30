@@ -309,6 +309,8 @@ export interface CompanionControlCommand {
   brightnessSet?: number;
   brightnessDelta?: number;
   voiceFx?: VoiceFxMode;
+  ttsVoice?: string;
+  ttsProvider?: TTSProviderId;
   ambientSound?: AmbientSoundId;
   gamingMode?: boolean;
   wardrobePreset?: OutfitPresetId;
@@ -368,6 +370,8 @@ export interface SyncSnapshotPayload {
   appearance?: {
     avatarId: string;
     personaId: PersonaId;
+    ttsVoice?: string;
+    ttsProvider?: TTSProviderId;
     voiceFx?: VoiceFxMode;
     masterVolume?: number;
     muted?: boolean;

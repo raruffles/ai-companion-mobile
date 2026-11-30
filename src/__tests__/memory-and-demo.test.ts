@@ -70,6 +70,6 @@ describe("pickRandomCombination", () => {
     });
     expect(pick.avatarId).not.toBe("nova");
     expect(pick.personaId).not.toBe("sarcastic");
-    expect(pick.ttsVoice).toMatch(/^pt-BR-/);
+    expect(pick.ttsVoice).toMatch(/(^pt-BR-|MultilingualNeural$)/);
   });
 });

@@ -74,15 +74,23 @@ export function detectDeviceType(): "mobile" | "pc" {
 
 export function generateRoomCode(): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const bytes = new Uint8Array(8);
+  const bytes = new Uint8Array(6);
   if (typeof crypto !== "undefined" && crypto.getRandomValues) {
     crypto.getRandomValues(bytes);
   } else {
     for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
   }
-  const part1 = Array.from(bytes.slice(0, 4), (b) => alphabet[b % alphabet.length]).join("");
-  const part2 = Array.from(bytes.slice(4, 8), (b) => alphabet[b % alphabet.length]).join("");
-  return `KORA-${part1}-${part2}`;
+  const part = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+  return `KORA-${part}`;
+}
+
+export function detectLowPowerMobile(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  const mem = (navigator as unknown as { deviceMemory?: number }).deviceMemory;
+  const cores = navigator.hardwareConcurrency || 8;
+  return isMobile || (typeof mem === "number" && mem <= 4) || cores <= 4;
 }
 
 export function getTodayIsoDate(): string {
@@ -107,20 +115,20 @@ export const DEFAULT_SETTINGS: CompanionSettings = {
   ollamaBaseUrl: "http://127.0.0.1:11434/v1",
   ttsProvider: "edge",
   ttsVoice: "pt-BR-ThalitaMultilingualNeural",
-  voiceFx: "auto",
+  voiceFx: "none",
   masterVolume: 0.9,
   muted: false,
   screenBrightness: 1,
   ambientSound: "off",
   gamingMode: false,
-  kokoroUrl: "",
+  kokoroUrl: "http://127.0.0.1:8880/v1/audio/speech",
   sttProvider: "webspeech",
   alwaysOnVoice: true,
   continuousListening: true,
   musicReactive: false,
   showSubtitles: true,
   lowPowerGraphics: false,
-  autoFullscreen: false,
+  autoFullscreen: true,
   appearance: { ...DEFAULT_APPEARANCE },
   wardrobe: { ...DEFAULT_WARDROBE },
   idleLife: { ...DEFAULT_IDLE_LIFE },
@@ -186,8 +194,15 @@ export function loadSettings(): CompanionSettings {
   try {
     const raw = window.localStorage.getItem(SETTINGS_KEY);
     if (!raw) {
+      const mobileLite = detectLowPowerMobile();
       const fresh: CompanionSettings = {
         ...DEFAULT_SETTINGS,
+        lowPowerGraphics: mobileLite,
+        idleLife: {
+          ...DEFAULT_IDLE_LIFE,
+          // Keep heavy camera tracking OFF on mobile by default (gyro/mini-life stays silky smooth on Poco M3)
+          trackingMode: mobileLite ? "off" : DEFAULT_IDLE_LIFE.trackingMode,
+        },
         sync: {
           ...DEFAULT_SETTINGS.sync,
           deviceId: crypto.randomUUID(),

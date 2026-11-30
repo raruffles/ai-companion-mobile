@@ -38,8 +38,8 @@ export class VrmAccessoriesRig {
   }
 
   private buildCapsuleRig(): void {
-    // Razer Project Ava glowing LED base ring & subtle holographic floor disc
-    const ringGeo = new THREE.TorusGeometry(0.56, 0.012, 12, 64);
+    // Low-poly Razer Project Ava glowing LED base ring (optimized for Poco M3 / mobile GPUs)
+    const ringGeo = new THREE.TorusGeometry(0.56, 0.012, 8, 32);
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0x10b981,
       transparent: true,
@@ -51,7 +51,7 @@ export class VrmAccessoriesRig {
     baseRing.position.y = 0.012;
     this.capsuleGroup.add(baseRing);
 
-    const outerRingGeo = new THREE.TorusGeometry(0.64, 0.005, 8, 64);
+    const outerRingGeo = new THREE.TorusGeometry(0.64, 0.005, 6, 32);
     const outerRingMat = new THREE.MeshBasicMaterial({
       color: 0x10b981,
       transparent: true,
@@ -63,7 +63,7 @@ export class VrmAccessoriesRig {
     outerRing.position.y = 0.006;
     this.capsuleGroup.add(outerRing);
 
-    const floorGeo = new THREE.CircleGeometry(0.56, 48);
+    const floorGeo = new THREE.CircleGeometry(0.56, 24);
     const floorMat = new THREE.MeshBasicMaterial({
       color: 0x10b981,
       transparent: true,
@@ -76,8 +76,7 @@ export class VrmAccessoriesRig {
     floor.position.y = 0.004;
     this.capsuleGroup.add(floor);
 
-    // Subtle top spotlight ring (like the ceiling LEDs inside the Razer Ava tube)
-    const topRingGeo = new THREE.TorusGeometry(0.46, 0.006, 8, 48);
+    const topRingGeo = new THREE.TorusGeometry(0.46, 0.006, 6, 24);
     const topRingMat = new THREE.MeshBasicMaterial({
       color: 0x10b981,
       transparent: true,

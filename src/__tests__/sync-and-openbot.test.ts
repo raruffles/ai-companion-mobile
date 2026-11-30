@@ -66,15 +66,18 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     expect(calc.toolCall?.arguments.mode).toBe("math");
   });
 
-  it("ships at least 6 built-in VRM avatars with character-matched voice profiles", () => {
+  it("ships at least 6 built-in VRM avatars with natural female voices and optional robot FX override", () => {
     expect(BUILTIN_AVATARS.length).toBeGreaterThanOrEqual(6);
     const botbunny = BUILTIN_AVATARS.find((a) => a.id === "botbunny");
     const orion = BUILTIN_AVATARS.find((a) => a.id === "orion");
     const nova = BUILTIN_AVATARS.find((a) => a.id === "nova");
-    expect(resolveEffectiveVoiceFx("auto", botbunny)).toBe("robot");
-    expect(resolveEffectiveVoiceFx("auto", orion)).toBe("cyber-ai");
-    expect(resolveEffectiveVoiceFx("auto", nova)).toBe("anime-bright");
+    expect(resolveEffectiveVoiceFx("auto", botbunny)).toBe("none");
+    expect(resolveEffectiveVoiceFx("auto", orion)).toBe("none");
+    expect(resolveEffectiveVoiceFx("auto", nova)).toBe("none");
     expect(resolveEffectiveVoiceFx("robot", nova)).toBe("robot");
+    // Ensure distinct neural voices across characters
+    expect(nova?.defaultVoicePt).not.toBe(botbunny?.defaultVoicePt);
+    expect(nova?.defaultVoicePt).not.toBe(orion?.defaultVoicePt);
   });
 
   it("routes Alexa / Google / Razer voice commands (volume, mute, brightness, robot voice, gaming mode, ambient, agenda)", () => {
@@ -137,6 +140,26 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     expect(razer.nextSettings.gamingMode).toBe(true);
     expect(razer.nextSettings.personaId).toBe("razer");
     expect(razer.nextSettings.appearance.studioTheme).toBe("emerald");
+
+    // Full Apply & Sync payload from /pc must preserve explicit theme/rim/voice without clobbering
+    const fullSync = applyCompanionControlCommand(
+      base,
+      {
+        avatarId: base.avatarId,
+        personaId: base.personaId,
+        studioTheme: "cyber",
+        rimColor: "#F43F5E",
+        ttsVoice: "en-US-AvaMultilingualNeural",
+        ttsProvider: "kokoro",
+        gamingMode: false,
+      },
+      BUILTIN_AVATARS,
+    );
+    expect(fullSync.avatarChanged).toBeUndefined();
+    expect(fullSync.nextSettings.appearance.studioTheme).toBe("cyber");
+    expect(fullSync.nextSettings.appearance.rimColor).toBe("#F43F5E");
+    expect(fullSync.nextSettings.ttsVoice).toBe("en-US-AvaMultilingualNeural");
+    expect(fullSync.nextSettings.ttsProvider).toBe("kokoro");
   });
 
   it("exports agenda events to valid escaped iCalendar (.ics) format and rejects SSRF URLs", () => {
@@ -161,8 +184,22 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
 
     expect(validateLocalServiceUrl("http://127.0.0.1:11434/v1").ok).toBe(true);
     expect(validateLocalServiceUrl("http://localhost:8880/v1/audio/speech").ok).toBe(true);
+    expect(validateLocalServiceUrl("http://127.0.0.1:22/").ok).toBe(false);
+    expect(validateLocalServiceUrl("http://[::ffff:169.254.169.254]/latest/meta-data/").ok).toBe(false);
     expect(validateLocalServiceUrl("http://169.254.169.254/latest/meta-data/").ok).toBe(false);
     expect(validateLocalServiceUrl("http://evil.internal.corp/api").ok).toBe(false);
+
+    // Guard against malformed remote hiddenMeshes
+    const badPatch = applyCompanionControlCommand(
+      DEFAULT_SETTINGS,
+      {
+        wardrobePatch: {
+          hiddenMeshes: "not-an-array" as unknown as string[],
+        },
+      },
+      BUILTIN_AVATARS,
+    );
+    expect(Array.isArray(badPatch.nextSettings.wardrobe.hiddenMeshes)).toBe(true);
 
     const nanResult = applyCompanionControlCommand(
       DEFAULT_SETTINGS,

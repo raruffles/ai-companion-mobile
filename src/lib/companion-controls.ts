@@ -77,30 +77,32 @@ export function applyCompanionControlCommand(
         appearance: { ...next.appearance, studioTheme: pick.studioTheme },
       };
       avatarChanged = pickedAvatar;
+      appearanceChanged = true;
     } else {
       const target = cmd.avatarId.toLowerCase();
       const match = avatars.find(
         (a) => a.id.toLowerCase() === target || a.name.toLowerCase().includes(target),
       );
-      if (match) {
+      if (match && match.id !== next.avatarId) {
         next = {
           ...next,
           avatarId: match.id,
           ttsVoice:
-            next.language === "pt-BR" ? match.defaultVoicePt : match.defaultVoiceEn,
+            cmd.ttsVoice ??
+            (next.language === "pt-BR" ? match.defaultVoicePt : match.defaultVoiceEn),
         };
         avatarChanged = match;
+        appearanceChanged = true;
       }
     }
-    appearanceChanged = true;
   }
 
-  if (cmd.personaId && PERSONA_PRESETS[cmd.personaId]) {
+  if (cmd.personaId && PERSONA_PRESETS[cmd.personaId] && cmd.personaId !== next.personaId) {
     const p = PERSONA_PRESETS[cmd.personaId];
     next = {
       ...next,
       personaId: cmd.personaId,
-      ttsVoice: next.language === "pt-BR" ? p.voicePt : p.voiceEn,
+      ttsVoice: cmd.ttsVoice ?? (next.language === "pt-BR" ? p.voicePt : p.voiceEn),
     };
     nextEmotion = p.defaultEmotion;
     appearanceChanged = true;
@@ -138,7 +140,19 @@ export function applyCompanionControlCommand(
 
   if (cmd.voiceFx) {
     next = { ...next, voiceFx: cmd.voiceFx };
+    appearanceChanged = true;
     hudFeedback = `🎙️ Voice FX: ${cmd.voiceFx}`;
+  }
+
+  if (cmd.ttsVoice) {
+    next = { ...next, ttsVoice: cmd.ttsVoice };
+    appearanceChanged = true;
+    hudFeedback = `🎙️ Voz alterada`;
+  }
+
+  if (cmd.ttsProvider) {
+    next = { ...next, ttsProvider: cmd.ttsProvider };
+    appearanceChanged = true;
   }
 
   if (cmd.ambientSound) {
@@ -157,17 +171,19 @@ export function applyCompanionControlCommand(
             : "🎧 Cyber Focus pad on";
   }
 
-  if (typeof cmd.gamingMode === "boolean") {
+  if (typeof cmd.gamingMode === "boolean" && cmd.gamingMode !== cur.gamingMode) {
     next = {
       ...next,
       gamingMode: cmd.gamingMode,
-      personaId: cmd.gamingMode ? "razer" : next.personaId === "razer" ? "openbot" : next.personaId,
+      personaId:
+        cmd.personaId ??
+        (cmd.gamingMode ? "razer" : next.personaId === "razer" ? "openbot" : next.personaId),
       alwaysOnVoice: cmd.gamingMode ? true : next.alwaysOnVoice,
       continuousListening: cmd.gamingMode ? true : next.continuousListening,
       appearance: {
         ...next.appearance,
-        studioTheme: cmd.gamingMode ? "emerald" : "obsidian",
-        rimColor: cmd.gamingMode ? "#10B981" : "#22D3EE",
+        studioTheme: cmd.studioTheme ?? (cmd.gamingMode ? "emerald" : "obsidian"),
+        rimColor: cmd.rimColor ?? (cmd.gamingMode ? "#10B981" : "#22D3EE"),
       },
     };
     appearanceChanged = true;
@@ -191,11 +207,15 @@ export function applyCompanionControlCommand(
   }
 
   if (cmd.wardrobePatch) {
+    const safeHidden = Array.isArray(cmd.wardrobePatch.hiddenMeshes)
+      ? cmd.wardrobePatch.hiddenMeshes.filter((item): item is string => typeof item === "string")
+      : next.wardrobe.hiddenMeshes;
     next = {
       ...next,
       wardrobe: {
         ...next.wardrobe,
         ...cmd.wardrobePatch,
+        hiddenMeshes: safeHidden,
         preset: cmd.wardrobePatch.preset ?? "custom",
       },
     };

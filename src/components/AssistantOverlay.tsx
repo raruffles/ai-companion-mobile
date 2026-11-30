@@ -226,10 +226,12 @@ export function AssistantOverlay({
                 <QrCode size={15} weight="bold" />
                 <span>
                   {syncStatus.connected
-                    ? `Sync PC Online (${syncStatus.devices.length})`
-                    : settings.language === "pt-BR"
-                      ? "Sincronizar PC ↔ Celular (QR)"
-                      : "Sync PC ↔ Mobile (QR)"}
+                    ? `Sync PC: ${settings.sync.roomCode}`
+                    : settings.sync.roomCode
+                      ? `Código Sync: ${settings.sync.roomCode}`
+                      : settings.language === "pt-BR"
+                        ? "Sincronizar PC ↔ Celular (Código/QR)"
+                        : "Sync PC ↔ Mobile (Code/QR)"}
                 </span>
               </button>
 

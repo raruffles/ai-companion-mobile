@@ -7,6 +7,9 @@ const ROOM_TTL_SECONDS = 60 * 60 * 24; // 24 hours
 const MAX_PAYLOAD_BYTES = 256 * 1024; // 256 KB
 const MAX_COMMANDS_STORED = 24;
 const DEVICE_PRUNE_MS = 1000 * 60 * 30; // 30 minutes
+const HEARTBEAT_WRITE_INTERVAL_MS = 20_000;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 150;
 
 const EncryptedEnvelopeSchema = z.object({
   iv: z.string().min(8).max(64),
@@ -52,6 +55,8 @@ interface StoredSyncRoom {
 
 declare global {
   var __koraSyncRooms: Map<string, StoredSyncRoom> | undefined;
+  var __koraSyncLocks: Map<string, Promise<unknown>> | undefined;
+  var __koraSyncRate: Map<string, { count: number; resetAt: number }> | undefined;
 }
 
 function getLocalStore(): Map<string, StoredSyncRoom> {
@@ -59,6 +64,39 @@ function getLocalStore(): Map<string, StoredSyncRoom> {
     globalThis.__koraSyncRooms = new Map<string, StoredSyncRoom>();
   }
   return globalThis.__koraSyncRooms;
+}
+
+function withRoomLock<T>(room: string, fn: () => Promise<T>): Promise<T> {
+  if (!globalThis.__koraSyncLocks) {
+    globalThis.__koraSyncLocks = new Map<string, Promise<unknown>>();
+  }
+  const locks = globalThis.__koraSyncLocks;
+  const prev = locks.get(room) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(fn);
+  const cleanup = next.finally(() => {
+    if (locks.get(room) === cleanup) {
+      locks.delete(room);
+    }
+  });
+  locks.set(room, cleanup);
+  return next;
+}
+
+function checkRateLimit(req: Request): boolean {
+  if (!globalThis.__koraSyncRate) {
+    globalThis.__koraSyncRate = new Map<string, { count: number; resetAt: number }>();
+  }
+  const forwarded = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const ip = forwarded || req.headers.get("x-real-ip") || "local";
+  const now = Date.now();
+  const bucket = globalThis.__koraSyncRate.get(ip);
+  if (!bucket || now >= bucket.resetAt) {
+    if (globalThis.__koraSyncRate.size > 1000) globalThis.__koraSyncRate.clear();
+    globalThis.__koraSyncRate.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    return true;
+  }
+  bucket.count += 1;
+  return bucket.count <= RATE_LIMIT_MAX_REQUESTS;
 }
 
 function cacheKey(room: string): string {
@@ -147,6 +185,9 @@ function pruneDevices(room: StoredSyncRoom, now: number): void {
 }
 
 export async function GET(req: NextRequest): Promise<Response> {
+  if (!checkRateLimit(req)) {
+    return Response.json({ error: "Too many sync requests" }, { status: 429 });
+  }
   const rawRoom = (req.nextUrl.searchParams.get("room") ?? "").trim().toUpperCase();
   if (!ROOM_REGEX.test(rawRoom)) {
     return Response.json({ error: "Invalid room code" }, { status: 400 });
@@ -158,7 +199,42 @@ export async function GET(req: NextRequest): Promise<Response> {
   const deviceType = req.nextUrl.searchParams.get("deviceType") === "pc" ? "pc" : "mobile";
 
   const now = Date.now();
-  let state = await readRoom(rawRoom);
+  const state = await withRoomLock(rawRoom, async () => {
+    const existing = await readRoom(rawRoom);
+    if (!existing) return null;
+
+    const prevDevice = deviceId ? existing.devices[deviceId] : undefined;
+    const needsPresenceWrite =
+      Boolean(deviceId && deviceLabel) &&
+      (!prevDevice ||
+        prevDevice.label !== deviceLabel ||
+        now - prevDevice.lastSeenAt > HEARTBEAT_WRITE_INTERVAL_MS);
+
+    if (needsPresenceWrite) {
+      const updated: StoredSyncRoom = {
+        ...existing,
+        devices: {
+          ...existing.devices,
+          [deviceId]: {
+            deviceId,
+            label: deviceLabel,
+            deviceType,
+            lastSeenAt: now,
+          },
+        },
+      };
+      pruneDevices(updated, now);
+      await writeRoom(rawRoom, updated);
+      return updated;
+    }
+
+    const cloned: StoredSyncRoom = {
+      ...existing,
+      devices: { ...existing.devices },
+    };
+    pruneDevices(cloned, now);
+    return cloned;
+  });
 
   if (!state) {
     return Response.json(
@@ -173,25 +249,6 @@ export async function GET(req: NextRequest): Promise<Response> {
       },
       { headers: { "Cache-Control": "no-store" } },
     );
-  }
-
-  if (deviceId && deviceLabel) {
-    state = {
-      ...state,
-      devices: {
-        ...state.devices,
-        [deviceId]: {
-          deviceId,
-          label: deviceLabel,
-          deviceType,
-          lastSeenAt: now,
-        },
-      },
-    };
-    pruneDevices(state, now);
-    await writeRoom(rawRoom, state);
-  } else {
-    pruneDevices(state, now);
   }
 
   const changed = state.version > sinceVersion;
@@ -210,6 +267,9 @@ export async function GET(req: NextRequest): Promise<Response> {
 }
 
 export async function POST(req: Request): Promise<Response> {
+  if (!checkRateLimit(req)) {
+    return Response.json({ error: "Too many sync requests" }, { status: 429 });
+  }
   try {
     const rawText = await req.text();
     if (rawText.length > MAX_PAYLOAD_BYTES) {
@@ -226,42 +286,45 @@ export async function POST(req: Request): Promise<Response> {
 
     const { room, device, envelope, commandEnvelope, commandId } = parsed.data;
     const now = Date.now();
-    const prev = await readRoom(room);
+    const nextRoom = await withRoomLock(room, async () => {
+      const prev = await readRoom(room);
 
-    const nextCommands = [...(prev?.commands ?? [])];
-    if (commandEnvelope && commandId) {
-      if (!nextCommands.some((c) => c.id === commandId)) {
-        nextCommands.push({
-          id: commandId,
-          fromDeviceId: device.deviceId,
-          envelope: commandEnvelope,
-          createdAt: now,
-        });
+      const nextCommands = [...(prev?.commands ?? [])];
+      if (commandEnvelope && commandId) {
+        if (!nextCommands.some((c) => c.id === commandId)) {
+          nextCommands.push({
+            id: commandId,
+            fromDeviceId: device.deviceId,
+            envelope: commandEnvelope,
+            createdAt: now,
+          });
+        }
       }
-    }
-    const trimmedCommands = nextCommands.slice(-MAX_COMMANDS_STORED);
+      const trimmedCommands = nextCommands.slice(-MAX_COMMANDS_STORED);
 
-    const nextVersion = (prev?.version ?? 0) + (envelope ? 1 : 0);
-    const nextRoom: StoredSyncRoom = {
-      room,
-      version: nextVersion,
-      updatedAt: now,
-      lastSenderDeviceId: envelope ? device.deviceId : (prev?.lastSenderDeviceId ?? ""),
-      envelope: envelope ?? prev?.envelope ?? null,
-      devices: {
-        ...(prev?.devices ?? {}),
-        [device.deviceId]: {
-          deviceId: device.deviceId,
-          label: device.label,
-          deviceType: device.deviceType,
-          lastSeenAt: now,
+      const nextVersion = (prev?.version ?? 0) + (envelope ? 1 : 0);
+      const updated: StoredSyncRoom = {
+        room,
+        version: nextVersion,
+        updatedAt: now,
+        lastSenderDeviceId: envelope ? device.deviceId : (prev?.lastSenderDeviceId ?? ""),
+        envelope: envelope ?? prev?.envelope ?? null,
+        devices: {
+          ...(prev?.devices ?? {}),
+          [device.deviceId]: {
+            deviceId: device.deviceId,
+            label: device.label,
+            deviceType: device.deviceType,
+            lastSeenAt: now,
+          },
         },
-      },
-      commands: trimmedCommands,
-    };
-    pruneDevices(nextRoom, now);
+        commands: trimmedCommands,
+      };
+      pruneDevices(updated, now);
 
-    await writeRoom(room, nextRoom);
+      await writeRoom(room, updated);
+      return updated;
+    });
 
     return Response.json(
       {

@@ -215,22 +215,34 @@ export class TTSQueueManager {
         return;
       }
 
-      if (options.voiceFx === "robot" || options.voiceFx === "cyber-ai") {
-        this.analyzer.playCharacterCue(options.voiceFx);
+      if (options.voiceFx === "robot") {
+        this.analyzer.playCharacterCue("robot");
       }
 
       const synth = window.speechSynthesis;
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = options.language;
-      utterance.rate = Math.min(1.4, Math.max(0.7, options.rate));
-      utterance.pitch = Math.min(1.6, Math.max(0.55, options.webSpeechPitch ?? 1));
+      utterance.rate = Math.min(1.25, Math.max(0.85, options.rate));
+      utterance.pitch = Math.min(1.3, Math.max(0.85, options.webSpeechPitch ?? 1.06));
       utterance.volume = Math.min(1, Math.max(0, this.analyzer.getVolume()));
 
       const voices = synth.getVoices();
-      const matched = voices.find((v) =>
-        v.lang.toLowerCase().startsWith(options.language.toLowerCase().slice(0, 2)),
+      const langPrefix = options.language.toLowerCase().slice(0, 2);
+      const langVoices = voices.filter((v) => v.lang.toLowerCase().startsWith(langPrefix));
+      const femaleVoices = langVoices.filter((v) =>
+        /(google|luciana|maria|francisca|thalita|fernanda|vitoria|camila|female|mulher|ava|emma)/i.test(
+          v.name,
+        ),
       );
-      if (matched) utterance.voice = matched;
+      const pool = femaleVoices.length > 0 ? femaleVoices : langVoices;
+      if (pool.length > 0) {
+        // Map selected neural voice name deterministically across distinct available voices
+        let hash = 0;
+        for (let i = 0; i < options.voice.length; i++) {
+          hash = (hash * 31 + options.voice.charCodeAt(i)) >>> 0;
+        }
+        utterance.voice = pool[hash % pool.length];
+      }
 
       let settled = false;
       let safetyTimer = 0;

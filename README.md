@@ -35,9 +35,10 @@ Funciona imediatamente no **Modo Demo Local** (sem chave). Para ativar um LLM co
 ```bash
 npm run dev
 ```
-1. Abra no PC (`http://localhost:3000` ou na URL publicada na Vercel), toque na tela -> **Sync PC** -> **Gerar Sala**.
-2. Aponte a câmera do celular para o **QR Code** na tela do PC.
-3. No navegador do celular, toque em **Adicionar à tela inicial** para instalar o PWA em tela cheia.
+1. Abra no PC a rota **`/pc`** (`http://localhost:3000/pc` ou na URL publicada na Vercel `/pc`) — zero 3D/GPU no PC.
+2. Copie o código curto (`KORA-XXXXXX`) ou escaneie o **QR Code** com o celular; o celular abre o personagem 3D em tela cheia ultraleve (otimizado para celulares como Poco M3).
+3. Edite roupas, voz feminina (`Thalita`, `Francisca`, `Ava`, `Emma`, `Vivienne` ou `OmniVoice` local via `python3 scripts/omnivoice_server.py`), memória, agenda e ações no PC e clique em **Aplicar & Sync no Celular**.
+4. No navegador do celular, toque em **Adicionar à tela inicial** para instalar o PWA sem barra superior/inferior.
 
 ---
 

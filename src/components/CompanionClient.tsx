@@ -808,37 +808,41 @@ export function CompanionClient() {
 
   return (
     <main className="relative h-[100dvh] w-full overflow-hidden bg-[#06070A]">
-      <VrmStage
-        ref={stageRef}
-        avatarUrl={activeAvatar.url}
-        analyzer={analyzer}
-        state={state}
-        appearance={settings.appearance}
-        wardrobe={settings.wardrobe}
-        idleLife={settings.idleLife}
-        lowPowerGraphics={settings.lowPowerGraphics}
-        musicReactive={settings.musicReactive}
-        hologram={hologram}
-        onSingleTap={() => {
-          if (hologram.enabled) return;
-          if (settings.autoFullscreen && !isFullscreen) void toggleFullscreen(true);
-          setOverlayVisible((prev) => !prev);
-        }}
-        onDoubleTap={() => {
-          if (hologram.enabled) {
-            setHologram((prev) => ({ ...prev, hudHidden: !prev.hudHidden }));
-          }
-        }}
-        onAvatarError={(msg) => showToast(msg)}
-        onAvatarReady={(meta) => {
-          setEmotion(activePersona.defaultEmotion);
-          setDetectedMeshes(meta.detectedMeshes);
-        }}
-        onIdleActivityChange={(act) => {
-          setIdleActivity(act);
-        }}
-        onTrackingSourceChange={setTrackingSource}
-      />
+      {hydrated ? (
+        <VrmStage
+          ref={stageRef}
+          avatarUrl={activeAvatar.url}
+          analyzer={analyzer}
+          state={state}
+          appearance={settings.appearance}
+          wardrobe={settings.wardrobe}
+          idleLife={settings.idleLife}
+          lowPowerGraphics={settings.lowPowerGraphics}
+          musicReactive={settings.musicReactive}
+          hologram={hologram}
+          onSingleTap={() => {
+            if (hologram.enabled) return;
+            if (settings.autoFullscreen && !isFullscreen) void toggleFullscreen(true);
+            setOverlayVisible((prev) => !prev);
+          }}
+          onDoubleTap={() => {
+            if (hologram.enabled) {
+              setHologram((prev) => ({ ...prev, hudHidden: !prev.hudHidden }));
+            }
+          }}
+          onAvatarError={(msg) => showToast(msg)}
+          onAvatarReady={(meta) => {
+            setEmotion(activePersona.defaultEmotion);
+            setDetectedMeshes(meta.detectedMeshes);
+          }}
+          onIdleActivityChange={(act) => {
+            setIdleActivity(act);
+          }}
+          onTrackingSourceChange={setTrackingSource}
+        />
+      ) : (
+        <div className="h-full w-full bg-[#06070A]" />
+      )}
 
       {/* Alexa/Google Hardware-Safe Screen Dimmer Layer */}
       {dimmerOpacity > 0.01 && (
@@ -915,7 +919,10 @@ export function CompanionClient() {
         }}
         onHideOverlay={() => setOverlayVisible(false)}
         onResetActivity={scheduleOverlayAutoHide}
-        onUpdateSettings={updateSettings}
+        onUpdateSettings={(next) => {
+          updateSettings(next);
+          void pushNow();
+        }}
         onSelectFraming={handleSelectFraming}
         onVolumeDelta={(delta) => handleControlCommand({ volumeDelta: delta })}
         onToggleMute={() => handleControlCommand({ muted: !settings.muted })}
@@ -963,194 +970,211 @@ export function CompanionClient() {
         onExit={() => setHologram((prev) => ({ ...prev, enabled: false, hudHidden: false }))}
       />
 
-      <AvatarPersonaSheet
-        open={sheetOpen}
-        language={settings.language}
-        avatars={avatars}
-        activeAvatarId={settings.avatarId}
-        activePersonaId={settings.personaId}
-        appearance={settings.appearance}
-        wardrobe={settings.wardrobe}
-        idleLife={settings.idleLife}
-        detectedMeshes={detectedMeshes}
-        voiceFx={settings.voiceFx}
-        musicReactive={settings.musicReactive}
-        onClose={() => setSheetOpen(false)}
-        onSelectAvatar={(avatarId) => {
-          const av = avatars.find((a) => a.id === avatarId);
-          const next: CompanionSettings = {
-            ...settings,
-            avatarId,
-            ttsVoice: av
-              ? settings.language === "pt-BR"
-                ? av.defaultVoicePt
-                : av.defaultVoiceEn
-              : settings.ttsVoice,
-          };
-          updateSettings(next);
-          pushNow();
-          if (av?.voiceProfile) {
-            speakCharacterPhrase(av.voiceProfile.greeting[next.language], next, av);
+      {sheetOpen && (
+        <AvatarPersonaSheet
+          open={sheetOpen}
+          language={settings.language}
+          avatars={avatars}
+          activeAvatarId={settings.avatarId}
+          activePersonaId={settings.personaId}
+          appearance={settings.appearance}
+          wardrobe={settings.wardrobe}
+          idleLife={settings.idleLife}
+          detectedMeshes={detectedMeshes}
+          voiceFx={settings.voiceFx}
+          musicReactive={settings.musicReactive}
+          onClose={() => setSheetOpen(false)}
+          onSelectAvatar={(avatarId) => {
+            const av = avatars.find((a) => a.id === avatarId);
+            const next: CompanionSettings = {
+              ...settings,
+              avatarId,
+              ttsVoice: av
+                ? settings.language === "pt-BR"
+                  ? av.defaultVoicePt
+                  : av.defaultVoiceEn
+                : settings.ttsVoice,
+            };
+            updateSettings(next);
+            pushNow();
+            if (av?.voiceProfile) {
+              speakCharacterPhrase(av.voiceProfile.greeting[next.language], next, av);
+            }
+          }}
+          onSelectPersona={(personaId: PersonaId) => {
+            const p = PERSONA_PRESETS[personaId];
+            const cur = settingsRef.current;
+            updateSettings({
+              ...cur,
+              personaId,
+              gamingMode: personaId === "razer",
+              ttsVoice: cur.language === "pt-BR" ? p.voicePt : p.voiceEn,
+            });
+            void pushNow();
+            setEmotion(p.defaultEmotion);
+          }}
+          onUpdateAppearance={handleUpdateAppearance}
+          onUpdateWardrobe={(nextWardrobe: WardrobeConfig) => {
+            updateSettings({
+              ...settingsRef.current,
+              wardrobe: nextWardrobe,
+              appearance: {
+                ...settingsRef.current.appearance,
+                rimColor: nextWardrobe.accentColor || settingsRef.current.appearance.rimColor,
+              },
+            });
+            pushNow();
+          }}
+          onUpdateIdleLife={(nextIdle: IdleLifeConfig) => {
+            updateSettings({ ...settingsRef.current, idleLife: nextIdle });
+            pushNow();
+          }}
+          onTriggerIdleAction={(act) => handleControlCommand({ idleAction: act })}
+          onSelectVoiceFx={(fx: VoiceFxMode) => {
+            const next = { ...settingsRef.current, voiceFx: fx };
+            updateSettings(next);
+            void pushNow();
+            speakCharacterPhrase(activeAvatar.voiceProfile.greeting[next.language], next, activeAvatar);
+          }}
+          onTestAvatarVoice={() =>
+            speakCharacterPhrase(activeAvatar.voiceProfile.greeting[settings.language])
           }
-        }}
-        onSelectPersona={(personaId: PersonaId) => {
-          const p = PERSONA_PRESETS[personaId];
-          updateSettings({
-            ...settings,
-            personaId,
-            gamingMode: personaId === "razer",
-            ttsVoice: settings.language === "pt-BR" ? p.voicePt : p.voiceEn,
-          });
-          setEmotion(p.defaultEmotion);
-        }}
-        onUpdateAppearance={handleUpdateAppearance}
-        onUpdateWardrobe={(nextWardrobe: WardrobeConfig) => {
-          updateSettings({
-            ...settingsRef.current,
-            wardrobe: nextWardrobe,
-            appearance: {
-              ...settingsRef.current.appearance,
-              rimColor: nextWardrobe.accentColor || settingsRef.current.appearance.rimColor,
-            },
-          });
-          pushNow();
-        }}
-        onUpdateIdleLife={(nextIdle: IdleLifeConfig) => {
-          updateSettings({ ...settingsRef.current, idleLife: nextIdle });
-          pushNow();
-        }}
-        onTriggerIdleAction={(act) => handleControlCommand({ idleAction: act })}
-        onSelectVoiceFx={(fx: VoiceFxMode) => {
-          const next = { ...settings, voiceFx: fx };
-          updateSettings(next);
-          speakCharacterPhrase(activeAvatar.voiceProfile.greeting[next.language], next, activeAvatar);
-        }}
-        onTestAvatarVoice={() =>
-          speakCharacterPhrase(activeAvatar.voiceProfile.greeting[settings.language])
-        }
-        onPreviewEmotion={setEmotion}
-        onPreviewAction={(clip) => stageRef.current?.triggerAction(clip)}
-        onRandomize={handleRandomize}
-        onUploadVrm={(file) => {
-          void saveCustomAvatar(file).then((entry) => {
-            setAvatars((prev) => [...prev, entry]);
-            updateSettings({ ...settingsRef.current, avatarId: entry.id });
-            showToast(`${entry.name} loaded`);
-          });
-        }}
-        onAddRemoteVrmUrl={(name, url) => {
-          void saveRemoteAvatarUrl(name, url)
-            .then((entry) => {
+          onPreviewEmotion={setEmotion}
+          onPreviewAction={(clip) => stageRef.current?.triggerAction(clip)}
+          onRandomize={handleRandomize}
+          onUploadVrm={(file) => {
+            void saveCustomAvatar(file).then((entry) => {
               setAvatars((prev) => [...prev, entry]);
               updateSettings({ ...settingsRef.current, avatarId: entry.id });
               showToast(`${entry.name} loaded`);
-            })
-            .catch((err) => {
-              showToast(err instanceof Error ? err.message : "Invalid VRM URL");
             });
-        }}
-        onDeleteCustomAvatar={(id) => {
-          void deleteCustomAvatar(id).then(() => {
-            setAvatars((prev) => prev.filter((a) => a.id !== id));
-            if (settingsRef.current.avatarId === id) {
-              updateSettings({ ...settingsRef.current, avatarId: BUILTIN_AVATARS[0].id });
-            }
-          });
-        }}
-        onToggleMusicReactive={() => void toggleMusicReactive()}
-        onTriggerDemoBeat={playDemoBeat}
-      />
+          }}
+          onAddRemoteVrmUrl={(name, url) => {
+            void saveRemoteAvatarUrl(name, url)
+              .then((entry) => {
+                setAvatars((prev) => [...prev, entry]);
+                updateSettings({ ...settingsRef.current, avatarId: entry.id });
+                showToast(`${entry.name} loaded`);
+              })
+              .catch((err) => {
+                showToast(err instanceof Error ? err.message : "Invalid VRM URL");
+              });
+          }}
+          onDeleteCustomAvatar={(id) => {
+            void deleteCustomAvatar(id).then(() => {
+              setAvatars((prev) => prev.filter((a) => a.id !== id));
+              if (settingsRef.current.avatarId === id) {
+                updateSettings({ ...settingsRef.current, avatarId: BUILTIN_AVATARS[0].id });
+              }
+            });
+          }}
+          onToggleMusicReactive={() => void toggleMusicReactive()}
+          onTriggerDemoBeat={playDemoBeat}
+        />
+      )}
 
-      <OpenBotHubSheet
-        open={agentOpen}
-        language={settings.language}
-        settings={settings}
-        tasks={tasks}
-        agendaEvents={agendaEvents}
-        onClose={() => setAgentOpen(false)}
-        onUpdateSettings={(next) => {
-          if (next.ambientSound !== "off") voiceUnlockedRef.current = true;
+      {agentOpen && (
+        <OpenBotHubSheet
+          open={agentOpen}
+          language={settings.language}
+          settings={settings}
+          tasks={tasks}
+          agendaEvents={agendaEvents}
+          onClose={() => setAgentOpen(false)}
+          onUpdateSettings={(next) => {
+            if (next.ambientSound !== "off") voiceUnlockedRef.current = true;
+            updateSettings(next);
+            void pushNow();
+          }}
+          onToggleGamingMode={() => handleControlCommand({ gamingMode: !settings.gamingMode })}
+          onAddTask={(input) => void addTask(input).then(() => refreshLocalData())}
+          onToggleTask={(id) => void toggleTask(id).then(() => refreshLocalData())}
+          onDeleteTask={(id) => void deleteTask(id).then(() => refreshLocalData())}
+          onAddAgendaEvent={(input) => void addAgendaEvent(input).then(() => refreshLocalData())}
+          onDeleteAgendaEvent={(id) => void deleteAgendaEvent(id).then(() => refreshLocalData())}
+          onStartQuickTimer={(seconds, label) => {
+            void addTimer(label, seconds).then(() => refreshLocalData());
+            showToast(`⏱️ ${label}`);
+          }}
+          onRunAgentPrompt={(prompt) => void handleSendMessage(prompt)}
+          onOpenSync={() => setSyncOpen(true)}
+        />
+      )}
+
+      {syncOpen && (
+        <SyncBridgeSheet
+          open={syncOpen}
+          language={settings.language}
+          sync={settings.sync}
+          status={syncStatus}
+          onClose={() => setSyncOpen(false)}
+          onUpdateSync={(nextSync: SyncConfig) => updateSettings({ ...settings, sync: nextSync })}
+          onSyncNow={() => {
+            syncNow();
+            showToast(settings.language === "pt-BR" ? "Sincronizando..." : "Syncing...");
+          }}
+          onSendRemoteSpeak={(text) => {
+            void sendRemotePrompt(text).then((ok) => {
+              showToast(
+                ok
+                  ? settings.language === "pt-BR"
+                    ? "Enviado ao dispositivo pareado!"
+                    : "Sent to paired device!"
+                  : settings.language === "pt-BR"
+                    ? "Falha ao enviar — verifique a sala Sync"
+                    : "Send failed — check Sync room",
+              );
+            });
+          }}
+        />
+      )}
+
+      {settingsOpen && (
+        <SettingsDrawer
+          open={settingsOpen}
+          settings={settings}
+          syncStatus={syncStatus}
+          memories={memories}
+          notes={notes}
+          timers={timers}
+          onClose={() => setSettingsOpen(false)}
+          onUpdateSettings={(next) => {
           updateSettings(next);
+          void pushNow();
         }}
-        onToggleGamingMode={() => handleControlCommand({ gamingMode: !settings.gamingMode })}
-        onAddTask={(input) => void addTask(input).then(() => refreshLocalData())}
-        onToggleTask={(id) => void toggleTask(id).then(() => refreshLocalData())}
-        onDeleteTask={(id) => void deleteTask(id).then(() => refreshLocalData())}
-        onAddAgendaEvent={(input) => void addAgendaEvent(input).then(() => refreshLocalData())}
-        onDeleteAgendaEvent={(id) => void deleteAgendaEvent(id).then(() => refreshLocalData())}
-        onStartQuickTimer={(seconds, label) => {
-          void addTimer(label, seconds).then(() => refreshLocalData());
-          showToast(`⏱️ ${label}`);
-        }}
-        onRunAgentPrompt={(prompt) => void handleSendMessage(prompt)}
-        onOpenSync={() => setSyncOpen(true)}
-      />
+          onSelectFraming={handleSelectFraming}
+          onTestAvatarVoice={() =>
+            speakCharacterPhrase(activeAvatar.voiceProfile.greeting[settings.language])
+          }
+          onOpenSync={() => setSyncOpen(true)}
+          onOpenAgent={() => setAgentOpen(true)}
+          onAddMemory={(fact) => void upsertMemory(fact, "profile").then(() => refreshLocalData())}
+          onDeleteMemory={(id) => void deleteMemory(id).then(() => refreshLocalData())}
+          onAddNote={(txt) => void addNote(txt).then(() => refreshLocalData())}
+          onToggleNote={(id) => void toggleNote(id).then(() => refreshLocalData())}
+          onDeleteNote={(id) => void deleteNote(id).then(() => refreshLocalData())}
+          onStartQuickTimer={(seconds, label) =>
+            void addTimer(label, seconds).then(() => refreshLocalData())
+          }
+          onDeleteTimer={(id) => void deleteTimer(id).then(() => refreshLocalData())}
+        />
+      )}
 
-      <SyncBridgeSheet
-        open={syncOpen}
-        language={settings.language}
-        sync={settings.sync}
-        status={syncStatus}
-        onClose={() => setSyncOpen(false)}
-        onUpdateSync={(nextSync: SyncConfig) => updateSettings({ ...settings, sync: nextSync })}
-        onSyncNow={() => {
-          syncNow();
-          showToast(settings.language === "pt-BR" ? "Sincronizando..." : "Syncing...");
-        }}
-        onSendRemoteSpeak={(text) => {
-          void sendRemotePrompt(text).then((ok) => {
-            showToast(
-              ok
-                ? settings.language === "pt-BR"
-                  ? "Enviado ao dispositivo pareado!"
-                  : "Sent to paired device!"
-                : settings.language === "pt-BR"
-                  ? "Falha ao enviar — verifique a sala Sync"
-                  : "Send failed — check Sync room",
-            );
-          });
-        }}
-      />
-
-      <SettingsDrawer
-        open={settingsOpen}
-        settings={settings}
-        syncStatus={syncStatus}
-        memories={memories}
-        notes={notes}
-        timers={timers}
-        onClose={() => setSettingsOpen(false)}
-        onUpdateSettings={updateSettings}
-        onSelectFraming={handleSelectFraming}
-        onTestAvatarVoice={() =>
-          speakCharacterPhrase(activeAvatar.voiceProfile.greeting[settings.language])
-        }
-        onOpenSync={() => setSyncOpen(true)}
-        onOpenAgent={() => setAgentOpen(true)}
-        onAddMemory={(fact) => void upsertMemory(fact, "profile").then(() => refreshLocalData())}
-        onDeleteMemory={(id) => void deleteMemory(id).then(() => refreshLocalData())}
-        onAddNote={(txt) => void addNote(txt).then(() => refreshLocalData())}
-        onToggleNote={(id) => void toggleNote(id).then(() => refreshLocalData())}
-        onDeleteNote={(id) => void deleteNote(id).then(() => refreshLocalData())}
-        onStartQuickTimer={(seconds, label) =>
-          void addTimer(label, seconds).then(() => refreshLocalData())
-        }
-        onDeleteTimer={(id) => void deleteTimer(id).then(() => refreshLocalData())}
-      />
-
-      <ChatDrawer
-        open={chatOpen}
-        language={settings.language}
-        messages={messages}
-        onClose={() => setChatOpen(false)}
-        onClear={() => {
-          void clearMessages().then(() => {
-            setMessages([]);
-            setSubtitle("");
-          });
-        }}
-        onQuickPrompt={(prompt) => void handleSendMessage(prompt)}
-      />
+      {chatOpen && (
+        <ChatDrawer
+          open={chatOpen}
+          language={settings.language}
+          messages={messages}
+          onClose={() => setChatOpen(false)}
+          onClear={() => {
+            void clearMessages().then(() => {
+              setMessages([]);
+              setSubtitle("");
+            });
+          }}
+          onQuickPrompt={(prompt) => void handleSendMessage(prompt)}
+        />
+      )}
     </main>
   );
 }
