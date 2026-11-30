@@ -165,6 +165,12 @@ export class VrmAccessoriesRig {
     this.orbGroup.position.set(0, 0.92, 0);
   }
 
+  public clearVrmAttachments(): void {
+    this.detachVrmGear();
+    this.orbCharacterActive = false;
+    this.orbGroup.visible = false;
+  }
+
   public setOrbCharacterMode(active: boolean): void {
     this.orbCharacterActive = active;
     if (active) {

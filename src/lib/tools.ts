@@ -281,6 +281,27 @@ export const COMPANION_TOOL_SCHEMAS = [
             type: "string",
             enum: ["original", "twintails", "ponytail", "odango", "crown-braid"],
           },
+          topPiece: {
+            type: "string",
+            enum: ["none", "tshirt", "crop-top", "blouse", "jacket-crop", "sweater"],
+          },
+          bottomPiece: {
+            type: "string",
+            enum: ["none", "pleated-skirt", "mini-skirt", "shorts", "jeans", "wide-pants"],
+          },
+          dressPiece: {
+            type: "string",
+            enum: ["none", "school-plaid", "sakura-flare", "party-glam", "cyber-set"],
+          },
+          socksPiece: {
+            type: "string",
+            enum: ["none", "ankle", "knee-high", "thigh-high", "tights"],
+          },
+          shoesPiece: {
+            type: "string",
+            enum: ["none", "sneakers", "mary-janes", "heels", "boots"],
+          },
+          handbag: { type: "boolean" },
           catHeadset: { type: "boolean" },
           cyberVisor: { type: "boolean" },
           hairBow: { type: "boolean" },
@@ -771,6 +792,54 @@ export async function executeCompanionTool(
         ) {
           wPatch.hairStyle = args.hairStyle as HairStyleId;
         }
+        if (
+          args.topPiece === "none" ||
+          args.topPiece === "tshirt" ||
+          args.topPiece === "crop-top" ||
+          args.topPiece === "blouse" ||
+          args.topPiece === "jacket-crop" ||
+          args.topPiece === "sweater"
+        ) {
+          wPatch.topPiece = args.topPiece;
+        }
+        if (
+          args.bottomPiece === "none" ||
+          args.bottomPiece === "pleated-skirt" ||
+          args.bottomPiece === "mini-skirt" ||
+          args.bottomPiece === "shorts" ||
+          args.bottomPiece === "jeans" ||
+          args.bottomPiece === "wide-pants"
+        ) {
+          wPatch.bottomPiece = args.bottomPiece;
+        }
+        if (
+          args.dressPiece === "none" ||
+          args.dressPiece === "school-plaid" ||
+          args.dressPiece === "sakura-flare" ||
+          args.dressPiece === "party-glam" ||
+          args.dressPiece === "cyber-set"
+        ) {
+          wPatch.dressPiece = args.dressPiece;
+        }
+        if (
+          args.socksPiece === "none" ||
+          args.socksPiece === "ankle" ||
+          args.socksPiece === "knee-high" ||
+          args.socksPiece === "thigh-high" ||
+          args.socksPiece === "tights"
+        ) {
+          wPatch.socksPiece = args.socksPiece;
+        }
+        if (
+          args.shoesPiece === "none" ||
+          args.shoesPiece === "sneakers" ||
+          args.shoesPiece === "mary-janes" ||
+          args.shoesPiece === "heels" ||
+          args.shoesPiece === "boots"
+        ) {
+          wPatch.shoesPiece = args.shoesPiece;
+        }
+        if (typeof args.handbag === "boolean") wPatch.handbag = args.handbag;
         if (typeof args.catHeadset === "boolean") wPatch.catHeadset = args.catHeadset;
         if (typeof args.cyberVisor === "boolean") wPatch.cyberVisor = args.cyberVisor;
         if (typeof args.hairBow === "boolean") wPatch.hairBow = args.hairBow;

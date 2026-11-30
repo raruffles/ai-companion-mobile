@@ -8,7 +8,9 @@ import {
   Check,
   Cube,
   Desktop,
+  Dress,
   Eyeglasses,
+  Handbag,
   Headphones,
   Heart,
   Key,
@@ -19,6 +21,7 @@ import {
   Play,
   Sparkle,
   SpeakerHigh,
+  Stack,
   Sun,
   Trash,
   TShirt,
@@ -33,6 +36,7 @@ import type {
   CompanionSettings,
   HologramConfig,
   IdleActionCommand,
+  PcLayerPreviewMode,
   TTSProviderId,
   VoiceFxMode,
   WardrobeConfig,
@@ -44,10 +48,16 @@ import { TTSQueueManager } from "@/lib/tts-queue";
 import {
   applyOutfitStyle,
   applyWardrobePreset,
+  BOTTOM_PIECE_OPTIONS,
+  DRESS_PIECE_OPTIONS,
   FABRIC_PATTERN_OPTIONS,
   HAIR_STYLE_OPTIONS,
   OUTFIT_PRESETS,
   OUTFIT_STYLE_OPTIONS,
+  setWardrobePiece,
+  SHOES_PIECE_OPTIONS,
+  SOCKS_PIECE_OPTIONS,
+  TOP_PIECE_OPTIONS,
   WARDROBE_COLOR_SWATCHES,
 } from "@/lib/wardrobe";
 import { VrmStage, type VrmStageHandle } from "./VrmStage";
@@ -94,6 +104,8 @@ export function PcDressUpStudio({
 }: PcDressUpStudioProps) {
   const [slot, setSlot] = useState<StudioSlot>("avatar");
   const [preview3dOn, setPreview3dOn] = useState(true);
+  // PC-ONLY local layer inspection mode (NEVER persisted in settings or synced to mobile!)
+  const [pcLayerMode, setPcLayerMode] = useState<PcLayerPreviewMode>("dressed");
   const [auditioning, setAuditioning] = useState(false);
   const [urlFormOpen, setUrlFormOpen] = useState(false);
   const [remoteName, setRemoteName] = useState("");
@@ -113,6 +125,7 @@ export function PcDressUpStudio({
 
   const isMale = activeAvatar.gender === "male";
   const isOrb = activeAvatar.gender === "orb" || Boolean(activeAvatar.isOrb);
+  const isFashionDoll = Boolean(activeAvatar.isFashionDoll) || activeAvatar.url === "procedural://fashion-doll";
   const displayName =
     activeAvatar.id === "hikari" ? settings.companionName || activeAvatar.name : activeAvatar.name;
 
@@ -122,6 +135,15 @@ export function PcDressUpStudio({
       ...patch,
       preset: patch.preset ?? "custom",
     });
+  };
+
+  const updatePiece = (
+    patch: Parameters<typeof setWardrobePiece>[1],
+  ) => {
+    if (pcLayerMode !== "dressed") {
+      setPcLayerMode("dressed");
+    }
+    onWardrobeChange(setWardrobePiece(settings.wardrobe, patch));
   };
 
   const auditionVoiceOnPc = (
@@ -311,8 +333,13 @@ export function PcDressUpStudio({
               {displayName}
             </span>
             <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px] text-zinc-300">
-              {isOrb ? "Orbe 3D" : isMale ? "Masculino" : "Feminino"}
+              {isOrb ? "Orbe 3D" : isFashionDoll ? "Dress-Up 3D" : isMale ? "Masculino" : "Feminino"}
             </span>
+            {isFashionDoll && pcLayerMode !== "dressed" && (
+              <span className="rounded-full border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] text-amber-200">
+                {pcLayerMode === "mannequin-structure" ? "Estrutura 3D (PC)" : "Base (PC)"}
+              </span>
+            )}
           </div>
 
           <button
@@ -335,8 +362,9 @@ export function PcDressUpStudio({
               state={auditioning ? "talking" : "idle"}
               appearance={settings.appearance}
               wardrobe={settings.wardrobe}
-              idleLife={{ ...settings.idleLife, trackingMode: "off" }}
+              idleLife={{ ...settings.idleLife, enabled: false, trackingMode: "off" }}
               lowPowerGraphics={false}
+              pcLayerPreviewMode={pcLayerMode}
               musicReactive={false}
               hologram={STUDIO_HOLOGRAM_OFF}
               onSingleTap={() => {}}
@@ -619,13 +647,16 @@ export function PcDressUpStudio({
                           <span className="truncate text-xs font-semibold">
                             {av.id === "hikari" ? settings.companionName || av.name : av.name}
                           </span>
-                          <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px]">
-                            {av.gender === "orb"
-                              ? "ORBE"
-                              : av.gender === "male"
-                                ? "M"
-                                : "F"}{" "}
-                            • {av.sizeLabel}
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] ${
+                              av.isFashionDoll
+                                ? "bg-pink-500/25 text-pink-200"
+                                : "bg-white/10"
+                            }`}
+                          >
+                            {av.isFashionDoll
+                              ? "CAMADAS 3D"
+                              : `${av.gender === "orb" ? "ORBE" : av.gender === "male" ? "M" : "F"} • ${av.sizeLabel}`}
                           </span>
                         </div>
                         <p className="mt-1 line-clamp-2 text-[10px] text-zinc-400">
@@ -673,49 +704,274 @@ export function PcDressUpStudio({
           </div>
         )}
 
-        {/* SLOT 2: CURATED ZERO-OVERLAP CLOTHING & FABRICS */}
+        {/* SLOT 2: LAYERED PIECE-BY-PIECE DRESS-UP + PC-ONLY LAYER OVERLAP TEST */}
         {slot === "clothes" && (
           <div className="space-y-4">
-            <div className="space-y-2 rounded-2xl border border-pink-400/25 bg-pink-500/[0.05] p-3">
-              <span className="block text-xs font-mono uppercase tracking-wider text-pink-200">
-                Roupas & Vestidos (Ajuste Limpo Sem Sobreposição)
-              </span>
-              <p className="text-[11px] text-zinc-400">
-                Estilos aplicados diretamente sobre o caimento original da personagem, preservando
-                dobras e sem alterar cabelo ou acessórios.
-              </p>
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                {OUTFIT_STYLE_OPTIONS.map((style) => {
-                  const active = (settings.wardrobe.outfitStyle ?? "original") === style.id;
-                  return (
-                    <button
-                      key={style.id}
-                      type="button"
-                      data-testid={`pc-outfit-${style.id}`}
-                      onClick={() =>
-                        onWardrobeChange(applyOutfitStyle(settings.wardrobe, style.id))
-                      }
-                      className={`flex min-h-[54px] flex-col items-start justify-center rounded-2xl border px-3 py-2 text-left transition ${
-                        active
-                          ? "border-pink-400 bg-pink-500/20 text-white"
-                          : "border-white/10 bg-black/40 text-zinc-200 hover:border-white/25"
-                      }`}
-                    >
-                      <span className="flex items-center gap-1.5 text-xs font-semibold">
-                        <span
-                          className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
-                          style={{ backgroundColor: style.swatch }}
-                        />
-                        <span className="truncate">{style.label["pt-BR"]}</span>
-                      </span>
-                      <span className="mt-0.5 line-clamp-1 text-[10px] text-zinc-400">
-                        {style.hint["pt-BR"]}
-                      </span>
-                    </button>
-                  );
-                })}
+            {!isFashionDoll && (
+              <div className="flex flex-col gap-2 rounded-2xl border border-pink-400/40 bg-gradient-to-r from-pink-500/15 to-cyan-500/10 p-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-pink-100">
+                  <Dress size={16} weight="duotone" className="text-pink-300" />
+                  <span>Troca Peça por Peça Real (Vivi Doll 3D)</span>
+                </div>
+                <p className="text-[11px] text-zinc-300">
+                  Para testar camiseta, saia, calça, shorts, vestido, meias, sapato, base e estrutura
+                  3D sem sobreposição, ative a personagem <strong>Vivi Doll 3D</strong>:
+                </p>
+                <button
+                  type="button"
+                  data-testid="pc-switch-vivi-doll-btn"
+                  onClick={() =>
+                    onDispatchControl({ avatarId: "vivi-doll" }, "Personagem → Vivi Doll 3D")
+                  }
+                  className="min-h-[36px] rounded-xl bg-gradient-to-r from-pink-500 to-fuchsia-500 px-3 text-xs font-semibold text-white transition hover:brightness-110"
+                >
+                  Ativar Vivi Doll 3D (Camadas Reais)
+                </button>
               </div>
-            </div>
+            )}
+
+            {/* PC-ONLY LAYER OVERLAP TEST PANEL (NEVER SYNCED TO MOBILE!) */}
+            {isFashionDoll && (
+              <div
+                data-testid="pc-layer-test-panel"
+                className="space-y-2 rounded-2xl border border-amber-400/35 bg-amber-500/[0.06] p-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-amber-200">
+                    <Stack size={14} weight="duotone" />
+                    <span>Teste de Camadas (Somente PC)</span>
+                  </span>
+                  <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-mono text-[9px] text-amber-200">
+                    NÃO ENVIA AO CELULAR
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-300">
+                  Inspecione sobreposição de camadas localmente no PC. O celular sempre mantém roupa ou
+                  base mínima.
+                </p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: "dressed", label: "Vestida" },
+                      { id: "base-only", label: "Só Base" },
+                      { id: "mannequin-structure", label: "Estrutura 3D" },
+                    ] as Array<{ id: PcLayerPreviewMode; label: string }>
+                  ).map((modeOpt) => {
+                    const active = pcLayerMode === modeOpt.id;
+                    return (
+                      <button
+                        key={modeOpt.id}
+                        type="button"
+                        aria-pressed={active}
+                        data-testid={`pc-layer-mode-${modeOpt.id}`}
+                        onClick={() => setPcLayerMode(modeOpt.id)}
+                        className={`min-h-[36px] rounded-xl border px-2 text-[11px] font-semibold transition-colors ${
+                          active
+                            ? "border-amber-400 bg-amber-400/25 text-white"
+                            : "border-white/10 bg-black/40 text-zinc-300 hover:border-white/25"
+                        }`}
+                      >
+                        {modeOpt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* INDEPENDENT PIECE-BY-PIECE DRESS-UP SLOTS (FOR VIVI DOLL 3D) */}
+            {isFashionDoll && (
+              <>
+                <div className="space-y-2 rounded-2xl border border-pink-400/25 bg-pink-500/[0.05] p-3">
+                  <span className="block text-xs font-mono uppercase tracking-wider text-pink-200">
+                    Parte de Cima (Independente)
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {TOP_PIECE_OPTIONS.map((item) => {
+                      const active =
+                        settings.wardrobe.dressPiece === "none" &&
+                        settings.wardrobe.topPiece === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          data-testid={`pc-top-piece-${item.id}`}
+                          onClick={() => updatePiece({ topPiece: item.id })}
+                          className={`flex min-h-[46px] flex-col items-start justify-center rounded-xl border px-2.5 py-1.5 text-left transition ${
+                            active
+                              ? "border-pink-400 bg-pink-500/25 text-white"
+                              : "border-white/10 bg-black/40 text-zinc-200 hover:border-white/25"
+                          }`}
+                        >
+                          <span className="text-xs font-semibold">{item.label["pt-BR"]}</span>
+                          <span className="line-clamp-1 text-[10px] text-zinc-400">
+                            {item.hint["pt-BR"]}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2 rounded-2xl border border-cyan-400/25 bg-cyan-500/[0.04] p-3">
+                  <span className="block text-xs font-mono uppercase tracking-wider text-cyan-200">
+                    Parte de Baixo (Independente)
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {BOTTOM_PIECE_OPTIONS.map((item) => {
+                      const active =
+                        settings.wardrobe.dressPiece === "none" &&
+                        settings.wardrobe.bottomPiece === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          data-testid={`pc-bottom-piece-${item.id}`}
+                          onClick={() => updatePiece({ bottomPiece: item.id })}
+                          className={`flex min-h-[46px] flex-col items-start justify-center rounded-xl border px-2.5 py-1.5 text-left transition ${
+                            active
+                              ? "border-cyan-400 bg-cyan-500/25 text-white"
+                              : "border-white/10 bg-black/40 text-zinc-200 hover:border-white/25"
+                          }`}
+                        >
+                          <span className="text-xs font-semibold">{item.label["pt-BR"]}</span>
+                          <span className="line-clamp-1 text-[10px] text-zinc-400">
+                            {item.hint["pt-BR"]}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2 rounded-2xl border border-fuchsia-400/25 bg-fuchsia-500/[0.04] p-3">
+                  <span className="block text-xs font-mono uppercase tracking-wider text-fuchsia-200">
+                    Conjunto / Vestido
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {DRESS_PIECE_OPTIONS.map((item) => {
+                      const active = settings.wardrobe.dressPiece === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          data-testid={`pc-dress-piece-${item.id}`}
+                          onClick={() => updatePiece({ dressPiece: item.id })}
+                          className={`flex min-h-[46px] flex-col items-start justify-center rounded-xl border px-2.5 py-1.5 text-left transition ${
+                            active
+                              ? "border-fuchsia-400 bg-fuchsia-500/25 text-white"
+                              : "border-white/10 bg-black/40 text-zinc-200 hover:border-white/25"
+                          }`}
+                        >
+                          <span className="text-xs font-semibold">{item.label["pt-BR"]}</span>
+                          <span className="line-clamp-1 text-[10px] text-zinc-400">
+                            {item.hint["pt-BR"]}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.025] p-3">
+                    <span className="block text-xs font-mono uppercase tracking-wider text-zinc-300">
+                      Meias
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {SOCKS_PIECE_OPTIONS.map((item) => {
+                        const active = settings.wardrobe.socksPiece === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            data-testid={`pc-socks-piece-${item.id}`}
+                            onClick={() => updatePiece({ socksPiece: item.id })}
+                            className={`min-h-[34px] rounded-xl border px-2.5 text-[11px] font-medium transition ${
+                              active
+                                ? "border-cyan-400 bg-cyan-500/25 text-white"
+                                : "border-white/10 bg-black/40 text-zinc-300"
+                            }`}
+                          >
+                            {item.label["pt-BR"]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.025] p-3">
+                    <span className="block text-xs font-mono uppercase tracking-wider text-zinc-300">
+                      Calçados
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {SHOES_PIECE_OPTIONS.map((item) => {
+                        const active = settings.wardrobe.shoesPiece === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            data-testid={`pc-shoes-piece-${item.id}`}
+                            onClick={() => updatePiece({ shoesPiece: item.id })}
+                            className={`min-h-[34px] rounded-xl border px-2.5 text-[11px] font-medium transition ${
+                              active
+                                ? "border-pink-400 bg-pink-500/25 text-white"
+                                : "border-white/10 bg-black/40 text-zinc-300"
+                            }`}
+                          >
+                            {item.label["pt-BR"]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* BAKED VRM CURATED STYLES */}
+            {!isFashionDoll && (
+              <div className="space-y-2 rounded-2xl border border-pink-400/25 bg-pink-500/[0.05] p-3">
+                <span className="block text-xs font-mono uppercase tracking-wider text-pink-200">
+                  Roupas & Vestidos VRM (Ajuste Limpo Sem Sobreposição)
+                </span>
+                <p className="text-[11px] text-zinc-400">
+                  Estilos aplicados diretamente sobre o caimento original da personagem, preservando
+                  dobras e sem alterar cabelo ou acessórios.
+                </p>
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  {OUTFIT_STYLE_OPTIONS.map((style) => {
+                    const active = (settings.wardrobe.outfitStyle ?? "original") === style.id;
+                    return (
+                      <button
+                        key={style.id}
+                        type="button"
+                        data-testid={`pc-outfit-${style.id}`}
+                        onClick={() =>
+                          onWardrobeChange(applyOutfitStyle(settings.wardrobe, style.id))
+                        }
+                        className={`flex min-h-[54px] flex-col items-start justify-center rounded-2xl border px-3 py-2 text-left transition ${
+                          active
+                            ? "border-pink-400 bg-pink-500/20 text-white"
+                            : "border-white/10 bg-black/40 text-zinc-200 hover:border-white/25"
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 text-xs font-semibold">
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
+                            style={{ backgroundColor: style.swatch }}
+                          />
+                          <span className="truncate">{style.label["pt-BR"]}</span>
+                        </span>
+                        <span className="mt-0.5 line-clamp-1 text-[10px] text-zinc-400">
+                          {style.hint["pt-BR"]}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.025] p-3">
               <span className="block text-xs font-mono uppercase tracking-wider text-cyan-300">
@@ -749,6 +1005,13 @@ export function PcDressUpStudio({
             {renderColorRow("Cor da Parte de Baixo / Saia", settings.wardrobe.bottomColor, (hex) =>
               updateWardrobe({ bottomColor: hex }),
             )}
+            {isFashionDoll &&
+              renderColorRow(
+                "Cor da Camada Base",
+                settings.wardrobe.baseLayerColor,
+                (hex) => updateWardrobe({ baseLayerColor: hex || "#F472B6" }),
+                false,
+              )}
           </div>
         )}
 
@@ -844,6 +1107,7 @@ export function PcDressUpStudio({
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
+                  { key: "handbag", label: "Bolsa Fashion 3D", icon: <Handbag size={16} /> },
                   { key: "glasses", label: "Óculos Fashion", icon: <Eyeglasses size={16} /> },
                   { key: "hairBow", label: "Laço / Tiara", icon: <Heart size={16} /> },
                   { key: "choker", label: "Choker / Colar", icon: <Sparkle size={16} /> },

@@ -714,6 +714,88 @@ export function decideDemoResponse(
       },
     };
   }
+  if (/(vivi|boneca|fashion doll|dress[\s-]?up)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { avatarId: "vivi-doll" },
+      },
+    };
+  }
+  if (/(tirar camiseta|sem camiseta|remove top)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { topPiece: "none" },
+      },
+    };
+  }
+  if (/(colocar camiseta|s[óo] camiseta|wear t-?shirt)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { topPiece: "tshirt" },
+      },
+    };
+  }
+  if (/(colocar saia|saia pregueada|wear skirt)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { bottomPiece: "pleated-skirt" },
+      },
+    };
+  }
+  if (/(colocar shorts|shorts jeans|wear shorts)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { bottomPiece: "shorts" },
+      },
+    };
+  }
+  if (/(colocar cal[çc]a jeans|cal[çc]a jeans|wear jeans)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { bottomPiece: "jeans" },
+      },
+    };
+  }
+  if (/(vestido xadrez|school plaid)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { dressPiece: "school-plaid" },
+      },
+    };
+  }
+  if (/(meia 3\/4|meia escolar|knee high)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { socksPiece: "knee-high" },
+      },
+    };
+  }
+  if (/(bolsa|handbag|purse)/i.test(lower)) {
+    const remove = /(tirar|remover|sem|remove|off)/i.test(lower);
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { handbag: !remove },
+      },
+    };
+  }
   if (/(vestido sakura|roupa floral|sakura dress)/i.test(lower)) {
     return {
       toolCall: {

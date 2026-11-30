@@ -2,7 +2,10 @@
 
 **AINE** (*AI Neural Entity*) é sua assistente pessoal 3D em **tela cheia no celular** (otimizada para Poco M3 e smartphones leves) + **Estúdio 3D & Central de Controle no PC (`/pc`)**.
 
-- **Identidade Criativa — AINE (Editável):** nome/sigla customizável (`AINE`, `HEAI`, `NYX`, `KAIRO`, `SCRW`) com **Hikari** como avatar principal + **9 personagens prontos**: `Hikari`, `Vita`, `Victoria`, `Shino` (novas heroínas anime CC0), `Lyra`, `Kael`, `Seed-san`, `Orion` e **`ORBX`** (personagem Orbe 3D Wireframe de 0 MB). Upload de `.VRM` local e URL disponível exclusivamente no PC (`/pc`).
+- **Identidade Criativa — AINE (Editável):** nome/sigla customizável (`AINE`, `HEAI`, `NYX`, `KAIRO`, `SCRW`) com **Hikari** como avatar principal + **10 personagens prontos**: `Hikari`, **`Vivi Doll 3D`** (personagem Dress-Up 3D procedural de 0 MB com troca real peça por peça em camadas sem sobreposição!), `Vita`, `Victoria`, `Shino` (heroínas anime CC0), `Lyra`, `Kael`, `Seed-san`, `Orion` e **`ORBX`** (personagem Orbe 3D Wireframe de 0 MB). Upload de `.VRM` local e URL disponível exclusivamente no PC (`/pc`).
+- **Guarda-Roupa 3D em Camadas Reais (`Vivi Doll 3D` + Modo Teste de Camadas Somente PC):**
+  - Troca independente peça por peça sem sobreposição: **Parte de Cima** (`Camiseta`, `Cropped`, `Blusa Social`, `Jaqueta + Top`, `Suéter`, `Base`), **Parte de Baixo** (`Saia Pregueada 3D`, `Mini Saia`, `Shorts Jeans`, `Calça Jeans`, `Pantalona`, `Base`), **Conjunto / Vestido** (`Vestido Xadrez`, `Vestido Sakura`, `Vestido Festa`, `Conjunto Cyber`), **Meias** (`Curta`, `3/4`, `Longa`, `Meia-Calça`), **Calçados** (`Tênis`, `Sapatilha`, `Salto`, `Bota`, `Descalça`) e **Bolsa Fashion 3D**.
+  - No PC (`/pc` → `Roupas`), o painel **Teste de Camadas (Somente PC)** permite alternar localmente entre `Vestida`, `Só Base` e `Estrutura 3D` (manequim técnico neutro) para validar encaixe — nunca sincronizado nem disponível no celular.
 - **Enquadramento Máximo & Tela Cheia Real:** anel superior removido para preencher ~90% da altura da tela do celular com centralização matemática exata + botão de 1 toque **⛶ Tocar para Tela Cheia** (e suporte PWA standalone sem barras).
 - **Mini-Vida Autônoma com Móveis 3D:**
   - Anda esquerda ↔ direita, acena, espreguiça e **puxa uma Cadeira 3D** de fora da tela para sentar balançando os pés.

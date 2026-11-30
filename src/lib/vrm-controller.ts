@@ -18,6 +18,7 @@ import type {
   IdleActivity,
   IdleLifeConfig,
   LanguageCode,
+  PcLayerPreviewMode,
   VrmaClipId,
   WardrobeConfig,
 } from "@/types/companion";
@@ -25,6 +26,7 @@ import type { AudioLipSyncAnalyzer, VisemeVowel } from "./lip-sync";
 import { DEFAULT_APPEARANCE, STUDIO_THEMES, VRMA_CLIPS } from "./avatars";
 import { DEFAULT_IDLE_LIFE, DEFAULT_WARDROBE } from "./wardrobe";
 import { VrmAccessoriesRig } from "./vrm-accessories";
+import { VrmFashionDollRig } from "./vrm-fashion-doll";
 import { VrmFurnitureRig } from "./vrm-furniture";
 import {
   applyWardrobeToVrm,
@@ -166,7 +168,10 @@ export class VrmCompanionController {
   private materialSnapshots = new Map<THREE.Material, MaterialSnapshot>();
   private accessoriesRig: VrmAccessoriesRig;
   private furnitureRig: VrmFurnitureRig;
+  private fashionDoll: VrmFashionDollRig | null = null;
   private isOrbCharacter = false;
+  private isFashionDoll = false;
+  private pcLayerPreviewMode: PcLayerPreviewMode = "dressed";
   private sitBlend = 0;
   private bedBlend = 0;
   private pcBlend = 0;
@@ -315,7 +320,7 @@ export class VrmCompanionController {
     if (typeof ResizeObserver !== "undefined" && canvas.parentElement) {
       this.resizeObserver = new ResizeObserver(() => {
         this.updateViewportSize();
-        if (this.vrm || this.isOrbCharacter) {
+        if (this.vrm || this.isOrbCharacter || this.isFashionDoll) {
           this.applyFraming(this.appearance.cameraFraming, false);
         }
       });
@@ -327,6 +332,14 @@ export class VrmCompanionController {
   }
 
   public getHeadRotationDeg(): { x: number; y: number; z: number } {
+    if (this.fashionDoll) {
+      const h = this.fashionDoll.bones.head;
+      return {
+        x: Math.round(THREE.MathUtils.radToDeg(h.rotation.x)),
+        y: Math.round(THREE.MathUtils.radToDeg(h.rotation.y)),
+        z: Math.round(THREE.MathUtils.radToDeg(h.rotation.z)),
+      };
+    }
     const head = this.vrm?.humanoid?.getNormalizedBoneNode("head");
     if (!head) return { x: 0, y: 0, z: 0 };
     return {
@@ -377,10 +390,18 @@ export class VrmCompanionController {
     }
   }
 
+  public setPcLayerPreviewMode(mode: PcLayerPreviewMode): void {
+    this.pcLayerPreviewMode = mode;
+    this.fashionDoll?.setPcLayerPreviewMode(mode);
+  }
+
   public applyWardrobe(next: WardrobeConfig): void {
     this.wardrobe = { ...next, hiddenMeshes: [...next.hiddenMeshes] };
     if (this.vrm) {
       applyWardrobeToVrm(this.vrm, this.materialSnapshots, this.wardrobe);
+    }
+    if (this.fashionDoll) {
+      this.fashionDoll.applyWardrobe(this.wardrobe);
     }
     this.accessoriesRig.applyConfig(
       this.batterySaverMode ? { ...this.wardrobe, holoCubes: false } : this.wardrobe,
@@ -626,7 +647,7 @@ export class VrmCompanionController {
 
     this.applyLightingAndBackdrop();
 
-    if ((this.vrm || this.isOrbCharacter) && (framingChanged || scaleChanged)) {
+    if ((this.vrm || this.isOrbCharacter || this.isFashionDoll) && (framingChanged || scaleChanged)) {
       this.applyFraming(next.cameraFraming, false);
     }
   }
@@ -767,6 +788,62 @@ export class VrmCompanionController {
         title: "ORBX",
         vrmVersion: "1.0",
         expressions: [],
+        detectedMeshes: [],
+      });
+      return;
+    }
+
+    // Dedicated Procedural 3D Layered Fashion Doll ("Vivi Doll 3D", 0 MB instant load!)
+    if (url === "procedural://fashion-doll") {
+      this.disposeCurrentVrm();
+      this.isOrbCharacter = false;
+      this.isFashionDoll = true;
+      this.accessoriesRig.clearVrmAttachments();
+
+      const doll = new VrmFashionDollRig();
+      doll.setPcLayerPreviewMode(this.pcLayerPreviewMode);
+      doll.applyWardrobe(this.wardrobe);
+      this.fashionDoll = doll;
+
+      this.vrmRootGroup.scale.setScalar(1);
+      this.vrmRootGroup.position.set(0, 0, 0);
+      this.vrmRootGroup.rotation.set(0, 0, 0);
+      this.vrmRootGroup.add(doll.root);
+
+      this.modelBounds = { minY: 0, maxY: 1.67, headY: 1.45, hipsY: 0.835 };
+      this.furnitureRig.calibrateForAvatar(
+        this.modelBounds.hipsY,
+        this.modelBounds.maxY - this.modelBounds.minY,
+      );
+      this.furnitureRig.setAccentColor(this.wardrobe.accentColor);
+      this.furnitureRig.setLanguage(this.language);
+      this.accessoriesRig.applyConfig(
+        this.batterySaverMode ? { ...this.wardrobe, holoCubes: false } : this.wardrobe,
+        this.hologramEnabled,
+      );
+
+      this.applyAppearance(this.appearance);
+      this.applyFraming(this.appearance.cameraFraming, true);
+
+      this.inactivitySec = 0;
+      this.napDoneThisCycle = false;
+      this.activityTimer = 0;
+      this.capsulePosX = 0;
+      this.targetCapsulePosX = 0;
+      this.sitBlend = 0;
+      this.bedBlend = 0;
+      this.pcBlend = 0;
+      this.signBlend = 0;
+      this.tapBlend = 0;
+      this.poutBlend = 0;
+      this.enterProgress = 1;
+      this.nextActivityAt = 5.2 + Math.random() * 2.5;
+      this.setIdleActivity("present");
+
+      this.callbacks.onLoaded?.({
+        title: "Vivi Doll 3D",
+        vrmVersion: "procedural",
+        expressions: ["neutral", "happy", "angry", "sad", "surprised", "relaxed"],
         detectedMeshes: [],
       });
       return;
@@ -2089,6 +2166,42 @@ export class VrmCompanionController {
     this.updateBlink(delta);
     this.updateLookAt(delta, elapsed);
     this.updateExpressionsAndLipSync(delta);
+
+    if (this.fashionDoll) {
+      const effectiveEmotion: EmotionTag =
+        this.idleActivity === "sleeping" || this.idleActivity === "napping"
+          ? "relaxed"
+          : this.idleActivity === "pouting"
+            ? this.poutMood
+            : this.idleActivity === "tapping_glass"
+              ? "surprised"
+              : this.idleActivity === "sign_talk" || this.idleActivity === "gaming_pc"
+                ? "happy"
+                : this.emotion;
+      const trackingActive =
+        this.idleLife.trackingMode !== "off" &&
+        this.idleActivity !== "sleeping" &&
+        this.idleActivity !== "napping";
+      this.fashionDoll.update({
+        delta,
+        elapsed,
+        emotion: effectiveEmotion,
+        idleActivity: this.idleActivity,
+        sitBlend: this.sitBlend,
+        pcBlend: this.pcBlend,
+        bedBlend: this.bedBlend,
+        signBlend: this.signBlend,
+        tapBlend: this.tapBlend,
+        poutBlend: this.poutBlend,
+        walkPhase: this.walkPhase,
+        walkSpeedNorm: this.walkSpeedNorm,
+        mouthOpen: this.lastVoiceEnergy,
+        lookX: trackingActive ? this.userPosX * (this.idleLife.trackingStrength || 1) : 0,
+        lookY: trackingActive ? this.userPosY : 0,
+        audioEnergy: this.lastVoiceEnergy,
+      });
+    }
+
     this.accessoriesRig.update(elapsed, this.lastVoiceEnergy, this.capsulePosX);
 
     this.vrm?.update(delta);
@@ -2117,6 +2230,13 @@ export class VrmCompanionController {
     this.smoothedProcedural.clear();
     disposeWardrobeSnapshots(this.materialSnapshots);
     this.materialSnapshots.clear();
+
+    if (this.fashionDoll) {
+      this.vrmRootGroup.remove(this.fashionDoll.root);
+      this.fashionDoll.dispose();
+      this.fashionDoll = null;
+      this.isFashionDoll = false;
+    }
 
     if (this.vrm) {
       this.vrmRootGroup.remove(this.vrm.scene);

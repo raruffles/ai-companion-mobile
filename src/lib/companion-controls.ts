@@ -7,7 +7,7 @@ import type {
 } from "@/types/companion";
 import { pickRandomCombination } from "./avatars";
 import { PERSONA_PRESETS } from "./personas";
-import { applyOutfitStyle, applyWardrobePreset } from "./wardrobe";
+import { applyOutfitStyle, applyWardrobePreset, setWardrobePiece } from "./wardrobe";
 
 export interface AppliedControlResult {
   nextSettings: CompanionSettings;
@@ -228,18 +228,55 @@ export function applyCompanionControlCommand(
     const safeHidden = Array.isArray(cmd.wardrobePatch.hiddenMeshes)
       ? cmd.wardrobePatch.hiddenMeshes.filter((item): item is string => typeof item === "string")
       : next.wardrobe.hiddenMeshes;
+    const baseMerged = {
+      ...next.wardrobe,
+      ...cmd.wardrobePatch,
+      hiddenMeshes: safeHidden,
+      preset: cmd.wardrobePatch.preset ?? "custom",
+    };
+    const hasPiecePatch =
+      cmd.wardrobePatch.topPiece !== undefined ||
+      cmd.wardrobePatch.bottomPiece !== undefined ||
+      cmd.wardrobePatch.dressPiece !== undefined ||
+      cmd.wardrobePatch.socksPiece !== undefined ||
+      cmd.wardrobePatch.shoesPiece !== undefined;
+    const nextWardrobe = hasPiecePatch
+      ? setWardrobePiece(baseMerged, {
+          ...(cmd.wardrobePatch.topPiece !== undefined ? { topPiece: cmd.wardrobePatch.topPiece } : {}),
+          ...(cmd.wardrobePatch.bottomPiece !== undefined
+            ? { bottomPiece: cmd.wardrobePatch.bottomPiece }
+            : {}),
+          ...(cmd.wardrobePatch.dressPiece !== undefined
+            ? { dressPiece: cmd.wardrobePatch.dressPiece }
+            : {}),
+          ...(cmd.wardrobePatch.socksPiece !== undefined
+            ? { socksPiece: cmd.wardrobePatch.socksPiece }
+            : {}),
+          ...(cmd.wardrobePatch.shoesPiece !== undefined
+            ? { shoesPiece: cmd.wardrobePatch.shoesPiece }
+            : {}),
+        })
+      : baseMerged;
+
     next = {
       ...next,
-      wardrobe: {
-        ...next.wardrobe,
-        ...cmd.wardrobePatch,
-        hiddenMeshes: safeHidden,
-        preset: cmd.wardrobePatch.preset ?? "custom",
-      },
+      wardrobe: nextWardrobe,
     };
     appearanceChanged = true;
     if (cmd.wardrobePatch.hairStyle) {
       hudFeedback = `💇 Estilo de cabelo: ${cmd.wardrobePatch.hairStyle}`;
+    } else if (cmd.wardrobePatch.dressPiece && cmd.wardrobePatch.dressPiece !== "none") {
+      hudFeedback = `👗 Vestido: ${cmd.wardrobePatch.dressPiece}`;
+    } else if (cmd.wardrobePatch.topPiece) {
+      hudFeedback = `👕 Cima: ${cmd.wardrobePatch.topPiece}`;
+    } else if (cmd.wardrobePatch.bottomPiece) {
+      hudFeedback = `👖 Baixo: ${cmd.wardrobePatch.bottomPiece}`;
+    } else if (cmd.wardrobePatch.socksPiece) {
+      hudFeedback = `🧦 Meias: ${cmd.wardrobePatch.socksPiece}`;
+    } else if (cmd.wardrobePatch.shoesPiece) {
+      hudFeedback = `👟 Calçado: ${cmd.wardrobePatch.shoesPiece}`;
+    } else if (typeof cmd.wardrobePatch.handbag === "boolean") {
+      hudFeedback = cmd.wardrobePatch.handbag ? "👜 Bolsa 3D ON" : "👜 Bolsa OFF";
     } else if (typeof cmd.wardrobePatch.catHeadset === "boolean") {
       hudFeedback = cmd.wardrobePatch.catHeadset ? "🎧 Headset Gato ON" : "🎧 Headset OFF";
     } else if (typeof cmd.wardrobePatch.glasses === "boolean") {

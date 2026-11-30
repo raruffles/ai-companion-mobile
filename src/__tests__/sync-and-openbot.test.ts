@@ -15,6 +15,7 @@ import {
   applyWardrobePreset,
   classifyVrmMaterial,
   DEFAULT_WARDROBE,
+  setWardrobePiece,
 } from "@/lib/wardrobe";
 import { extractWakeWordCommand } from "@/lib/wake-word";
 
@@ -78,12 +79,17 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     expect(BUILTIN_AVATARS.find((a) => a.id === "botbunny")).toBeUndefined();
 
     const hikari = BUILTIN_AVATARS.find((a) => a.id === "hikari");
+    const vivi = BUILTIN_AVATARS.find((a) => a.id === "vivi-doll");
     const vita = BUILTIN_AVATARS.find((a) => a.id === "vita");
     const victoria = BUILTIN_AVATARS.find((a) => a.id === "victoria");
     const shino = BUILTIN_AVATARS.find((a) => a.id === "shino");
     const orbx = BUILTIN_AVATARS.find((a) => a.id === "orbx");
     const orion = BUILTIN_AVATARS.find((a) => a.id === "orion");
 
+    expect(vivi).toBeDefined();
+    expect(vivi?.url).toBe("procedural://fashion-doll");
+    expect(vivi?.isFashionDoll).toBe(true);
+    expect(vivi?.sizeLabel).toBe("0 MB");
     expect(vita).toBeDefined();
     expect(victoria).toBeDefined();
     expect(shino).toBeDefined();
@@ -289,6 +295,44 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     expect(sakuraDress.fabricPattern).toBe("floral");
     expect(sakuraDress.hairStyle).toBe("ponytail");
     expect(sakuraDress.glasses).toBe(true);
+
+    // Phase 15 Layered Dress-Up: piece-by-piece independence + zero cross-slot mutation + PC-only isolation
+    const jeansAndTee = setWardrobePiece(
+      setWardrobePiece(DEFAULT_WARDROBE, { bottomPiece: "jeans" }),
+      { topPiece: "tshirt" },
+    );
+    expect(jeansAndTee.topPiece).toBe("tshirt");
+    expect(jeansAndTee.bottomPiece).toBe("jeans");
+    expect(jeansAndTee.dressPiece).toBe("none");
+
+    // Removing Top MUST keep Bottom completely unchanged!
+    const noTopKeepsJeans = setWardrobePiece(jeansAndTee, { topPiece: "none" });
+    expect(noTopKeepsJeans.topPiece).toBe("none");
+    expect(noTopKeepsJeans.bottomPiece).toBe("jeans");
+
+    // Picking a Dress cleanly clears separate Top & Bottom (zero overlap!)
+    const schoolDress = setWardrobePiece(jeansAndTee, { dressPiece: "school-plaid" });
+    expect(schoolDress.dressPiece).toBe("school-plaid");
+    expect(schoolDress.topPiece).toBe("none");
+    expect(schoolDress.bottomPiece).toBe("none");
+
+    // Clicking "Sem Camiseta (Base)" while wearing a Dress clears the dress cleanly to base layer
+    const dressToBase = setWardrobePiece(schoolDress, { topPiece: "none" });
+    expect(dressToBase.dressPiece).toBe("none");
+    expect(dressToBase.topPiece).toBe("none");
+
+    // PC-only bare-structure preview mode MUST NOT exist in synced CompanionSettings or DEFAULT_WARDROBE!
+    expect("pcLayerPreviewMode" in DEFAULT_SETTINGS).toBe(false);
+    expect("pcLayerPreviewMode" in DEFAULT_WARDROBE).toBe(false);
+
+    // Phase 15 Voice commands for Vivi Doll 3D & independent garment pieces
+    expect(decideDemoResponse("Trocar para Vivi Doll", "openbot", "pt-BR").toolCall?.arguments.avatarId).toBe("vivi-doll");
+    expect(decideDemoResponse("Colocar camiseta", "openbot", "pt-BR").toolCall?.arguments.topPiece).toBe("tshirt");
+    expect(decideDemoResponse("Tirar camiseta", "openbot", "pt-BR").toolCall?.arguments.topPiece).toBe("none");
+    expect(decideDemoResponse("Colocar calça jeans", "openbot", "pt-BR").toolCall?.arguments.bottomPiece).toBe("jeans");
+    expect(decideDemoResponse("Colocar vestido xadrez", "openbot", "pt-BR").toolCall?.arguments.dressPiece).toBe("school-plaid");
+    expect(decideDemoResponse("Colocar meia 3/4", "openbot", "pt-BR").toolCall?.arguments.socksPiece).toBe("knee-high");
+    expect(decideDemoResponse("Colocar bolsa", "openbot", "pt-BR").toolCall?.arguments.handbag).toBe(true);
 
     // Wake-word parser matches assistant name & ignores unrelated ambient speech
     expect(extractWakeWordCommand("Ei AINE, que horas são?", "AINE")).toEqual({

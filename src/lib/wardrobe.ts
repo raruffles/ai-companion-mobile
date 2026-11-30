@@ -1,10 +1,15 @@
 import type {
+  BottomPieceId,
+  DressPieceId,
   FabricPatternId,
   HairStyleId,
   IdleLifeConfig,
   IntegrationsConfig,
   OutfitPresetId,
   OutfitStyleId,
+  ShoesPieceId,
+  SocksPieceId,
+  TopPieceId,
   WardrobeConfig,
 } from "@/types/companion";
 
@@ -21,12 +26,19 @@ export const DEFAULT_WARDROBE: WardrobeConfig = {
   outfitStyle: "original",
   fabricPattern: "solid",
   hairStyle: "original",
+  topPiece: "jacket-crop",
+  bottomPiece: "pleated-skirt",
+  dressPiece: "none",
+  socksPiece: "knee-high",
+  shoesPiece: "sneakers",
+  baseLayerColor: "#F472B6",
   topColor: "",
   bottomColor: "",
   shoesColor: "",
   hairColor: "",
   accentColor: "#38BDF8",
   neonGlow: 0,
+  handbag: false,
   hairBow: false,
   glasses: false,
   choker: false,
@@ -165,6 +177,134 @@ export const OUTFIT_STYLE_OPTIONS: OutfitStyleMeta[] = [
     fabricPattern: "lace",
     neonGlow: 0.04,
   },
+];
+
+export const TOP_PIECE_OPTIONS: Array<{
+  id: TopPieceId;
+  label: { "pt-BR": string; "en-US": string };
+  hint: { "pt-BR": string; "en-US": string };
+}> = [
+  {
+    id: "none",
+    label: { "pt-BR": "Sem Camiseta (Base)", "en-US": "No Top (Base)" },
+    hint: { "pt-BR": "Remove a parte de cima", "en-US": "Shows fitted base top" },
+  },
+  {
+    id: "tshirt",
+    label: { "pt-BR": "Camiseta", "en-US": "T-Shirt" },
+    hint: { "pt-BR": "Camiseta fashion básica", "en-US": "Clean fitted tee" },
+  },
+  {
+    id: "crop-top",
+    label: { "pt-BR": "Cropped", "en-US": "Crop Top" },
+    hint: { "pt-BR": "Top cropped estiloso", "en-US": "Trendy ribbed crop" },
+  },
+  {
+    id: "blouse",
+    label: { "pt-BR": "Blusa Social", "en-US": "Collared Blouse" },
+    hint: { "pt-BR": "Manga longa com gola e laço", "en-US": "Long sleeve + bow collar" },
+  },
+  {
+    id: "jacket-crop",
+    label: { "pt-BR": "Jaqueta + Top", "en-US": "Jacket + Top" },
+    hint: { "pt-BR": "Jaqueta aberta estilosa", "en-US": "Open fashion jacket" },
+  },
+  {
+    id: "sweater",
+    label: { "pt-BR": "Suéter Cozy", "en-US": "Cozy Sweater" },
+    hint: { "pt-BR": "Tricô manga longa", "en-US": "Warm knit sweater" },
+  },
+];
+
+export const BOTTOM_PIECE_OPTIONS: Array<{
+  id: BottomPieceId;
+  label: { "pt-BR": string; "en-US": string };
+  hint: { "pt-BR": string; "en-US": string };
+}> = [
+  {
+    id: "none",
+    label: { "pt-BR": "Sem Baixo (Base)", "en-US": "No Bottom (Base)" },
+    hint: { "pt-BR": "Remove a parte de baixo", "en-US": "Shows fitted base bottom" },
+  },
+  {
+    id: "pleated-skirt",
+    label: { "pt-BR": "Saia Pregueada", "en-US": "Pleated Skirt" },
+    hint: { "pt-BR": "Saia colegial 3D com pregas", "en-US": "Fluted 3D pleated skirt" },
+  },
+  {
+    id: "mini-skirt",
+    label: { "pt-BR": "Mini Saia", "en-US": "Mini Skirt" },
+    hint: { "pt-BR": "Saia rodada fashion", "en-US": "Flared fashion mini skirt" },
+  },
+  {
+    id: "shorts",
+    label: { "pt-BR": "Shorts Jeans", "en-US": "Denim Shorts" },
+    hint: { "pt-BR": "Shorts cintura alta com cinto", "en-US": "High-waist cuffed shorts" },
+  },
+  {
+    id: "jeans",
+    label: { "pt-BR": "Calça Jeans", "en-US": "Skinny Jeans" },
+    hint: { "pt-BR": "Calça jeans comprida", "en-US": "Full-length fitted jeans" },
+  },
+  {
+    id: "wide-pants",
+    label: { "pt-BR": "Calça Pantalona", "en-US": "Wide Pants" },
+    hint: { "pt-BR": "Calça social larga elegante", "en-US": "Tailored wide-leg pants" },
+  },
+];
+
+export const DRESS_PIECE_OPTIONS: Array<{
+  id: DressPieceId;
+  label: { "pt-BR": string; "en-US": string };
+  hint: { "pt-BR": string; "en-US": string };
+}> = [
+  {
+    id: "none",
+    label: { "pt-BR": "Usar Peças Separadas", "en-US": "Separate Pieces" },
+    hint: { "pt-BR": "Combina Cima + Baixo", "en-US": "Mix Top + Bottom" },
+  },
+  {
+    id: "school-plaid",
+    label: { "pt-BR": "Vestido Xadrez", "en-US": "School Plaid Dress" },
+    hint: { "pt-BR": "Xadrez colegial + gola + laço", "en-US": "Tartan collar dress + bow" },
+  },
+  {
+    id: "sakura-flare",
+    label: { "pt-BR": "Vestido Sakura", "en-US": "Sakura Flare Dress" },
+    hint: { "pt-BR": "Vestido evasê pastel c/ faixa", "en-US": "Pastel floral flare dress" },
+  },
+  {
+    id: "party-glam",
+    label: { "pt-BR": "Vestido Festa", "en-US": "Party Glam Dress" },
+    hint: { "pt-BR": "Vestido de festa elegante", "en-US": "Evening ruffle dress" },
+  },
+  {
+    id: "cyber-set",
+    label: { "pt-BR": "Conjunto Cyber", "en-US": "Cyber Idol Set" },
+    hint: { "pt-BR": "Vestido tech c/ linhas neon", "en-US": "Futuristic neon set" },
+  },
+];
+
+export const SOCKS_PIECE_OPTIONS: Array<{
+  id: SocksPieceId;
+  label: { "pt-BR": string; "en-US": string };
+}> = [
+  { id: "none", label: { "pt-BR": "Sem Meia", "en-US": "Bare Legs" } },
+  { id: "ankle", label: { "pt-BR": "Meia Curta", "en-US": "Ankle Socks" } },
+  { id: "knee-high", label: { "pt-BR": "Meia 3/4", "en-US": "Knee-High" } },
+  { id: "thigh-high", label: { "pt-BR": "Meia Longa", "en-US": "Thigh-High" } },
+  { id: "tights", label: { "pt-BR": "Meia-Calça", "en-US": "Tights" } },
+];
+
+export const SHOES_PIECE_OPTIONS: Array<{
+  id: ShoesPieceId;
+  label: { "pt-BR": string; "en-US": string };
+}> = [
+  { id: "none", label: { "pt-BR": "Descalça", "en-US": "Barefoot" } },
+  { id: "sneakers", label: { "pt-BR": "Tênis", "en-US": "Sneakers" } },
+  { id: "mary-janes", label: { "pt-BR": "Sapatilha", "en-US": "Mary Janes" } },
+  { id: "heels", label: { "pt-BR": "Salto", "en-US": "Heels" } },
+  { id: "boots", label: { "pt-BR": "Bota", "en-US": "Boots" } },
 ];
 
 export const FABRIC_PATTERN_OPTIONS: Array<{
@@ -405,6 +545,50 @@ export function applyWardrobePreset(
     ...preset.patch,
     preset: preset.id,
   };
+}
+
+/**
+ * Independently updates any single garment slot on the layered 3D Fashion Doll:
+ * - Picking a Dress clears separate Top & Bottom (zero overlap!).
+ * - Picking any separate Top or Bottom clears Dress WITHOUT ever mutating the other slot!
+ * - Unchecking Top to "none" preserves Bottom completely untouched (and vice-versa!).
+ */
+export function setWardrobePiece(
+  current: WardrobeConfig,
+  patch: Partial<
+    Pick<
+      WardrobeConfig,
+      | "topPiece"
+      | "bottomPiece"
+      | "dressPiece"
+      | "socksPiece"
+      | "shoesPiece"
+      | "baseLayerColor"
+      | "handbag"
+    >
+  >,
+): WardrobeConfig {
+  let next: WardrobeConfig = {
+    ...current,
+    ...patch,
+    preset: "custom",
+  };
+
+  if (patch.dressPiece && patch.dressPiece !== "none") {
+    next = {
+      ...next,
+      dressPiece: patch.dressPiece,
+      topPiece: "none",
+      bottomPiece: "none",
+    };
+  } else if (patch.topPiece !== undefined || patch.bottomPiece !== undefined) {
+    next = {
+      ...next,
+      dressPiece: "none",
+    };
+  }
+
+  return next;
 }
 
 /**

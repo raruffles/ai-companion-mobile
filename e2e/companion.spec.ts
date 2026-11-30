@@ -165,7 +165,7 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
     await page.getByTestId("open-agent-hub").click();
     const agentDialog = page.locator("dialog[open]");
     await expect(agentDialog.getByRole("heading", { name: /Central AINE/i })).toBeVisible();
-    await expect(agentDialog.getByText(/reunião/i)).toBeVisible();
+    await expect(agentDialog.getByText("reunião", { exact: true })).toBeVisible();
     await closeOpenDialog();
 
     // 5. Open Settings -> Sync QR Code (AINE-XXXXXX)
@@ -217,7 +217,9 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
     await page.getByTestId("open-avatar-sheet").click();
     const studioDialog = page.locator("dialog[open]");
     await expect(studioDialog).not.toContainText(/calcinha|sutiã|cueca/i);
+    await expect(studioDialog.getByTestId("pc-layer-test-panel")).toHaveCount(0);
     await expect(studioDialog.getByTestId("select-avatar-hikari")).toBeVisible();
+    await expect(studioDialog.getByTestId("select-avatar-vivi-doll")).toBeVisible();
     await expect(studioDialog.getByTestId("select-avatar-vita")).toBeVisible();
     await expect(studioDialog.getByTestId("select-avatar-victoria")).toBeVisible();
     await expect(studioDialog.getByTestId("select-avatar-shino")).toBeVisible();
@@ -430,6 +432,89 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
 
     await page.waitForTimeout(700);
     await page.screenshot({ path: `${QA_DIR}/qa-desktop-overlay.png` });
+
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test("verifies Phase 15 Vivi Doll 3D piece-by-piece layered dress-up & PC-ONLY 3D structure test mode", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/pc", { waitUntil: "domcontentloaded" });
+
+    await expect(page.getByTestId("pc-dressup-studio")).toBeVisible();
+    await expect(page.getByTestId("pc-avatar-vivi-doll")).toBeVisible();
+
+    // 1. Activate Vivi Doll 3D (0 MB instant load!) -> verify full layered outfit + 3D Handbag
+    await page.getByTestId("pc-avatar-vivi-doll").click();
+    await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-doll-mode", "on");
+    await page.getByTestId("dress-slot-accessories").click();
+    await page.getByTestId("pc-acc-handbag").click();
+    await page.waitForTimeout(650);
+    await page.screenshot({ path: `${QA_DIR}/qa-p15-pc-vivi-full-outfit.png` });
+
+    // 1b. Close-up framing on Vivi Doll 3D to visually inspect face, eyes, lashes, smile & bangs!
+    await page.getByRole("button", { name: "Rosto", exact: true }).click();
+    await page.waitForTimeout(750);
+    await page.screenshot({ path: `${QA_DIR}/qa-p15-pc-vivi-closeup.png` });
+    await page.getByRole("button", { name: "Corpo Inteiro", exact: true }).click();
+    await page.waitForTimeout(650);
+
+    // 2. Switch to Clothes -> test School Plaid Dress + Mary Janes + Hair Bow + Glasses
+    await page.getByTestId("dress-slot-clothes").click();
+    await expect(page.getByTestId("pc-layer-test-panel")).toBeVisible();
+    await page.getByTestId("pc-dress-piece-school-plaid").click();
+    await page.getByTestId("pc-shoes-piece-mary-janes").click();
+    await page.getByTestId("dress-slot-accessories").click();
+    await page.getByTestId("pc-acc-hairBow").click();
+    await page.getByTestId("pc-acc-glasses").click();
+    await page.waitForTimeout(650);
+    await page.screenshot({ path: `${QA_DIR}/qa-p15-pc-vivi-dress-plaid.png` });
+
+    // 3. Test Top-Only (T-Shirt + No Bottom + No Socks + Barefoot -> zero overlap with base bottom!)
+    await page.getByTestId("pc-acc-handbag").click();
+    await page.getByTestId("pc-acc-hairBow").click();
+    await page.getByTestId("pc-acc-glasses").click();
+    await page.getByTestId("dress-slot-clothes").click();
+    await page.getByTestId("pc-top-piece-tshirt").click();
+    await page.getByTestId("pc-bottom-piece-none").click();
+    await page.getByTestId("pc-socks-piece-none").click();
+    await page.getByTestId("pc-shoes-piece-none").click();
+    await page.waitForTimeout(650);
+    await page.screenshot({ path: `${QA_DIR}/qa-p15-pc-vivi-top-only.png` });
+
+    // 4. Test Base Layer Only (Layer 1 clean fitted base top & bottom)
+    await page.getByTestId("pc-layer-mode-base-only").click();
+    await expect(page.getByTestId("pc-layer-mode-base-only")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-layer-preview", "base-only");
+    await page.waitForTimeout(650);
+    await page.screenshot({ path: `${QA_DIR}/qa-p15-pc-vivi-base-only.png` });
+
+    // 5. Test PC-ONLY 3D Mannequin Structure mode (smooth neutral featureless artist mannequin + guides)
+    await page.getByTestId("pc-layer-mode-mannequin-structure").click();
+    await expect(page.getByTestId("pc-layer-mode-mannequin-structure")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(page.getByTestId("vrm-stage")).toHaveAttribute(
+      "data-layer-preview",
+      "mannequin-structure",
+    );
+    await page.waitForTimeout(650);
+    await page.screenshot({ path: `${QA_DIR}/qa-p15-pc-vivi-mannequin-pc-only.png` });
+
+    // 6. Verify mobile NEVER gets mannequin-structure preview even when navigating straight to /
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-layer-preview", "dressed");
+    await expect(page.getByTestId("pc-layer-test-panel")).toHaveCount(0);
 
     expect(consoleErrors).toEqual([]);
   });

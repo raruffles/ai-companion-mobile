@@ -3,9 +3,11 @@
 import {
   Backpack,
   Cube,
+  Dress,
   Eyeglasses,
   Eye,
   EyeSlash,
+  Handbag,
   Headphones,
   Heart,
   Sparkle,
@@ -15,10 +17,16 @@ import type { LanguageCode, WardrobeConfig } from "@/types/companion";
 import {
   applyOutfitStyle,
   applyWardrobePreset,
+  BOTTOM_PIECE_OPTIONS,
+  DRESS_PIECE_OPTIONS,
   FABRIC_PATTERN_OPTIONS,
   HAIR_STYLE_OPTIONS,
   OUTFIT_PRESETS,
   OUTFIT_STYLE_OPTIONS,
+  setWardrobePiece,
+  SHOES_PIECE_OPTIONS,
+  SOCKS_PIECE_OPTIONS,
+  TOP_PIECE_OPTIONS,
   WARDROBE_COLOR_SWATCHES,
 } from "@/lib/wardrobe";
 
@@ -55,6 +63,138 @@ export function WardrobePanel({
 
   return (
     <div className="space-y-4">
+      {/* Piece-by-Piece 3D Dress-Up Slots (Vivi Doll 3D — Safe Base Always Enforced on Mobile) */}
+      <div className="space-y-2.5 rounded-2xl border border-fuchsia-400/25 bg-fuchsia-500/[0.04] p-3">
+        <div className="flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-fuchsia-300">
+          <Dress size={14} weight="duotone" />
+          <span>{isPt ? "Peças Independentes (Vivi Doll 3D)" : "Mix & Match Pieces (Vivi Doll 3D)"}</span>
+        </div>
+        <div className="space-y-2">
+          <div>
+            <span className="mb-1 block text-[10px] font-mono uppercase text-zinc-400">
+              {isPt ? "Parte de Cima" : "Top"}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {TOP_PIECE_OPTIONS.map((item) => {
+                const active = wardrobe.dressPiece === "none" && wardrobe.topPiece === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`mobile-top-piece-${item.id}`}
+                    onClick={() => onChange(setWardrobePiece(wardrobe, { topPiece: item.id }))}
+                    className={`min-h-[32px] rounded-lg border px-2 text-[11px] font-medium ${
+                      active
+                        ? "border-pink-400 bg-pink-500/20 text-pink-100"
+                        : "border-white/10 bg-black/35 text-zinc-300"
+                    }`}
+                  >
+                    {item.label[language]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <span className="mb-1 block text-[10px] font-mono uppercase text-zinc-400">
+              {isPt ? "Parte de Baixo" : "Bottom"}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {BOTTOM_PIECE_OPTIONS.map((item) => {
+                const active = wardrobe.dressPiece === "none" && wardrobe.bottomPiece === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`mobile-bottom-piece-${item.id}`}
+                    onClick={() => onChange(setWardrobePiece(wardrobe, { bottomPiece: item.id }))}
+                    className={`min-h-[32px] rounded-lg border px-2 text-[11px] font-medium ${
+                      active
+                        ? "border-cyan-400 bg-cyan-500/20 text-cyan-100"
+                        : "border-white/10 bg-black/35 text-zinc-300"
+                    }`}
+                  >
+                    {item.label[language]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <span className="mb-1 block text-[10px] font-mono uppercase text-zinc-400">
+              {isPt ? "Conjunto / Vestido" : "Dress / Set"}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {DRESS_PIECE_OPTIONS.map((item) => {
+                const active = wardrobe.dressPiece === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`mobile-dress-piece-${item.id}`}
+                    onClick={() => onChange(setWardrobePiece(wardrobe, { dressPiece: item.id }))}
+                    className={`min-h-[32px] rounded-lg border px-2 text-[11px] font-medium ${
+                      active
+                        ? "border-fuchsia-400 bg-fuchsia-500/20 text-fuchsia-100"
+                        : "border-white/10 bg-black/35 text-zinc-300"
+                    }`}
+                  >
+                    {item.label[language]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <span className="mb-1 block text-[10px] font-mono uppercase text-zinc-400">
+                {isPt ? "Meias" : "Socks"}
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {SOCKS_PIECE_OPTIONS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onChange(setWardrobePiece(wardrobe, { socksPiece: item.id }))}
+                    className={`min-h-[30px] rounded-lg border px-2 text-[10px] font-medium ${
+                      wardrobe.socksPiece === item.id
+                        ? "border-cyan-400 bg-cyan-500/20 text-cyan-100"
+                        : "border-white/10 bg-black/35 text-zinc-300"
+                    }`}
+                  >
+                    {item.label[language]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <span className="mb-1 block text-[10px] font-mono uppercase text-zinc-400">
+                {isPt ? "Calçados" : "Shoes"}
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {SHOES_PIECE_OPTIONS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onChange(setWardrobePiece(wardrobe, { shoesPiece: item.id }))}
+                    className={`min-h-[30px] rounded-lg border px-2 text-[10px] font-medium ${
+                      wardrobe.shoesPiece === item.id
+                        ? "border-pink-400 bg-pink-500/20 text-pink-100"
+                        : "border-white/10 bg-black/35 text-zinc-300"
+                    }`}
+                  >
+                    {item.label[language]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Curated Zero-Overlap Boutique Outfits & Fabric Patterns */}
       <div className="space-y-2.5 rounded-2xl border border-pink-400/20 bg-pink-500/[0.04] p-3">
         <div className="flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-pink-300">
@@ -228,6 +368,20 @@ export function WardrobePanel({
           {isPt ? "Acessórios 3D & Base" : "3D Accessories & Stage"}
         </span>
         <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            data-testid="wardrobe-handbag-toggle"
+            onClick={() => update({ handbag: !wardrobe.handbag })}
+            className={`flex min-h-[42px] items-center gap-2 rounded-xl border px-3 text-xs font-medium ${
+              wardrobe.handbag
+                ? "border-pink-400/60 bg-pink-400/20 text-pink-100"
+                : "border-white/10 bg-black/30 text-zinc-300"
+            }`}
+          >
+            <Handbag size={16} />
+            <span>{isPt ? "Bolsa 3D" : "3D Handbag"}</span>
+          </button>
+
           <button
             type="button"
             data-testid="wardrobe-glasses-toggle"

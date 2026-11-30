@@ -101,7 +101,7 @@ export function getTodayIsoDate(): string {
   return `${y}-${m}-${day}`;
 }
 
-export const SETTINGS_VERSION = 5;
+export const SETTINGS_VERSION = 6;
 
 export const DEFAULT_SETTINGS: CompanionSettings = {
   settingsVersion: SETTINGS_VERSION,
@@ -332,7 +332,15 @@ export function loadSettings(): CompanionSettings {
       wardrobe: {
         ...DEFAULT_WARDROBE,
         preset: needsMigration ? "original" : mappedPreset,
+        outfitStyle: parsed.wardrobe?.outfitStyle ?? DEFAULT_WARDROBE.outfitStyle,
+        fabricPattern: parsed.wardrobe?.fabricPattern ?? DEFAULT_WARDROBE.fabricPattern,
         hairStyle: parsed.wardrobe?.hairStyle ?? DEFAULT_WARDROBE.hairStyle,
+        topPiece: parsed.wardrobe?.topPiece ?? DEFAULT_WARDROBE.topPiece,
+        bottomPiece: parsed.wardrobe?.bottomPiece ?? DEFAULT_WARDROBE.bottomPiece,
+        dressPiece: parsed.wardrobe?.dressPiece ?? DEFAULT_WARDROBE.dressPiece,
+        socksPiece: parsed.wardrobe?.socksPiece ?? DEFAULT_WARDROBE.socksPiece,
+        shoesPiece: parsed.wardrobe?.shoesPiece ?? DEFAULT_WARDROBE.shoesPiece,
+        baseLayerColor: parsed.wardrobe?.baseLayerColor ?? DEFAULT_WARDROBE.baseLayerColor,
         topColor: needsMigration ? "" : (parsed.wardrobe?.topColor ?? ""),
         bottomColor: needsMigration ? "" : (parsed.wardrobe?.bottomColor ?? ""),
         shoesColor: needsMigration ? "" : (parsed.wardrobe?.shoesColor ?? ""),
@@ -343,6 +351,7 @@ export function loadSettings(): CompanionSettings {
           Number.isFinite(parsed.wardrobe.neonGlow)
             ? Math.min(1, Math.max(0, parsed.wardrobe.neonGlow))
             : DEFAULT_WARDROBE.neonGlow,
+        handbag: Boolean(parsed.wardrobe?.handbag),
         hairBow: Boolean(parsed.wardrobe?.hairBow),
         glasses: Boolean(parsed.wardrobe?.glasses),
         choker: Boolean(parsed.wardrobe?.choker),

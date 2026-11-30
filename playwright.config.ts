@@ -16,6 +16,7 @@ export default defineConfig({
         "--ignore-gpu-blocklist",
         "--use-fake-ui-for-media-stream",
         "--use-fake-device-for-media-stream",
+        "--mute-audio",
         "--no-sandbox",
       ],
     },

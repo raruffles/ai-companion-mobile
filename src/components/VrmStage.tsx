@@ -11,6 +11,7 @@ import type {
   IdleActivity,
   IdleLifeConfig,
   LanguageCode,
+  PcLayerPreviewMode,
   VrmaClipId,
   WardrobeConfig,
 } from "@/types/companion";
@@ -44,6 +45,10 @@ interface VrmStageProps {
   language?: LanguageCode;
   transparentBackground?: boolean;
   compactOverlay?: boolean;
+  /**
+   * PC-ONLY local layer-overlap testing preview mode (NEVER synced or passed on mobile!).
+   */
+  pcLayerPreviewMode?: PcLayerPreviewMode;
   musicReactive: boolean;
   hologram: HologramConfig;
   onSingleTap: () => void;
@@ -74,6 +79,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
     language = "pt-BR",
     transparentBackground = false,
     compactOverlay = false,
+    pcLayerPreviewMode = "dressed",
     musicReactive,
     hologram,
     onSingleTap,
@@ -246,6 +252,10 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
   }, [wardrobe]);
 
   useEffect(() => {
+    controllerRef.current?.setPcLayerPreviewMode(pcLayerPreviewMode);
+  }, [pcLayerPreviewMode]);
+
+  useEffect(() => {
     controllerRef.current?.applyIdleLife(idleLife);
     void trackerRef.current?.setMode(idleLife.trackingMode);
   }, [idleLife]);
@@ -261,6 +271,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
 
   const loading = loadedUrl !== avatarUrl;
   const isOrb = avatarUrl === "procedural://orb";
+  const isFashionDoll = avatarUrl === "procedural://fashion-doll";
   const theme = STUDIO_THEMES[appearance.studioTheme] ?? STUDIO_THEMES.obsidian;
   const capsuleAccent = wardrobe.accentColor || appearance.rimColor || "#38BDF8";
 
@@ -285,6 +296,8 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
       data-framing={appearance.cameraFraming}
       data-wardrobe-preset={wardrobe.preset}
       data-orb-mode={isOrb ? "on" : "off"}
+      data-doll-mode={isFashionDoll ? "on" : "off"}
+      data-layer-preview={pcLayerPreviewMode}
       data-tracking-mode={idleLife.trackingMode}
       data-battery-saver={batterySaverMode ? "on" : "off"}
       style={{
@@ -410,7 +423,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
         </div>
       )}
 
-      {loading && !isOrb && (
+      {loading && !isOrb && !isFashionDoll && (
         <div
           aria-live="polite"
           className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"

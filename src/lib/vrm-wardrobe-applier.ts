@@ -92,6 +92,117 @@ function getSlotHex(slot: WardrobeMaterialSlot, wardrobe: WardrobeConfig): strin
   }
 }
 
+export function createStandaloneFabricTexture(
+  pattern: FabricPatternId,
+  baseHex: string,
+  accentHex: string,
+): THREE.CanvasTexture | null {
+  if (typeof document === "undefined" || pattern === "solid") return null;
+  const size = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  ctx.fillStyle = baseHex || "#f8fafc";
+  ctx.fillRect(0, 0, size, size);
+
+  ctx.save();
+  if (pattern === "plaid") {
+    ctx.fillStyle = "rgba(15, 23, 42, 0.36)";
+    for (let i = 0; i < size; i += 64) {
+      ctx.fillRect(i, 0, 22, size);
+      ctx.fillRect(0, i, size, 22);
+    }
+    ctx.fillStyle = accentHex || "#38bdf8";
+    ctx.globalAlpha = 0.42;
+    for (let i = 34; i < size; i += 64) {
+      ctx.fillRect(i, 0, 6, size);
+      ctx.fillRect(0, i, size, 6);
+    }
+    ctx.globalAlpha = 0.7;
+    ctx.fillStyle = "#ffffff";
+    for (let i = 26; i < size; i += 64) {
+      ctx.fillRect(i, 0, 2, size);
+      ctx.fillRect(0, i, size, 2);
+    }
+  } else if (pattern === "denim") {
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+    ctx.lineWidth = 2;
+    for (let i = -size; i < size * 2; i += 7) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + size, size);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.18)";
+    for (let i = -size; i < size * 2; i += 14) {
+      ctx.beginPath();
+      ctx.moveTo(i + 3, 0);
+      ctx.lineTo(i + size + 3, size);
+      ctx.stroke();
+    }
+  } else if (pattern === "floral") {
+    for (let y = 32; y < size; y += 72) {
+      for (let x = 32; x < size; x += 72) {
+        const ox = x + ((Math.floor(y / 72) % 2) * 32);
+        ctx.fillStyle = "rgba(244, 114, 182, 0.48)";
+        for (let p = 0; p < 5; p++) {
+          const a = (p * Math.PI * 2) / 5;
+          ctx.beginPath();
+          ctx.ellipse(ox + Math.cos(a) * 10, y + Math.sin(a) * 10, 7, 4.5, a, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = "rgba(254, 240, 138, 0.85)";
+        ctx.beginPath();
+        ctx.arc(ox, y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (pattern === "lace") {
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.32)";
+    ctx.lineWidth = 2;
+    for (let y = 20; y < size; y += 40) {
+      for (let x = 20; x < size; x += 40) {
+        ctx.beginPath();
+        ctx.arc(x, y, 14, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(x, y, 5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  } else if (pattern === "cyber-grid") {
+    ctx.strokeStyle = accentHex || "#22d3ee";
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 2;
+    for (let i = 0; i < size; i += 44) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, size);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(size, i);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
  * Generates a high-resolution 512x512 fashion fabric texture composited softly onto
  * the VRM's original diffuse texture so baked folds & shading stay rich with ZERO mesh overlap!

@@ -107,17 +107,63 @@ export type OutfitPresetId =
   | "sunset-gold"
   | "custom";
 
+export type TopPieceId =
+  | "none"
+  | "tshirt"
+  | "crop-top"
+  | "blouse"
+  | "jacket-crop"
+  | "sweater";
+
+export type BottomPieceId =
+  | "none"
+  | "pleated-skirt"
+  | "mini-skirt"
+  | "shorts"
+  | "jeans"
+  | "wide-pants";
+
+export type DressPieceId =
+  | "none"
+  | "school-plaid"
+  | "sakura-flare"
+  | "party-glam"
+  | "cyber-set";
+
+export type SocksPieceId =
+  | "none"
+  | "ankle"
+  | "knee-high"
+  | "thigh-high"
+  | "tights";
+
+export type ShoesPieceId =
+  | "none"
+  | "sneakers"
+  | "mary-janes"
+  | "heels"
+  | "boots";
+
+export type PcLayerPreviewMode = "dressed" | "base-only" | "mannequin-structure";
+
 export interface WardrobeConfig {
   preset: OutfitPresetId;
   outfitStyle: OutfitStyleId;
   fabricPattern: FabricPatternId;
   hairStyle: HairStyleId;
+  topPiece: TopPieceId;
+  bottomPiece: BottomPieceId;
+  dressPiece: DressPieceId;
+  socksPiece: SocksPieceId;
+  shoesPiece: ShoesPieceId;
+  baseLayerColor: string;
   topColor: string;
   bottomColor: string;
   shoesColor: string;
   hairColor: string;
   accentColor: string;
   neonGlow: number;
+  handbag: boolean;
   hairBow: boolean;
   glasses: boolean;
   choker: boolean;
@@ -220,6 +266,7 @@ export interface AvatarEntry {
   accentHint: string;
   voiceProfile: AvatarVoiceProfile;
   isOrb?: boolean;
+  isFashionDoll?: boolean;
   isCustom?: boolean;
   isRemoteUrl?: boolean;
 }
