@@ -8,6 +8,11 @@ import { convertUnit, evaluateSafeMath } from "@/lib/math-eval";
 import { validateLocalServiceUrl } from "@/lib/safe-url";
 import { DEFAULT_SETTINGS, exportAgendaToIcs } from "@/lib/storage";
 import { decryptSyncPayload, encryptSyncPayload } from "@/lib/sync-crypto";
+import {
+  applyWardrobePreset,
+  classifyVrmMaterial,
+  DEFAULT_WARDROBE,
+} from "@/lib/wardrobe";
 
 describe("Safe Math & Unit Conversions", () => {
   it("evaluates arithmetic expressions with precedence and parentheses", () => {
@@ -166,6 +171,50 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     );
     expect(nanResult.nextSettings.masterVolume).toBe(DEFAULT_SETTINGS.masterVolume);
     expect(nanResult.nextSettings.screenBrightness).toBe(DEFAULT_SETTINGS.screenBrightness);
+  });
+
+  it("classifies VRM wardrobe materials protecting skin/face/eyes and applies Razer/Gatebox outfits & idle commands", () => {
+    // Strictly protect skin, face, eyes across all bundled VRMs
+    expect(classifyVrmMaterial("Face_00_SKIN")).toBe("protected");
+    expect(classifyVrmMaterial("Body_00_SKIN")).toBe("protected");
+    expect(classifyVrmMaterial("EyeIris_00_EYE")).toBe("protected");
+    expect(classifyVrmMaterial("body_bake")).toBe("protected");
+    expect(classifyVrmMaterial("robo_face")).toBe("protected");
+
+    // Correctly map clothing & hair slots
+    expect(classifyVrmMaterial("Tops_01_CLOTH")).toBe("top");
+    expect(classifyVrmMaterial("M00_008_01_Bottoms_01_CLOTH")).toBe("bottom");
+    expect(classifyVrmMaterial("Shoes_01_CLOTH")).toBe("shoes");
+    expect(classifyVrmMaterial("Hair_00_HAIR")).toBe("hair");
+    expect(classifyVrmMaterial("huku_bake")).toBe("top");
+    expect(classifyVrmMaterial("backpack_metal")).toBe("accessory");
+
+    // Outfit preset applies immutably
+    const razerOutfit = applyWardrobePreset(DEFAULT_WARDROBE, "razer-cyber");
+    expect(razerOutfit.preset).toBe("razer-cyber");
+    expect(razerOutfit.catHeadset).toBe(true);
+    expect(razerOutfit.accentColor).toBe("#10B981");
+    expect(DEFAULT_WARDROBE.catHeadset).toBe(false);
+
+    // Demo voice commands for sleep Zzz, wake, walk, outfit, headset, orb, camera tracking
+    expect(decideDemoResponse("Vai dormir um pouco", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("sleep");
+    expect(decideDemoResponse("Acorda!", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("wake");
+    expect(decideDemoResponse("Anda aí na cápsula", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("roam");
+    expect(decideDemoResponse("Coloca roupa razer", "openbot", "pt-BR").toolCall?.arguments.wardrobePreset).toBe("razer-cyber");
+    expect(decideDemoResponse("Colocar fone de gato", "openbot", "pt-BR").toolCall?.arguments.catHeadset).toBe(true);
+    expect(decideDemoResponse("Ativar modo orbe razer", "openbot", "pt-BR").toolCall?.arguments.orbMode).toBe(true);
+    expect(decideDemoResponse("Ativar rastreamento de rosto", "openbot", "pt-BR").toolCall?.arguments.trackingMode).toBe("camera");
+
+    // Control reducer handles wardrobePreset, trackingMode, and idleAction immutably
+    const applied = applyCompanionControlCommand(
+      DEFAULT_SETTINGS,
+      { wardrobePreset: "razer-cyber", trackingMode: "camera", idleAction: "sleep" },
+      BUILTIN_AVATARS,
+    );
+    expect(applied.nextSettings.wardrobe.preset).toBe("razer-cyber");
+    expect(applied.nextSettings.wardrobe.catHeadset).toBe(true);
+    expect(applied.nextSettings.idleLife.trackingMode).toBe("camera");
+    expect(applied.idleAction).toBe("sleep");
   });
 });
 

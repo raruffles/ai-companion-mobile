@@ -17,10 +17,14 @@ import type {
   DeviceActionRequest,
   EmotionTag,
   HologramConfig,
+  IdleActivity,
+  IdleLifeConfig,
   MemoryFact,
   PersonaId,
+  PresenceTrackingMode,
   SyncConfig,
   VoiceFxMode,
+  WardrobeConfig,
 } from "@/types/companion";
 import {
   BUILTIN_AVATARS,
@@ -124,6 +128,9 @@ export function CompanionClient() {
   const [timers, setTimers] = useState<CompanionTimer[]>([]);
 
   const [state, setState] = useState<CompanionState>("idle");
+  const [idleActivity, setIdleActivity] = useState<IdleActivity>("entering");
+  const [trackingSource, setTrackingSource] = useState("sensors");
+  const [detectedMeshes, setDetectedMeshes] = useState<string[]>([]);
   const [emotion, setEmotion] = useState<EmotionTag>("neutral");
   const [subtitle, setSubtitle] = useState("");
   const [interimText, setInterimText] = useState("");
@@ -146,6 +153,12 @@ export function CompanionClient() {
   const memoriesRef = useRef(memories);
   const avatarsRef = useRef(avatars);
   const isListeningRef = useRef(isListening);
+  const liveStatusRef = useRef({
+    state,
+    idleActivity,
+    trackingSource,
+    detectedMeshes,
+  });
   const anyModalOpen = sheetOpen || settingsOpen || chatOpen || agentOpen || syncOpen;
 
   useEffect(() => {
@@ -154,7 +167,18 @@ export function CompanionClient() {
     memoriesRef.current = memories;
     avatarsRef.current = avatars;
     isListeningRef.current = isListening;
-  }, [settings, messages, memories, avatars, isListening]);
+    liveStatusRef.current = { state, idleActivity, trackingSource, detectedMeshes };
+  }, [
+    settings,
+    messages,
+    memories,
+    avatars,
+    isListening,
+    state,
+    idleActivity,
+    trackingSource,
+    detectedMeshes,
+  ]);
 
   const { active: wakeLockActive } = useWakeLock(true);
   const t = UI_COPY[settings.language];
@@ -197,6 +221,7 @@ export function CompanionClient() {
   }, [subtitle, state]);
 
   const updateSettings = useCallback((next: CompanionSettings) => {
+    settingsRef.current = next;
     setSettings(next);
     saveSettings(next);
   }, []);
@@ -429,6 +454,7 @@ export function CompanionClient() {
       }
       if (applied.hudFeedback) showToast(applied.hudFeedback);
       if (applied.nextEmotion) setEmotion(applied.nextEmotion);
+      if (applied.idleAction) stageRef.current?.triggerIdleAction(applied.idleAction);
       if (applied.avatarChanged) {
         const av = applied.avatarChanged;
         const greeting = av.voiceProfile?.greeting[applied.nextSettings.language];
@@ -480,6 +506,7 @@ export function CompanionClient() {
       const myTurnId = ++turnSeqRef.current;
 
       voiceUnlockedRef.current = true;
+      stageRef.current?.notifyInteraction();
       ttsRef.current?.stop();
       analyzer.ensureContext();
       setInterimText("");
@@ -577,12 +604,20 @@ export function CompanionClient() {
     [analyzer, handleControlCommand, handleDeviceAction, refreshLocalData, showToast],
   );
 
+  const handleRemotePrompt = useCallback(
+    (text: string) => {
+      void handleSendMessage(text);
+    },
+    [handleSendMessage],
+  );
+
   const { syncStatus, pushNow, syncNow, sendRemotePrompt } = useCompanionSync({
     hydrated,
     settings,
     settingsRef,
     avatarsRef,
     ttsRef,
+    liveStatusRef,
     updateSettings,
     setMessages,
     setMemories,
@@ -593,7 +628,7 @@ export function CompanionClient() {
     setSubtitle,
     showToast,
     onControlCommand: handleControlCommand,
-    onRemotePrompt: (text) => void handleSendMessage(text),
+    onRemotePrompt: handleRemotePrompt,
   });
 
   useEffect(() => {
@@ -779,6 +814,8 @@ export function CompanionClient() {
         analyzer={analyzer}
         state={state}
         appearance={settings.appearance}
+        wardrobe={settings.wardrobe}
+        idleLife={settings.idleLife}
         lowPowerGraphics={settings.lowPowerGraphics}
         musicReactive={settings.musicReactive}
         hologram={hologram}
@@ -793,7 +830,14 @@ export function CompanionClient() {
           }
         }}
         onAvatarError={(msg) => showToast(msg)}
-        onAvatarReady={() => setEmotion(activePersona.defaultEmotion)}
+        onAvatarReady={(meta) => {
+          setEmotion(activePersona.defaultEmotion);
+          setDetectedMeshes(meta.detectedMeshes);
+        }}
+        onIdleActivityChange={(act) => {
+          setIdleActivity(act);
+        }}
+        onTrackingSourceChange={setTrackingSource}
       />
 
       {/* Alexa/Google Hardware-Safe Screen Dimmer Layer */}
@@ -853,6 +897,7 @@ export function CompanionClient() {
         activeAvatar={activeAvatar}
         activePersona={activePersona}
         state={state}
+        idleActivity={idleActivity}
         isListening={isListening}
         isFullscreen={isFullscreen}
         wakeLockActive={wakeLockActive}
@@ -875,6 +920,17 @@ export function CompanionClient() {
         onVolumeDelta={(delta) => handleControlCommand({ volumeDelta: delta })}
         onToggleMute={() => handleControlCommand({ muted: !settings.muted })}
         onToggleGamingMode={() => handleControlCommand({ gamingMode: !settings.gamingMode })}
+        onCycleTracking={() => {
+          const order: PresenceTrackingMode[] = ["camera", "sensors", "off"];
+          const curIdx = order.indexOf(settings.idleLife.trackingMode);
+          const nextMode = order[(curIdx + 1) % order.length];
+          handleControlCommand({ trackingMode: nextMode });
+        }}
+        onToggleSleep={() =>
+          handleControlCommand({
+            idleAction: idleActivity === "sleeping" ? "wake" : "sleep",
+          })
+        }
         onToggleMic={toggleVoiceInput}
         onToggleFullscreen={() => void toggleFullscreen()}
         onToggleHologram={() => {
@@ -914,6 +970,9 @@ export function CompanionClient() {
         activeAvatarId={settings.avatarId}
         activePersonaId={settings.personaId}
         appearance={settings.appearance}
+        wardrobe={settings.wardrobe}
+        idleLife={settings.idleLife}
+        detectedMeshes={detectedMeshes}
         voiceFx={settings.voiceFx}
         musicReactive={settings.musicReactive}
         onClose={() => setSheetOpen(false)}
@@ -945,6 +1004,22 @@ export function CompanionClient() {
           setEmotion(p.defaultEmotion);
         }}
         onUpdateAppearance={handleUpdateAppearance}
+        onUpdateWardrobe={(nextWardrobe: WardrobeConfig) => {
+          updateSettings({
+            ...settingsRef.current,
+            wardrobe: nextWardrobe,
+            appearance: {
+              ...settingsRef.current.appearance,
+              rimColor: nextWardrobe.accentColor || settingsRef.current.appearance.rimColor,
+            },
+          });
+          pushNow();
+        }}
+        onUpdateIdleLife={(nextIdle: IdleLifeConfig) => {
+          updateSettings({ ...settingsRef.current, idleLife: nextIdle });
+          pushNow();
+        }}
+        onTriggerIdleAction={(act) => handleControlCommand({ idleAction: act })}
         onSelectVoiceFx={(fx: VoiceFxMode) => {
           const next = { ...settings, voiceFx: fx };
           updateSettings(next);

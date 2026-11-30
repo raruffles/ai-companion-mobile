@@ -14,10 +14,21 @@ import type {
   CompanionState,
   EmotionTag,
   HologramConfig,
+  IdleActionCommand,
+  IdleActivity,
+  IdleLifeConfig,
   VrmaClipId,
+  WardrobeConfig,
 } from "@/types/companion";
 import type { AudioLipSyncAnalyzer, VisemeVowel } from "./lip-sync";
 import { DEFAULT_APPEARANCE, STUDIO_THEMES, VRMA_CLIPS } from "./avatars";
+import { DEFAULT_IDLE_LIFE, DEFAULT_WARDROBE } from "./wardrobe";
+import { VrmAccessoriesRig } from "./vrm-accessories";
+import {
+  applyWardrobeToVrm,
+  snapshotVrmWardrobe,
+  type MaterialSnapshot,
+} from "./vrm-wardrobe-applier";
 
 const EMOTION_TARGETS: Record<EmotionTag, Partial<Record<string, number>>> = {
   neutral: {},
@@ -41,7 +52,30 @@ const TRACKED_EMOTION_MORPHS = [
   "blinkRight",
 ];
 
-type ProceduralBoneKey = "spine" | "chest" | "neck" | "head";
+type ProceduralBoneKey =
+  | "spine"
+  | "chest"
+  | "neck"
+  | "head"
+  | "leftUpperLeg"
+  | "rightUpperLeg"
+  | "leftLowerLeg"
+  | "rightLowerLeg"
+  | "leftUpperArm"
+  | "rightUpperArm";
+
+const ALL_PROCEDURAL_BONES: ProceduralBoneKey[] = [
+  "spine",
+  "chest",
+  "neck",
+  "head",
+  "leftUpperLeg",
+  "rightUpperLeg",
+  "leftLowerLeg",
+  "rightLowerLeg",
+  "leftUpperArm",
+  "rightUpperArm",
+];
 
 interface BoneEulerOffset {
   x: number;
@@ -56,8 +90,14 @@ function clamp(v: number, min: number, max: number): number {
 }
 
 export interface VrmEngineCallbacks {
-  onLoaded?: (meta: { title: string; vrmVersion: string; expressions: string[] }) => void;
+  onLoaded?: (meta: {
+    title: string;
+    vrmVersion: string;
+    expressions: string[];
+    detectedMeshes: string[];
+  }) => void;
   onError?: (message: string) => void;
+  onIdleActivityChange?: (activity: IdleActivity) => void;
 }
 
 export class VrmCompanionController {
@@ -98,14 +138,37 @@ export class VrmCompanionController {
   private state: CompanionState = "idle";
   private emotion: EmotionTag = "neutral";
   private appearance: AvatarAppearanceConfig = { ...DEFAULT_APPEARANCE };
+  private wardrobe: WardrobeConfig = { ...DEFAULT_WARDROBE };
+  private idleLife: IdleLifeConfig = { ...DEFAULT_IDLE_LIFE };
   private hologramEnabled = false;
   private currentExprValues = new Map<string, number>();
+  private materialSnapshots = new Map<THREE.Material, MaterialSnapshot>();
+  private accessoriesRig: VrmAccessoriesRig;
   private musicReactive = false;
   private userMicEnergy = 0;
   private beatPulse = 0;
+  private lastVoiceEnergy = 0;
   private paused = false;
   private disposed = false;
   private loadToken = 0;
+
+  // Autonomous Razer/Gatebox capsule life + real-time user position tracking
+  private idleActivity: IdleActivity = "entering";
+  private inactivitySec = 0;
+  private activityTimer = 0;
+  private nextActivityAt = 8.5;
+  private capsulePosX = 0;
+  private targetCapsulePosX = 0;
+  private capsuleYawRad = 0;
+  private enterProgress = 1;
+  private walkPhase = 0;
+  private walkSpeedNorm = 0;
+  private sleepBlinkWeight = 0;
+  private userPosX = 0;
+  private userPosY = 0;
+  private userDetected = false;
+  private userDraggingCamera = false;
+  private userOrbited = false;
 
   private modelBounds = { minY: 0, maxY: 1.62, headY: 1.46, hipsY: 0.88 };
   private baseCameraPos = new THREE.Vector3(0, 1.32, 2.05);
@@ -164,6 +227,11 @@ export class VrmCompanionController {
 
     this.controls.addEventListener("start", () => {
       this.cameraAnimating = false;
+      this.userDraggingCamera = true;
+      this.userOrbited = true;
+    });
+    this.controls.addEventListener("end", () => {
+      this.userDraggingCamera = false;
     });
 
     this.fillLight = new THREE.HemisphereLight(0xdbeafe, 0x0b0f19, 1.05);
@@ -176,6 +244,8 @@ export class VrmCompanionController {
     this.rimLight = new THREE.DirectionalLight(0x22d3ee, 1.25);
     this.rimLight.position.set(-1.6, 1.8, -1.5);
     this.scene.add(this.rimLight);
+
+    this.accessoriesRig = new VrmAccessoriesRig(this.scene);
 
     this.loader = new GLTFLoader();
     this.loader.crossOrigin = "anonymous";
@@ -207,6 +277,98 @@ export class VrmCompanionController {
     };
   }
 
+  public getTelemetry(): {
+    headDeg: { x: number; y: number; z: number };
+    rootX: number;
+    rootYawDeg: number;
+    idleActivity: IdleActivity;
+  } {
+    return {
+      headDeg: this.getHeadRotationDeg(),
+      rootX: Number(this.capsulePosX.toFixed(3)),
+      rootYawDeg: Math.round(THREE.MathUtils.radToDeg(this.capsuleYawRad)),
+      idleActivity: this.idleActivity,
+    };
+  }
+
+  public setUserPosition(x: number, y: number, detected: boolean): void {
+    const prevX = this.userPosX;
+    this.userPosX = Number.isFinite(x) ? clamp(x, -1, 1) : 0;
+    this.userPosY = Number.isFinite(y) ? clamp(y, -1, 1) : 0;
+    this.userDetected = detected;
+    // Noticeable movement wakes a lightly drowsy avatar (only on strong wave when sleeping)
+    if (detected && Math.abs(this.userPosX - prevX) > 0.35 && this.idleActivity !== "sleeping") {
+      this.inactivitySec = 0;
+    }
+  }
+
+  public notifyInteraction(): void {
+    this.inactivitySec = 0;
+    if (this.idleActivity === "sleeping" || this.idleActivity === "roaming") {
+      this.setIdleActivity("present");
+    }
+  }
+
+  public applyWardrobe(next: WardrobeConfig): void {
+    this.wardrobe = { ...next, hiddenMeshes: [...next.hiddenMeshes] };
+    if (this.vrm) {
+      applyWardrobeToVrm(this.vrm, this.materialSnapshots, this.wardrobe);
+    }
+    this.accessoriesRig.applyConfig(this.wardrobe, this.hologramEnabled);
+  }
+
+  public applyIdleLife(next: IdleLifeConfig): void {
+    this.idleLife = { ...next };
+    if (!next.enabled) {
+      this.targetCapsulePosX = 0;
+      this.setIdleActivity("present");
+    }
+  }
+
+  public triggerIdleAction(action: IdleActionCommand): void {
+    if (action === "sleep") {
+      this.targetCapsulePosX = 0;
+      this.activityTimer = 0;
+      this.setIdleActivity("sleeping");
+      this.playClip("idle", 0.5);
+      return;
+    }
+    if (action === "wake") {
+      this.inactivitySec = 0;
+      this.activityTimer = 0;
+      this.setIdleActivity("present");
+      this.playClip("surprised", 0.2, true);
+      return;
+    }
+    if (action === "roam") {
+      this.inactivitySec = 0;
+      this.activityTimer = 0;
+      this.targetCapsulePosX = this.capsulePosX >= 0 ? -0.34 : 0.34;
+      this.setIdleActivity("roaming");
+      this.playClip("idle", 0.35);
+      return;
+    }
+    if (action === "stretch") {
+      this.inactivitySec = 0;
+      this.activityTimer = 0;
+      this.setIdleActivity("stretching");
+      this.playClip("relax", 0.3, true);
+      return;
+    }
+    if (action === "wave") {
+      this.inactivitySec = 0;
+      this.activityTimer = 0;
+      this.setIdleActivity("curious");
+      this.playClip("clapping", 0.25, true);
+    }
+  }
+
+  private setIdleActivity(next: IdleActivity): void {
+    if (this.idleActivity === next) return;
+    this.idleActivity = next;
+    this.callbacks.onIdleActivityChange?.(next);
+  }
+
   public updateViewportSize(): void {
     const parent = this.canvas.parentElement;
     const width = Math.max(1, parent?.clientWidth || window.innerWidth);
@@ -232,6 +394,12 @@ export class VrmCompanionController {
   public setState(nextState: CompanionState): void {
     if (this.state === nextState) return;
     this.state = nextState;
+    if (nextState !== "idle") {
+      this.inactivitySec = 0;
+      if (this.idleActivity === "sleeping" || this.idleActivity === "roaming") {
+        this.setIdleActivity("present");
+      }
+    }
 
     if (nextState === "talking") {
       this.playClip("talking", 0.35);
@@ -307,6 +475,7 @@ export class VrmCompanionController {
   public applyHologram(config: HologramConfig): void {
     this.hologramEnabled = config.enabled;
     this.applyLightingAndBackdrop();
+    this.accessoriesRig.applyConfig(this.wardrobe, this.hologramEnabled);
   }
 
   public applyFraming(framing: CameraFraming, instant = false): void {
@@ -349,6 +518,7 @@ export class VrmCompanionController {
     this.baseCameraPos.set(0, cameraY, distance);
     this.desiredTargetPos.copy(this.baseTargetPos);
     this.desiredCameraPos.copy(this.baseCameraPos);
+    this.userOrbited = false;
 
     if (instant) {
       this.cameraAnimating = false;
@@ -423,8 +593,29 @@ export class VrmCompanionController {
       this.smoothedProcedural.clear();
 
       this.measureVrmBounds(nextVrm);
+      const snap = snapshotVrmWardrobe(nextVrm);
+      this.materialSnapshots = snap.materials;
+      this.accessoriesRig.attachToVrm(nextVrm, this.modelBounds.headY);
+      applyWardrobeToVrm(nextVrm, this.materialSnapshots, this.wardrobe);
+      this.accessoriesRig.applyConfig(this.wardrobe, this.hologramEnabled);
+
       this.applyAppearance(this.appearance);
       this.applyFraming(this.appearance.cameraFraming, true);
+
+      // Razer/Gatebox dramatic capsule entrance: materialize on the left and walk to center
+      this.inactivitySec = 0;
+      this.activityTimer = 0;
+      if (this.idleLife.enabled) {
+        this.capsulePosX = -0.46;
+        this.targetCapsulePosX = 0;
+        this.enterProgress = 0;
+        this.setIdleActivity("entering");
+      } else {
+        this.capsulePosX = 0;
+        this.targetCapsulePosX = 0;
+        this.enterProgress = 1;
+        this.setIdleActivity("present");
+      }
 
       await this.preloadCoreAnimations(token);
       if (this.disposed || token !== this.loadToken) return;
@@ -447,6 +638,7 @@ export class VrmCompanionController {
         title,
         vrmVersion: isVrm0 ? "0.x" : "1.0",
         expressions,
+        detectedMeshes: snap.toggleableMeshes,
       });
     } catch (err) {
       if (this.disposed || token !== this.loadToken) return;
@@ -613,9 +805,142 @@ export class VrmCompanionController {
     }
   }
 
+  private updateIdleLifeAndTracking(delta: number): void {
+    const trackingActive = this.idleLife.trackingMode !== "off";
+    const followX = trackingActive
+      ? clamp(this.userPosX * (this.idleLife.trackingStrength || 1), -1, 1)
+      : 0;
+
+    // Smooth capsule entrance animation on load
+    if (this.enterProgress < 1) {
+      this.enterProgress = Math.min(1, this.enterProgress + delta * 0.85);
+    }
+
+    if (this.state === "idle" && this.idleLife.enabled) {
+      this.activityTimer += delta;
+
+      if (this.idleActivity === "entering") {
+        this.targetCapsulePosX = followX * 0.14;
+        if (Math.abs(this.capsulePosX - this.targetCapsulePosX) < 0.03 && this.enterProgress >= 0.98) {
+          this.activityTimer = 0;
+          this.setIdleActivity("present");
+        }
+      } else if (this.idleActivity === "sleeping") {
+        this.targetCapsulePosX = 0;
+      } else {
+        this.inactivitySec += delta;
+        if (
+          this.idleLife.sleepAfterSec > 0 &&
+          this.inactivitySec >= this.idleLife.sleepAfterSec
+        ) {
+          this.targetCapsulePosX = 0;
+          this.activityTimer = 0;
+          this.setIdleActivity("sleeping");
+        } else if (this.idleActivity === "roaming") {
+          if (Math.abs(this.capsulePosX - this.targetCapsulePosX) < 0.025 || this.activityTimer > 5.5) {
+            this.activityTimer = 0;
+            this.nextActivityAt = 7 + Math.random() * 6;
+            this.setIdleActivity("curious");
+          }
+        } else if (this.idleActivity === "stretching") {
+          if (this.activityTimer > 3.6) {
+            this.activityTimer = 0;
+            this.nextActivityAt = 8 + Math.random() * 6;
+            this.setIdleActivity("present");
+          }
+        } else if (this.idleActivity === "curious") {
+          this.targetCapsulePosX = followX * 0.15;
+          if (this.activityTimer > 4.2) {
+            this.activityTimer = 0;
+            this.nextActivityAt = 8 + Math.random() * 6;
+            this.setIdleActivity("present");
+          }
+        } else {
+          // "present": gently follows user left <-> right inside the capsule
+          this.targetCapsulePosX = followX * 0.16;
+          if (this.activityTimer >= this.nextActivityAt) {
+            this.activityTimer = 0;
+            const roll = Math.random();
+            if (roll < 0.56) {
+              const side = this.capsulePosX >= 0 ? -1 : 1;
+              this.targetCapsulePosX = side * (0.24 + Math.random() * 0.12);
+              this.setIdleActivity("roaming");
+            } else if (roll < 0.8) {
+              this.setIdleActivity("stretching");
+              this.playClip("relax", 0.35, true);
+            } else {
+              this.setIdleActivity("curious");
+            }
+          }
+        }
+      }
+    } else {
+      // Active conversation / listening / thinking or idleLife disabled: follow user position
+      this.targetCapsulePosX = followX * 0.15;
+      if (this.idleActivity === "entering" && this.enterProgress >= 0.98) {
+        this.setIdleActivity("present");
+      }
+    }
+
+    // Move horizontally inside capsule with natural walking velocity
+    const dx = this.targetCapsulePosX - this.capsulePosX;
+    const isWalkingMode = this.idleActivity === "entering" || this.idleActivity === "roaming";
+    const maxStep = (isWalkingMode ? 0.34 : 0.45) * delta;
+    const step = clamp(dx, -maxStep, maxStep);
+    this.capsulePosX += step;
+
+    const vel = delta > 0.0001 ? Math.abs(step / delta) : 0;
+    const targetWalkNorm = isWalkingMode ? clamp(vel / 0.28, 0, 1) : clamp(vel / 0.38, 0, 0.55);
+    this.walkSpeedNorm += (targetWalkNorm - this.walkSpeedNorm) * (1 - Math.exp(-8 * delta));
+    if (this.walkSpeedNorm > 0.02) {
+      this.walkPhase += delta * (5.2 + this.walkSpeedNorm * 2.4);
+    }
+
+    // Compute smooth yaw: face walk direction when roaming, otherwise turn toward user left/right
+    let targetYaw = followX * 0.44;
+    if (this.idleActivity === "sleeping") {
+      targetYaw = 0;
+    } else if (isWalkingMode && Math.abs(dx) > 0.04) {
+      targetYaw = Math.sign(dx) * 0.48;
+    }
+    this.capsuleYawRad += (targetYaw - this.capsuleYawRad) * (1 - Math.exp(-5.5 * delta));
+
+    // Apply composed transform (user appearance sliders + capsule position/yaw + subtle walk bob)
+    const baseScale = clamp(this.appearance.avatarScale || 1, 0.65, 1.4);
+    const enterEase = 1 - Math.pow(1 - this.enterProgress, 3);
+    const baseOffsetY = clamp(this.appearance.verticalOffset || 0, -0.45, 0.45);
+    const walkBob = Math.abs(Math.sin(this.walkPhase)) * 0.018 * this.walkSpeedNorm;
+    const baseRotY = THREE.MathUtils.degToRad(clamp(this.appearance.rotationYDeg || 0, -60, 60));
+
+    this.vrmRootGroup.scale.setScalar(baseScale * (0.9 + 0.1 * enterEase));
+    this.vrmRootGroup.position.set(this.capsulePosX, baseOffsetY + walkBob, 0);
+    this.vrmRootGroup.rotation.y = baseRotY + this.capsuleYawRad;
+
+    // Subtle Razer hologram perspective shift ONLY when user has not manually orbited the camera
+    if (
+      !this.cameraAnimating &&
+      !this.userDraggingCamera &&
+      !this.userOrbited &&
+      trackingActive &&
+      this.idleActivity !== "sleeping"
+    ) {
+      const targetCamX = this.baseCameraPos.x + followX * 0.14;
+      const kCam = 1 - Math.exp(-3.5 * delta);
+      this.camera.position.x += (targetCamX - this.camera.position.x) * kCam;
+      this.controls.target.x += (this.capsulePosX * 0.35 - this.controls.target.x) * kCam;
+    }
+  }
+
   private updateBlink(delta: number): void {
     const mgr = this.vrm?.expressionManager;
     if (!mgr) return;
+
+    const targetSleepBlink = this.idleActivity === "sleeping" ? 1 : 0;
+    this.sleepBlinkWeight += (targetSleepBlink - this.sleepBlinkWeight) * (1 - Math.exp(-5 * delta));
+    if (this.sleepBlinkWeight > 0.02) {
+      mgr.setValue("blink", this.sleepBlinkWeight);
+      return;
+    }
 
     const suppress =
       this.emotion === "happy" ||
@@ -653,7 +978,7 @@ export class VrmCompanionController {
     if (this.saccadeTimer >= this.nextSaccadeAt) {
       this.saccadeTimer = 0;
       this.nextSaccadeAt = 1.0 + Math.random() * 2.4;
-      if (this.state === "listening") {
+      if (this.state === "listening" || this.userDetected) {
         this.saccadeOffset.set(0, 0, 0);
       } else if (this.state === "thinking") {
         this.saccadeOffset.set(
@@ -675,11 +1000,18 @@ export class VrmCompanionController {
       this.modelBounds.headY * (this.appearance.avatarScale || 1) +
       (this.appearance.verticalOffset || 0);
 
+    const trackingActive = this.idleLife.trackingMode !== "off" && this.idleActivity !== "sleeping";
+    const followX = trackingActive ? this.userPosX * (this.idleLife.trackingStrength || 1) * 0.52 : 0;
+    const followY = trackingActive ? this.userPosY * 0.22 : 0;
+
     // Strictly clamp gaze target to a forward cone so eyes/head never flip backward
     const desired = new THREE.Vector3(
-      clamp(this.camera.position.x * 0.45 + this.saccadeOffset.x, -0.65, 0.65),
+      clamp(this.capsulePosX + followX + this.saccadeOffset.x, -0.68, 0.68),
       clamp(
-        headWorldY + this.saccadeOffset.y + Math.sin(elapsed * 0.9) * 0.015,
+        headWorldY +
+          (this.idleActivity === "sleeping" ? -0.24 : followY) +
+          this.saccadeOffset.y +
+          Math.sin(elapsed * 0.9) * 0.015,
         headWorldY - 0.3,
         headWorldY + 0.3,
       ),
@@ -697,8 +1029,7 @@ export class VrmCompanionController {
    */
   private clearPreviousProceduralOffsets(): void {
     if (!this.vrm?.humanoid) return;
-    const keys: ProceduralBoneKey[] = ["spine", "chest", "neck", "head"];
-    for (const key of keys) {
+    for (const key of ALL_PROCEDURAL_BONES) {
       const prev = this.appliedProcedural.get(key);
       if (!prev) continue;
       const bone = this.vrm.humanoid.getNormalizedBoneNode(key);
@@ -760,43 +1091,73 @@ export class VrmCompanionController {
       this.beatPulse = 0;
     }
 
-    const breath = Math.sin(elapsed * 1.75) * 0.02;
-    const sway = Math.sin(elapsed * 0.65) * 0.015;
+    const sleeping = this.idleActivity === "sleeping";
+    const curious = this.idleActivity === "curious";
+    const trackingActive = this.idleLife.trackingMode !== "off" && !sleeping;
+    const followX = trackingActive
+      ? clamp(this.userPosX * (this.idleLife.trackingStrength || 1), -1, 1)
+      : 0;
+    const followY = trackingActive ? clamp(this.userPosY, -0.8, 0.8) : 0;
+
+    const breathFreq = sleeping ? 0.95 : 1.75;
+    const breathAmp = sleeping ? 0.032 : 0.02;
+    const breath = Math.sin(elapsed * breathFreq) * breathAmp;
+    const sway = Math.sin(elapsed * 0.65) * (sleeping ? 0.008 : 0.015);
 
     this.applyBoundedBoneOffset(
       "chest",
-      { x: breath + this.beatPulse * 0.05, y: 0, z: 0 },
+      {
+        x: breath + this.beatPulse * 0.05 + (sleeping ? 0.06 : curious ? 0.045 : 0),
+        y: followX * 0.05,
+        z: 0,
+      },
       delta,
       { x: 0.22, y: 0.22, z: 0.16 },
     );
 
     this.applyBoundedBoneOffset(
       "spine",
-      { x: 0, y: Math.sin(elapsed * 0.42) * 0.014, z: sway },
+      {
+        x: sleeping ? 0.045 : 0,
+        y: Math.sin(elapsed * 0.42) * 0.014 + followX * 0.06,
+        z: sway,
+      },
       delta,
       { x: 0.22, y: 0.22, z: 0.16 },
     );
 
     const headTarget: BoneEulerOffset = { x: 0, y: 0, z: 0 };
-    if (this.state === "listening") {
-      const nod =
-        this.userMicEnergy > 0.12
-          ? Math.sin(elapsed * 6.2) * 0.035 * this.userMicEnergy
-          : 0;
-      headTarget.x = nod;
-      headTarget.z = 0.042;
-    } else if (this.state === "thinking") {
-      headTarget.x = -0.06;
-      headTarget.y = 0.09;
-      headTarget.z = -0.035;
-    } else if (this.state === "talking") {
-      headTarget.x = Math.sin(elapsed * 3.4) * 0.024;
-      headTarget.y = Math.sin(elapsed * 1.6) * 0.028;
-    }
+    if (sleeping) {
+      headTarget.x = 0.2 + Math.sin(elapsed * 0.95) * 0.025;
+      headTarget.y = 0;
+      headTarget.z = 0.075;
+    } else {
+      if (this.state === "listening") {
+        const nod =
+          this.userMicEnergy > 0.12
+            ? Math.sin(elapsed * 6.2) * 0.035 * this.userMicEnergy
+            : 0;
+        headTarget.x = nod;
+        headTarget.z = 0.042;
+      } else if (this.state === "thinking") {
+        headTarget.x = -0.06;
+        headTarget.y = 0.09;
+        headTarget.z = -0.035;
+      } else if (this.state === "talking") {
+        headTarget.x = Math.sin(elapsed * 3.4) * 0.024;
+        headTarget.y = Math.sin(elapsed * 1.6) * 0.028;
+      } else if (curious) {
+        headTarget.x = -0.02;
+        headTarget.z = 0.065;
+      }
 
-    if (this.musicReactive) {
-      headTarget.x += Math.sin(elapsed * 7.2) * (0.03 + beatEnergy * 0.06);
-      headTarget.z += Math.cos(elapsed * 3.6) * (0.025 + this.beatPulse * 0.045);
+      headTarget.y += followX * 0.16;
+      headTarget.x += -followY * 0.08;
+
+      if (this.musicReactive) {
+        headTarget.x += Math.sin(elapsed * 7.2) * (0.03 + beatEnergy * 0.06);
+        headTarget.z += Math.cos(elapsed * 3.6) * (0.025 + this.beatPulse * 0.045);
+      }
     }
 
     this.applyBoundedBoneOffset("head", headTarget, delta, {
@@ -808,20 +1169,61 @@ export class VrmCompanionController {
     this.applyBoundedBoneOffset(
       "neck",
       {
-        x: 0,
-        y: this.state === "idle" ? Math.sin(elapsed * 0.85) * 0.014 : 0,
+        x: sleeping ? 0.08 : 0,
+        y: (this.state === "idle" && !sleeping ? Math.sin(elapsed * 0.85) * 0.014 : 0) + followX * 0.08,
         z: 0,
       },
       delta,
       { x: 0.2, y: 0.24, z: 0.14 },
     );
+
+    // Subtle procedural walking stride ONLY while moving so clapping/surprised VRMA arm clips play unclipped
+    if (this.walkSpeedNorm > 0.015) {
+      const stride = Math.sin(this.walkPhase) * 0.22 * this.walkSpeedNorm;
+      const kneeL = Math.max(0, -Math.sin(this.walkPhase)) * 0.26 * this.walkSpeedNorm;
+      const kneeR = Math.max(0, Math.sin(this.walkPhase)) * 0.26 * this.walkSpeedNorm;
+      const armSwing = Math.sin(this.walkPhase) * 0.14 * this.walkSpeedNorm;
+
+      this.applyBoundedBoneOffset("leftUpperLeg", { x: stride, y: 0, z: 0 }, delta, {
+        x: 0.45,
+        y: 0.25,
+        z: 0.25,
+      });
+      this.applyBoundedBoneOffset("rightUpperLeg", { x: -stride, y: 0, z: 0 }, delta, {
+        x: 0.45,
+        y: 0.25,
+        z: 0.25,
+      });
+      this.applyBoundedBoneOffset("leftLowerLeg", { x: -kneeL, y: 0, z: 0 }, delta, {
+        x: 0.55,
+        y: 0.2,
+        z: 0.2,
+      });
+      this.applyBoundedBoneOffset("rightLowerLeg", { x: -kneeR, y: 0, z: 0 }, delta, {
+        x: 0.55,
+        y: 0.2,
+        z: 0.2,
+      });
+      this.applyBoundedBoneOffset("leftUpperArm", { x: -armSwing, y: 0, z: 0 }, delta, {
+        x: 1.5,
+        y: 1.2,
+        z: 1.6,
+      });
+      this.applyBoundedBoneOffset("rightUpperArm", { x: armSwing, y: 0, z: 0 }, delta, {
+        x: 1.5,
+        y: 1.2,
+        z: 1.6,
+      });
+    }
   }
 
   private updateExpressionsAndLipSync(delta: number): void {
     const mgr = this.vrm?.expressionManager;
     if (!mgr) return;
 
-    const targetMap = EMOTION_TARGETS[this.emotion] ?? {};
+    const effectiveEmotion: EmotionTag =
+      this.idleActivity === "sleeping" ? "relaxed" : this.emotion;
+    const targetMap = EMOTION_TARGETS[effectiveEmotion] ?? {};
     const exprRate = 1 - Math.exp(-8 * delta);
 
     for (const exprName of TRACKED_EMOTION_MORPHS) {
@@ -834,10 +1236,14 @@ export class VrmCompanionController {
     }
 
     const visemes = this.analyzer.sampleVisemes(delta, this.state === "talking");
-    const damp = this.emotion === "neutral" ? 1 : 0.72;
+    const damp = effectiveEmotion === "neutral" ? 1 : 0.72;
+    let voiceEnergy = 0;
     for (const v of VISEME_KEYS) {
-      mgr.setValue(v, visemes[v] * damp);
+      const val = visemes[v] * damp;
+      mgr.setValue(v, val);
+      voiceEnergy = Math.max(voiceEnergy, val);
     }
+    this.lastVoiceEnergy = voiceEnergy;
   }
 
   private loop = (): void => {
@@ -849,12 +1255,14 @@ export class VrmCompanionController {
     const elapsed = this.clock.elapsedTime;
 
     this.updateCameraTransition(delta);
+    this.updateIdleLifeAndTracking(delta);
     this.clearPreviousProceduralOffsets();
     this.mixer?.update(delta);
     this.updateProceduralMotion(delta, elapsed);
     this.updateBlink(delta);
     this.updateLookAt(delta, elapsed);
     this.updateExpressionsAndLipSync(delta);
+    this.accessoriesRig.update(elapsed, this.lastVoiceEnergy, this.capsulePosX);
 
     this.vrm?.update(delta);
     this.controls.update();
@@ -875,6 +1283,7 @@ export class VrmCompanionController {
     this.currentExprValues.clear();
     this.appliedProcedural.clear();
     this.smoothedProcedural.clear();
+    this.materialSnapshots.clear();
 
     if (this.vrm) {
       this.vrmRootGroup.remove(this.vrm.scene);
@@ -888,6 +1297,7 @@ export class VrmCompanionController {
     cancelAnimationFrame(this.rafId);
     this.resizeObserver?.disconnect();
     this.disposeCurrentVrm();
+    this.accessoriesRig.dispose();
     this.controls.dispose();
     this.renderer.dispose();
   }

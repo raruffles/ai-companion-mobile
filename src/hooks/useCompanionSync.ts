@@ -9,8 +9,10 @@ import type {
   CompanionControlCommand,
   CompanionNote,
   CompanionSettings,
+  CompanionState,
   CompanionTask,
   CompanionTimer,
+  IdleActivity,
   MemoryFact,
   SyncRemoteCommand,
   SyncSnapshotPayload,
@@ -34,12 +36,20 @@ import {
 import { CompanionSyncClient, type SyncStatusState } from "@/lib/sync-client";
 import type { TTSQueueManager } from "@/lib/tts-queue";
 
+export interface LiveCompanionStatus {
+  state: CompanionState;
+  idleActivity: IdleActivity;
+  trackingSource?: string;
+  detectedMeshes?: string[];
+}
+
 interface UseCompanionSyncParams {
   hydrated: boolean;
   settings: CompanionSettings;
   settingsRef: React.RefObject<CompanionSettings>;
   avatarsRef: React.RefObject<AvatarEntry[]>;
-  ttsRef: React.RefObject<TTSQueueManager | null>;
+  ttsRef?: React.RefObject<TTSQueueManager | null>;
+  liveStatusRef?: React.RefObject<LiveCompanionStatus>;
   updateSettings: (next: CompanionSettings) => void;
   setMessages: (msgs: ChatMessage[]) => void;
   setMemories: (mems: MemoryFact[]) => void;
@@ -47,10 +57,11 @@ interface UseCompanionSyncParams {
   setTasks: (tasks: CompanionTask[]) => void;
   setAgendaEvents: (events: AgendaEvent[]) => void;
   setTimers: (timers: CompanionTimer[]) => void;
-  setSubtitle: (text: string) => void;
+  setSubtitle?: (text: string) => void;
   showToast: (msg: string) => void;
   onControlCommand: (cmd: CompanionControlCommand) => void;
-  onRemotePrompt: (text: string) => void;
+  onRemotePrompt?: (text: string) => void;
+  onRemoteLiveStatus?: (status: LiveCompanionStatus) => void;
 }
 
 export function useCompanionSync({
@@ -59,6 +70,7 @@ export function useCompanionSync({
   settingsRef,
   avatarsRef,
   ttsRef,
+  liveStatusRef,
   updateSettings,
   setMessages,
   setMemories,
@@ -70,6 +82,7 @@ export function useCompanionSync({
   showToast,
   onControlCommand,
   onRemotePrompt,
+  onRemoteLiveStatus,
 }: UseCompanionSyncParams) {
   const syncRef = useRef<CompanionSyncClient | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatusState>({
@@ -78,6 +91,53 @@ export function useCompanionSync({
     devices: [],
     error: null,
   });
+
+  // Store latest callback identities in a ref so CompanionSyncClient is instantiated ONCE
+  // and never torn down/unconfigured on routine React re-renders.
+  const callbacksRef = useRef({
+    updateSettings,
+    setMessages,
+    setMemories,
+    setNotes,
+    setTasks,
+    setAgendaEvents,
+    setTimers,
+    setSubtitle,
+    showToast,
+    onControlCommand,
+    onRemotePrompt,
+    onRemoteLiveStatus,
+  });
+
+  useEffect(() => {
+    callbacksRef.current = {
+      updateSettings,
+      setMessages,
+      setMemories,
+      setNotes,
+      setTasks,
+      setAgendaEvents,
+      setTimers,
+      setSubtitle,
+      showToast,
+      onControlCommand,
+      onRemotePrompt,
+      onRemoteLiveStatus,
+    };
+  }, [
+    updateSettings,
+    setMessages,
+    setMemories,
+    setNotes,
+    setTasks,
+    setAgendaEvents,
+    setTimers,
+    setSubtitle,
+    showToast,
+    onControlCommand,
+    onRemotePrompt,
+    onRemoteLiveStatus,
+  ]);
 
   useEffect(() => {
     const client = new CompanionSyncClient({
@@ -102,13 +162,23 @@ export function useCompanionSync({
             ? {
                 avatarId: cur.avatarId,
                 personaId: cur.personaId,
+                voiceFx: cur.voiceFx,
+                masterVolume: cur.masterVolume,
+                muted: cur.muted,
+                screenBrightness: cur.screenBrightness,
+                ambientSound: cur.ambientSound,
+                gamingMode: cur.gamingMode,
                 appearance: cur.appearance,
+                wardrobe: cur.wardrobe,
+                idleLife: cur.idleLife,
               }
             : undefined,
+          liveStatus: liveStatusRef?.current,
           updatedAt: Date.now(),
         };
       },
       onRemoteSnapshot: async (remote) => {
+        const cb = callbacksRef.current;
         const [msgs, mems, nts, tks, ags, tms] = await Promise.all([
           mergeMessages(remote.messages ?? []),
           mergeMemories(remote.memories ?? []),
@@ -117,65 +187,88 @@ export function useCompanionSync({
           mergeAgendaEvents(remote.agendaEvents ?? []),
           mergeTimers(remote.timers ?? []),
         ]);
-        setMessages(msgs);
-        setMemories(mems);
-        setNotes(nts);
-        setTasks(tks);
-        setAgendaEvents(ags);
-        setTimers(tms);
+        cb.setMessages(msgs);
+        cb.setMemories(mems);
+        cb.setNotes(nts);
+        cb.setTasks(tks);
+        cb.setAgendaEvents(ags);
+        cb.setTimers(tms);
+
+        if (remote.liveStatus) {
+          cb.onRemoteLiveStatus?.(remote.liveStatus);
+        }
 
         const cur = settingsRef.current;
         if (cur.sync.syncAppearance && remote.appearance) {
           const validAvatar = avatarsRef.current.some(
             (a) => a.id === remote.appearance?.avatarId,
           );
-          updateSettings({
+          cb.updateSettings({
             ...cur,
             avatarId: validAvatar ? remote.appearance.avatarId : cur.avatarId,
             personaId: remote.appearance.personaId ?? cur.personaId,
+            voiceFx: remote.appearance.voiceFx ?? cur.voiceFx,
+            masterVolume:
+              typeof remote.appearance.masterVolume === "number" &&
+              Number.isFinite(remote.appearance.masterVolume)
+                ? remote.appearance.masterVolume
+                : cur.masterVolume,
+            muted:
+              typeof remote.appearance.muted === "boolean"
+                ? remote.appearance.muted
+                : cur.muted,
+            screenBrightness:
+              typeof remote.appearance.screenBrightness === "number" &&
+              Number.isFinite(remote.appearance.screenBrightness)
+                ? remote.appearance.screenBrightness
+                : cur.screenBrightness,
+            ambientSound: remote.appearance.ambientSound ?? cur.ambientSound,
+            gamingMode:
+              typeof remote.appearance.gamingMode === "boolean"
+                ? remote.appearance.gamingMode
+                : cur.gamingMode,
             appearance: {
               ...cur.appearance,
               ...remote.appearance.appearance,
             },
+            wardrobe: remote.appearance.wardrobe
+              ? { ...cur.wardrobe, ...remote.appearance.wardrobe }
+              : cur.wardrobe,
+            idleLife: remote.appearance.idleLife
+              ? { ...cur.idleLife, ...remote.appearance.idleLife }
+              : cur.idleLife,
           });
         }
       },
       onRemoteCommand: (cmd: SyncRemoteCommand) => {
-        if (cmd.kind === "speak") {
+        const cb = callbacksRef.current;
+        if (cmd.kind === "speak" && ttsRef?.current) {
           const cur = settingsRef.current;
           const persona = PERSONA_PRESETS[cur.personaId] ?? PERSONA_PRESETS.openbot;
           const av = avatarsRef.current.find((a) => a.id === cur.avatarId);
-          setSubtitle(cmd.payload);
-          ttsRef.current?.enqueue(cmd.payload, buildCharacterTtsOptions(cur, av, persona));
-        } else if (cmd.kind === "prompt") {
-          showToast(`PC (${cmd.fromLabel}): ${cmd.payload.slice(0, 42)}`);
-          onRemotePrompt(cmd.payload);
+          cb.setSubtitle?.(cmd.payload);
+          ttsRef.current.enqueue(cmd.payload, buildCharacterTtsOptions(cur, av, persona));
+        } else if (cmd.kind === "prompt" && cb.onRemotePrompt) {
+          cb.showToast(`${cmd.fromLabel}: ${cmd.payload.slice(0, 42)}`);
+          cb.onRemotePrompt(cmd.payload);
         } else if (cmd.kind === "set-framing") {
-          onControlCommand({ cameraFraming: cmd.payload as CameraFraming });
+          cb.onControlCommand({ cameraFraming: cmd.payload as CameraFraming });
         } else if (cmd.kind === "set-avatar") {
-          onControlCommand({ avatarId: cmd.payload });
+          cb.onControlCommand({ avatarId: cmd.payload });
+        } else if (cmd.kind === "control") {
+          try {
+            const parsed = JSON.parse(cmd.payload) as CompanionControlCommand;
+            cb.onControlCommand(parsed);
+          } catch {
+            // ignore malformed remote control payload
+          }
         }
       },
       onStatusChange: setSyncStatus,
     });
     syncRef.current = client;
     return () => client.stop();
-  }, [
-    avatarsRef,
-    onControlCommand,
-    onRemotePrompt,
-    setAgendaEvents,
-    setMemories,
-    setMessages,
-    setNotes,
-    setSubtitle,
-    setTasks,
-    setTimers,
-    settingsRef,
-    showToast,
-    ttsRef,
-    updateSettings,
-  ]);
+  }, [avatarsRef, liveStatusRef, settingsRef, ttsRef]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -198,5 +291,24 @@ export function useCompanionSync({
     [],
   );
 
-  return { syncStatus, pushNow, syncNow, sendRemotePrompt };
+  const sendRemoteSpeak = useCallback(
+    (text: string): Promise<boolean> =>
+      syncRef.current?.sendRemoteCommand("speak", text) ?? Promise.resolve(false),
+    [],
+  );
+
+  const sendRemoteControl = useCallback(
+    (cmd: CompanionControlCommand): Promise<boolean> =>
+      syncRef.current?.sendRemoteCommand("control", JSON.stringify(cmd)) ?? Promise.resolve(false),
+    [],
+  );
+
+  return {
+    syncStatus,
+    pushNow,
+    syncNow,
+    sendRemotePrompt,
+    sendRemoteSpeak,
+    sendRemoteControl,
+  };
 }

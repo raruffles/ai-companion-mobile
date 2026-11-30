@@ -187,17 +187,44 @@ test.describe("KORA Alexa/Razer Full-Screen 3D Companion E2E", () => {
     await page.screenshot({ path: `${QA_DIR}/mobile-sync-qr.png` });
     await closeOpenDialog();
 
-    // 10. Test Avatar Studio: Character Voice Profiles + Robot DSP on BotBunny + Kael head-spin check
+    // 10. Test Avatar Studio: Wardrobe Razer Cyber + Cat Headset + Sleep Zzz + Left/Right Tracking + BotBunny Robot DSP + Kael head-spin check
     await page.getByTestId("open-avatar-sheet").click();
     const studioDialog = page.locator("dialog[open]");
     await expect(studioDialog.getByTestId("select-avatar-botbunny")).toContainText("Voz de Robô");
     await expect(studioDialog.getByTestId("select-avatar-orion")).toContainText("Cyber IA");
     await expect(studioDialog.getByTestId("select-avatar-kael")).toBeVisible();
+    await studioDialog.getByTestId("outfit-preset-razer-cyber").click();
+    await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-wardrobe-preset", "razer-cyber");
     await studioDialog.getByTestId("voice-fx-robot").click();
     await studioDialog.getByTestId("test-character-voice-btn").click();
     await page.screenshot({ path: `${QA_DIR}/mobile-avatar-studio.png` });
 
-    await studioDialog.getByTestId("select-avatar-botbunny").click();
+    await closeOpenDialog();
+    // Verify Razer Cyber + Cat-Ear Headset + Capsule render visually
+    await page.getByTestId("framing-full-body").click();
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${QA_DIR}/mobile-razer-capsule.png` });
+
+    // Verify Left <-> Right position tracking responds to user movement
+    await page.mouse.move(370, 380);
+    await page.waitForTimeout(600);
+    const rightYaw = Number(await page.getByTestId("vrm-stage").getAttribute("data-root-yaw"));
+    await page.mouse.move(20, 380);
+    await page.waitForTimeout(600);
+    const leftYaw = Number(await page.getByTestId("vrm-stage").getAttribute("data-root-yaw"));
+    expect(rightYaw).toBeGreaterThan(leftYaw);
+
+    // Verify autonomous Sleep mode with floating Zzz particles & wake up
+    await page.getByTestId("sleep-toggle-btn").click();
+    await expect(page.getByTestId("sleep-zzz")).toBeVisible();
+    await page.getByTestId("hide-overlay-btn").click();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${QA_DIR}/mobile-sleeping-zzz.png` });
+    await page.getByTestId("vrm-stage").click({ position: { x: 195, y: 380 } });
+    await expect(page.getByTestId("sleep-zzz")).toBeHidden();
+
+    await page.getByTestId("open-avatar-sheet").click();
+    await page.getByTestId("select-avatar-botbunny").click();
     await closeOpenDialog();
     await expect
       .poll(async () => page.getByText("LOADING VRM").isVisible(), {
@@ -250,6 +277,52 @@ test.describe("KORA Alexa/Razer Full-Screen 3D Companion E2E", () => {
     await page.screenshot({ path: `${QA_DIR}/desktop-fullscreen-clean.png` });
 
     expect(failedAssets).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test("verifies /pc desktop control dashboard (ZERO 3D canvas, wardrobe, history, memory CRUD, QR pairing)", async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/pc", { waitUntil: "domcontentloaded" });
+
+    await expect(page.getByTestId("pc-controller-root")).toBeVisible();
+    // MUST NOT mount any 3D WebGL VRM canvas on the PC Controller page!
+    await expect(page.getByTestId("vrm-canvas")).toHaveCount(0);
+
+    // Test Live Control tab (Sleep Zzz, Walk, Tracking)
+    await page.getByTestId("pc-action-sleep").click();
+    await page.getByTestId("pc-action-roam").click();
+    await page.getByTestId("pc-tracking-camera").click();
+    await page.screenshot({ path: `${QA_DIR}/pc-controller-live.png` });
+
+    // Test Wardrobe tab
+    await page.getByTestId("pc-tab-wardrobe").click();
+    await page.getByTestId("outfit-preset-razer-cyber").click();
+    await page.getByTestId("toggle-cat-headset").click();
+    await page.screenshot({ path: `${QA_DIR}/pc-controller-wardrobe.png` });
+
+    // Test Memory & Agenda tab
+    await page.getByTestId("pc-tab-memory").click();
+    await page.getByTestId("pc-new-memory-input").fill("Gosta de setups estilo Razer Project Ava");
+    await page.getByTestId("pc-add-memory-btn").click();
+    await expect(page.getByText("Gosta de setups estilo Razer Project Ava")).toBeVisible();
+
+    // Test History tab
+    await page.getByTestId("pc-tab-history").click();
+    await expect(page.getByRole("heading", { name: /Histórico de Conversa/i })).toBeVisible();
+
+    // Test QR Pairing tab
+    await page.getByTestId("pc-tab-pair").click();
+    await expect(page.locator('img[alt^="QR Code KORA-"]')).toBeVisible({ timeout: 10_000 });
+    await page.screenshot({ path: `${QA_DIR}/pc-controller-pair.png` });
+
     expect(consoleErrors).toEqual([]);
   });
 });

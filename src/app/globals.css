@@ -69,6 +69,26 @@ dialog::backdrop {
   }
 }
 
+.zzz-float {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: kora-zzz-float 2.8s ease-in-out infinite;
+  }
+}
+
+@keyframes kora-zzz-float {
+  0% {
+    transform: translate3d(0, 10px, 0) scale(0.8);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(14px, -36px, 0) scale(1.18);
+    opacity: 0;
+  }
+}
+
 /* Custom crisp thin scrollbar for mobile chat drawer */
 .thin-scroll::-webkit-scrollbar {
   width: 4px;

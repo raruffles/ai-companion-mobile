@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import QRCode from "qrcode";
 import {
   ArrowsClockwise,
@@ -136,6 +137,30 @@ export function SyncBridgeSheet({
           >
             <X size={18} />
           </button>
+        </div>
+
+        {/* Dedicated PC Controller (No 3D Avatar) Shortcut */}
+        <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/30 bg-emerald-400/[0.06] p-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-emerald-200">
+              {language === "pt-BR"
+                ? "Painel Controle PC (sem abrir o 3D)"
+                : "PC Control Center (No 3D Avatar)"}
+            </p>
+            <p className="text-[11px] text-zinc-400">
+              {language === "pt-BR"
+                ? "Abra /pc no computador para controlar roupas, memória, histórico e ações."
+                : "Open /pc on desktop to control clothes, memory, history & actions."}
+            </p>
+          </div>
+          <Link
+            href="/pc"
+            data-testid="open-pc-controller-link"
+            className="flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-400 px-3 text-xs font-semibold text-zinc-950"
+          >
+            <Desktop size={15} weight="bold" />
+            <span>Abrir /pc</span>
+          </Link>
         </div>
 
         {/* Status banner */}

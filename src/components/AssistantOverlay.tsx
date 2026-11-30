@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowsIn,
   ArrowsOut,
+  Camera,
   ChatCircleText,
   CubeFocus,
   Desktop,
@@ -12,23 +13,26 @@ import {
   GameController,
   Microphone,
   MicrophoneSlash,
+  Moon,
   MusicNotes,
   PaperPlaneTilt,
   QrCode,
   Robot,
   Shuffle,
   Sliders,
-  Sparkle,
   SpeakerHigh,
   SpeakerLow,
   SpeakerSlash,
+  Sun,
   Translate,
+  TShirt,
 } from "@phosphor-icons/react";
 import type {
   AvatarEntry,
   CameraFraming,
   CompanionSettings,
   CompanionState,
+  IdleActivity,
   PersonaPreset,
 } from "@/types/companion";
 import { CAMERA_FRAMING_OPTIONS } from "@/lib/avatars";
@@ -43,6 +47,7 @@ interface AssistantOverlayProps {
   activeAvatar: AvatarEntry;
   activePersona: PersonaPreset;
   state: CompanionState;
+  idleActivity: IdleActivity;
   isListening: boolean;
   isFullscreen: boolean;
   wakeLockActive: boolean;
@@ -60,6 +65,8 @@ interface AssistantOverlayProps {
   onVolumeDelta: (delta: number) => void;
   onToggleMute: () => void;
   onToggleGamingMode: () => void;
+  onCycleTracking: () => void;
+  onToggleSleep: () => void;
   onToggleMic: () => void;
   onToggleFullscreen: () => void;
   onToggleHologram: () => void;
@@ -80,6 +87,7 @@ export function AssistantOverlay({
   activeAvatar,
   activePersona,
   state,
+  idleActivity,
   isListening,
   isFullscreen,
   wakeLockActive,
@@ -97,6 +105,8 @@ export function AssistantOverlay({
   onVolumeDelta,
   onToggleMute,
   onToggleGamingMode,
+  onCycleTracking,
+  onToggleSleep,
   onToggleMic,
   onToggleFullscreen,
   onToggleHologram,
@@ -305,8 +315,44 @@ export function AssistantOverlay({
                 onClick={onOpenAvatars}
                 className="glass-surface flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-zinc-200 active:scale-[0.97]"
               >
-                <Sparkle size={16} className="text-cyan-400" weight="duotone" />
-                <span>{activeAvatar.name}</span>
+                <TShirt size={16} className="text-cyan-400" weight="duotone" />
+                <span>{activeAvatar.name} / Roupas</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="tracking-toggle-btn"
+                onClick={onCycleTracking}
+                className={`glass-surface flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium active:scale-[0.97] ${
+                  settings.idleLife.trackingMode === "camera"
+                    ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
+                    : settings.idleLife.trackingMode === "sensors"
+                      ? "border-cyan-400/50 text-cyan-200"
+                      : "text-zinc-400"
+                }`}
+              >
+                <Camera size={16} weight="duotone" />
+                <span>
+                  {settings.idleLife.trackingMode === "camera"
+                    ? "Câmera ON"
+                    : settings.idleLife.trackingMode === "sensors"
+                      ? "Track ON"
+                      : "Track OFF"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="sleep-toggle-btn"
+                onClick={onToggleSleep}
+                className={`glass-surface flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium active:scale-[0.97] ${
+                  idleActivity === "sleeping"
+                    ? "border-indigo-400/60 bg-indigo-500/20 text-indigo-200"
+                    : "text-zinc-200"
+                }`}
+              >
+                {idleActivity === "sleeping" ? <Sun size={15} className="text-amber-300" /> : <Moon size={15} className="text-indigo-300" />}
+                <span>{idleActivity === "sleeping" ? "Acordar" : "Zzz"}</span>
               </button>
 
               <button

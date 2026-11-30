@@ -157,6 +157,61 @@ function formatToolSummary(
           ? "[emotion:happy] [action:clapping] Razer Gaming Mode engaged! Always-on voice active."
           : "[emotion:relaxed] Razer Gaming Mode disabled.";
     }
+    if (applied.wardrobePreset) {
+      return lang === "pt-BR"
+        ? `[emotion:happy] [action:clapping] Troquei o visual da roupa para ${String(applied.wardrobePreset)}!`
+        : `[emotion:happy] [action:clapping] Switched outfit preset to ${String(applied.wardrobePreset)}!`;
+    }
+    if (applied.wardrobePatch && typeof applied.wardrobePatch === "object") {
+      const patch = applied.wardrobePatch as Record<string, unknown>;
+      if (typeof patch.orbMode === "boolean") {
+        return lang === "pt-BR"
+          ? patch.orbMode
+            ? "[emotion:happy] Modo Orbe Razer ativado!"
+            : "[emotion:happy] Voltei para a forma de avatar 3D!"
+          : patch.orbMode
+            ? "[emotion:happy] Razer Energy Orb engaged!"
+            : "[emotion:happy] Back in 3D avatar form!";
+      }
+      if (typeof patch.catHeadset === "boolean") {
+        return lang === "pt-BR"
+          ? patch.catHeadset
+            ? "[emotion:happy] Headset Cat-Ear Razer equipado!"
+            : "[emotion:relaxed] Headset guardado."
+          : patch.catHeadset
+            ? "[emotion:happy] Cat-Ear Cyber Headset equipped!"
+            : "[emotion:relaxed] Headset removed.";
+      }
+      return lang === "pt-BR"
+        ? "[emotion:happy] Visual do guarda-roupa atualizado!"
+        : "[emotion:happy] Wardrobe updated!";
+    }
+    if (applied.idleAction) {
+      if (applied.idleAction === "sleep") {
+        return lang === "pt-BR"
+          ? "[emotion:relaxed] Vou tirar um cochilo aqui dentro da cápsula... Zzz."
+          : "[emotion:relaxed] Taking a quick nap inside the capsule... Zzz.";
+      }
+      if (applied.idleAction === "wake") {
+        return lang === "pt-BR"
+          ? "[emotion:happy] Acordei! Tô de olho em você de novo!"
+          : "[emotion:happy] I'm awake and tracking you again!";
+      }
+      if (applied.idleAction === "roam") {
+        return lang === "pt-BR"
+          ? "[emotion:happy] Dando uma voltinha pela cápsula!"
+          : "[emotion:happy] Taking a stroll around the capsule!";
+      }
+    }
+    if (applied.trackingMode) {
+      return lang === "pt-BR"
+        ? applied.trackingMode === "camera"
+          ? "[emotion:happy] Rastreamento de câmera ativado! Quando você se mover para esquerda ou direita eu te acompanho."
+          : applied.trackingMode === "sensors"
+            ? "[emotion:happy] Rastreamento por sensores/cursor ativado!"
+            : "[emotion:relaxed] Rastreamento de posição pausado."
+        : `[emotion:happy] Presence tracking set to ${String(applied.trackingMode)}.`;
+    }
     if (applied.cameraFraming === "full-body") {
       return lang === "pt-BR"
         ? "[emotion:happy] Pronto! Câmera em corpo inteiro (Full Body)."
@@ -545,6 +600,112 @@ export function decideDemoResponse(
         id: `demo_tool_${Date.now()}`,
         name: "control_companion",
         arguments: { gamingMode: !turnOff },
+      },
+    };
+  }
+
+  // Autonomous Capsule Life (sleep Zzz, wake, walk/roam, wave)
+  if (/(vai dormir|dormir|cochilo|modo sono|go to sleep|take a nap|sleep mode)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { idleAction: "sleep" },
+      },
+    };
+  }
+  if (/(acorda|acordar|wake up)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { idleAction: "wake" },
+      },
+    };
+  }
+  if (/(anda aí|anda ai|andar|caminhar|passear|walk around|roam)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { idleAction: "roam" },
+      },
+    };
+  }
+
+  // Wardrobe & Outfit Controls (Razer Cyber, Gatebox, Stealth, Sakura, Headset, Energy Orb)
+  if (/(roupa razer|outfit razer|roupa cyber|roupa verde|razer outfit)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { wardrobePreset: "razer-cyber" },
+      },
+    };
+  }
+  if (/(roupa gatebox|roupa holo|roupa branca|gatebox outfit)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { wardrobePreset: "gatebox-neon" },
+      },
+    };
+  }
+  if (/(roupa stealth|roupa preta|roupa roxa|roupa violeta|stealth outfit)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { wardrobePreset: "stealth-violet" },
+      },
+    };
+  }
+  if (/(roupa sakura|roupa rosa|sakura outfit)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { wardrobePreset: "sakura-gold" },
+      },
+    };
+  }
+  if (/(roupa original|roupa padrão|roupa padrao|resetar roupa|original outfit)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { wardrobePreset: "original" },
+      },
+    };
+  }
+  if (/(headset|fone de gato|orelha de gato|cat ear)/i.test(lower)) {
+    const remove = /(tirar|remover|deslig|off|remove)/i.test(lower);
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { catHeadset: !remove },
+      },
+    };
+  }
+  if (/(modo orbe|virar orbe|razer orb|energy orb|voltar avatar)/i.test(lower)) {
+    const off = /(sair|voltar|desativ|deslig|off)/i.test(lower);
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { orbMode: !off },
+      },
+    };
+  }
+  if (/(rastreamento|me acompanhar|seguir meu rosto|seguir posi[çc][ãa]o|face track|track me)/i.test(lower)) {
+    const off = /(desativ|deslig|parar|stop|off)/i.test(lower);
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { trackingMode: off ? "off" : "camera" },
       },
     };
   }

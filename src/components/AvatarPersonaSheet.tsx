@@ -3,11 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowCounterClockwise,
+  Camera,
   Check,
+  Compass,
   LinkSimple,
+  Moon,
   MusicNotes,
+  PersonSimpleWalk,
   Shuffle,
   SpeakerHigh,
+  Sun,
   Trash,
   UploadSimple,
   X,
@@ -16,10 +21,14 @@ import type {
   AvatarAppearanceConfig,
   AvatarEntry,
   EmotionTag,
+  IdleActionCommand,
+  IdleLifeConfig,
   LanguageCode,
   PersonaId,
+  PresenceTrackingMode,
   VoiceFxMode,
   VrmaClipId,
+  WardrobeConfig,
 } from "@/types/companion";
 import {
   CAMERA_FRAMING_OPTIONS,
@@ -30,6 +39,7 @@ import {
 } from "@/lib/avatars";
 import { PERSONA_LIST } from "@/lib/personas";
 import { UI_COPY } from "@/lib/i18n";
+import { WardrobePanel } from "./WardrobePanel";
 
 interface AvatarPersonaSheetProps {
   open: boolean;
@@ -38,12 +48,18 @@ interface AvatarPersonaSheetProps {
   activeAvatarId: string;
   activePersonaId: PersonaId;
   appearance: AvatarAppearanceConfig;
+  wardrobe: WardrobeConfig;
+  idleLife: IdleLifeConfig;
+  detectedMeshes: string[];
   voiceFx: VoiceFxMode;
   musicReactive: boolean;
   onClose: () => void;
   onSelectAvatar: (avatarId: string) => void;
   onSelectPersona: (personaId: PersonaId) => void;
   onUpdateAppearance: (next: AvatarAppearanceConfig) => void;
+  onUpdateWardrobe: (next: WardrobeConfig) => void;
+  onUpdateIdleLife: (next: IdleLifeConfig) => void;
+  onTriggerIdleAction: (action: IdleActionCommand) => void;
   onSelectVoiceFx: (fx: VoiceFxMode) => void;
   onTestAvatarVoice: () => void;
   onPreviewEmotion: (emotion: EmotionTag) => void;
@@ -75,12 +91,18 @@ export function AvatarPersonaSheet({
   activeAvatarId,
   activePersonaId,
   appearance,
+  wardrobe,
+  idleLife,
+  detectedMeshes,
   voiceFx,
   musicReactive,
   onClose,
   onSelectAvatar,
   onSelectPersona,
   onUpdateAppearance,
+  onUpdateWardrobe,
+  onUpdateIdleLife,
+  onTriggerIdleAction,
   onSelectVoiceFx,
   onTestAvatarVoice,
   onPreviewEmotion,
@@ -348,6 +370,89 @@ export function AvatarPersonaSheet({
                 </button>
               );
             })}
+          </div>
+        </div>
+
+        {/* Wardrobe, 3D Gear & Razer / Gatebox Capsule Studio */}
+        <div className="mb-5">
+          <WardrobePanel
+            language={language}
+            wardrobe={wardrobe}
+            detectedMeshes={detectedMeshes}
+            onChange={onUpdateWardrobe}
+          />
+        </div>
+
+        {/* Autonomous Capsule Life + Position Tracking */}
+        <div className="mb-5 space-y-3 rounded-2xl border border-cyan-400/25 bg-cyan-400/[0.04] p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-mono uppercase tracking-wider text-cyan-300">
+              {language === "pt-BR" ? "Vidinha Inativa & Rastreamento" : "Capsule Life & Tracking"}
+            </span>
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-zinc-200">
+              <input
+                type="checkbox"
+                checked={idleLife.enabled}
+                onChange={(e) => onUpdateIdleLife({ ...idleLife, enabled: e.target.checked })}
+                className="h-4 w-4 accent-cyan-400"
+              />
+              <span>{language === "pt-BR" ? "Ativa" : "On"}</span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5">
+            {(
+              [
+                { id: "camera", label: language === "pt-BR" ? "Câmera" : "Camera", icon: <Camera size={14} /> },
+                { id: "sensors", label: language === "pt-BR" ? "Sensores" : "Sensors", icon: <Compass size={14} /> },
+                { id: "off", label: "Off", icon: <Moon size={14} /> },
+              ] as Array<{ id: PresenceTrackingMode; label: string; icon: React.ReactNode }>
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={`studio-tracking-${opt.id}`}
+                onClick={() => onUpdateIdleLife({ ...idleLife, trackingMode: opt.id })}
+                className={`flex min-h-[38px] items-center justify-center gap-1 rounded-xl border text-xs font-medium ${
+                  idleLife.trackingMode === opt.id
+                    ? "border-cyan-400/70 bg-cyan-400/20 text-cyan-100"
+                    : "border-white/10 bg-black/35 text-zinc-300"
+                }`}
+              >
+                {opt.icon}
+                <span>{opt.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              data-testid="studio-action-roam"
+              onClick={() => onTriggerIdleAction("roam")}
+              className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-white/10 bg-black/40 text-xs text-cyan-200"
+            >
+              <PersonSimpleWalk size={15} />
+              <span>{language === "pt-BR" ? "Andar" : "Walk"}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="studio-action-sleep"
+              onClick={() => onTriggerIdleAction("sleep")}
+              className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-indigo-400/35 bg-indigo-500/15 text-xs text-indigo-200"
+            >
+              <Moon size={15} />
+              <span>Dormir Zzz</span>
+            </button>
+            <button
+              type="button"
+              data-testid="studio-action-wake"
+              onClick={() => onTriggerIdleAction("wake")}
+              className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-amber-400/35 bg-amber-500/15 text-xs text-amber-200"
+            >
+              <Sun size={15} />
+              <span>{language === "pt-BR" ? "Acordar" : "Wake"}</span>
+            </button>
           </div>
         </div>
 

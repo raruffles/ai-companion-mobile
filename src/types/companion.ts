@@ -40,6 +40,56 @@ export type VoiceFxMode =
 
 export type AmbientSoundId = "off" | "rain" | "cyber-focus";
 
+export type PresenceTrackingMode = "camera" | "sensors" | "off";
+
+export type IdleActivity =
+  | "entering"
+  | "present"
+  | "roaming"
+  | "stretching"
+  | "curious"
+  | "sleeping";
+
+export type IdleActionCommand =
+  | "wake"
+  | "sleep"
+  | "roam"
+  | "stretch"
+  | "wave"
+  | "orb-on"
+  | "orb-off";
+
+export type OutfitPresetId =
+  | "original"
+  | "razer-cyber"
+  | "gatebox-neon"
+  | "stealth-violet"
+  | "sakura-gold"
+  | "custom";
+
+export interface WardrobeConfig {
+  preset: OutfitPresetId;
+  topColor: string;
+  bottomColor: string;
+  shoesColor: string;
+  hairColor: string;
+  accentColor: string;
+  neonGlow: number;
+  catHeadset: boolean;
+  cyberVisor: boolean;
+  holoCubes: boolean;
+  capsuleFrame: boolean;
+  orbMode: boolean;
+  hiddenMeshes: string[];
+}
+
+export interface IdleLifeConfig {
+  enabled: boolean;
+  sleepAfterSec: number;
+  trackingMode: PresenceTrackingMode;
+  trackingStrength: number;
+}
+
 export type StudioThemeId =
   | "obsidian"
   | "void"
@@ -174,6 +224,8 @@ export interface CompanionSettings {
   lowPowerGraphics: boolean;
   autoFullscreen: boolean;
   appearance: AvatarAppearanceConfig;
+  wardrobe: WardrobeConfig;
+  idleLife: IdleLifeConfig;
   sync: SyncConfig;
 }
 
@@ -259,6 +311,12 @@ export interface CompanionControlCommand {
   voiceFx?: VoiceFxMode;
   ambientSound?: AmbientSoundId;
   gamingMode?: boolean;
+  wardrobePreset?: OutfitPresetId;
+  wardrobePatch?: Partial<WardrobeConfig>;
+  idleAction?: IdleActionCommand;
+  trackingMode?: PresenceTrackingMode;
+  idleLifeEnabled?: boolean;
+  sleepAfterSec?: number;
 }
 
 export interface DeviceActionRequest {
@@ -288,7 +346,14 @@ export interface SyncRemoteCommand {
   id: string;
   fromDeviceId: string;
   fromLabel: string;
-  kind: "speak" | "prompt" | "set-framing" | "set-avatar" | "open-url" | "clipboard";
+  kind:
+    | "speak"
+    | "prompt"
+    | "set-framing"
+    | "set-avatar"
+    | "control"
+    | "open-url"
+    | "clipboard";
   payload: string;
   createdAt: number;
 }
@@ -303,7 +368,21 @@ export interface SyncSnapshotPayload {
   appearance?: {
     avatarId: string;
     personaId: PersonaId;
+    voiceFx?: VoiceFxMode;
+    masterVolume?: number;
+    muted?: boolean;
+    screenBrightness?: number;
+    ambientSound?: AmbientSoundId;
+    gamingMode?: boolean;
     appearance: AvatarAppearanceConfig;
+    wardrobe?: WardrobeConfig;
+    idleLife?: IdleLifeConfig;
+  };
+  liveStatus?: {
+    state: CompanionState;
+    idleActivity: IdleActivity;
+    trackingSource?: string;
+    detectedMeshes?: string[];
   };
   updatedAt: number;
 }

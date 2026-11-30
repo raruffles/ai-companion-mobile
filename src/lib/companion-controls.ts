@@ -3,9 +3,11 @@ import type {
   CompanionControlCommand,
   CompanionSettings,
   EmotionTag,
+  IdleActionCommand,
 } from "@/types/companion";
 import { pickRandomCombination } from "./avatars";
 import { PERSONA_PRESETS } from "./personas";
+import { applyWardrobePreset } from "./wardrobe";
 
 export interface AppliedControlResult {
   nextSettings: CompanionSettings;
@@ -13,6 +15,7 @@ export interface AppliedControlResult {
   appearanceChanged: boolean;
   avatarChanged?: AvatarEntry;
   nextEmotion?: EmotionTag;
+  idleAction?: IdleActionCommand;
   hudFeedback?: string;
 }
 
@@ -173,6 +176,91 @@ export function applyCompanionControlCommand(
       : "🎮 Razer Gamer Mode OFF";
   }
 
+  if (cmd.wardrobePreset) {
+    const nextWardrobe = applyWardrobePreset(next.wardrobe, cmd.wardrobePreset);
+    next = {
+      ...next,
+      wardrobe: nextWardrobe,
+      appearance: {
+        ...next.appearance,
+        rimColor: nextWardrobe.accentColor || next.appearance.rimColor,
+      },
+    };
+    appearanceChanged = true;
+    hudFeedback = `👗 Outfit: ${cmd.wardrobePreset}`;
+  }
+
+  if (cmd.wardrobePatch) {
+    next = {
+      ...next,
+      wardrobe: {
+        ...next.wardrobe,
+        ...cmd.wardrobePatch,
+        preset: cmd.wardrobePatch.preset ?? "custom",
+      },
+    };
+    appearanceChanged = true;
+    if (typeof cmd.wardrobePatch.orbMode === "boolean") {
+      hudFeedback = cmd.wardrobePatch.orbMode ? "🟢 Razer Orb ON" : "✨ Avatar 3D ON";
+    } else if (typeof cmd.wardrobePatch.catHeadset === "boolean") {
+      hudFeedback = cmd.wardrobePatch.catHeadset ? "🎧 Cat-Ear Headset ON" : "🎧 Headset OFF";
+    } else if (typeof cmd.wardrobePatch.capsuleFrame === "boolean") {
+      hudFeedback = cmd.wardrobePatch.capsuleFrame ? "💎 Cápsula Razer ON" : "Cápsula OFF";
+    }
+  }
+
+  if (cmd.trackingMode) {
+    next = {
+      ...next,
+      idleLife: { ...next.idleLife, trackingMode: cmd.trackingMode },
+    };
+    appearanceChanged = true;
+    hudFeedback =
+      cmd.trackingMode === "camera"
+        ? "👁️ Rastreamento Câmera ON"
+        : cmd.trackingMode === "sensors"
+          ? "🧭 Rastreamento Sensores ON"
+          : "⏹️ Rastreamento OFF";
+  }
+
+  if (typeof cmd.idleLifeEnabled === "boolean") {
+    next = {
+      ...next,
+      idleLife: { ...next.idleLife, enabled: cmd.idleLifeEnabled },
+    };
+    appearanceChanged = true;
+  }
+
+  if (typeof cmd.sleepAfterSec === "number" && Number.isFinite(cmd.sleepAfterSec)) {
+    next = {
+      ...next,
+      idleLife: {
+        ...next.idleLife,
+        sleepAfterSec: Math.round(clamp(cmd.sleepAfterSec, 0, 600)),
+      },
+    };
+    appearanceChanged = true;
+  }
+
+  let idleAction: IdleActionCommand | undefined = cmd.idleAction;
+  if (cmd.idleAction === "orb-on") {
+    next = { ...next, wardrobe: { ...next.wardrobe, orbMode: true } };
+    appearanceChanged = true;
+    hudFeedback = "🟢 Modo Orbe Razer ON";
+    idleAction = undefined;
+  } else if (cmd.idleAction === "orb-off") {
+    next = { ...next, wardrobe: { ...next.wardrobe, orbMode: false } };
+    appearanceChanged = true;
+    hudFeedback = "✨ Avatar 3D ON";
+    idleAction = undefined;
+  } else if (cmd.idleAction === "sleep") {
+    hudFeedback = "💤 Modo Sono (Zzz)";
+  } else if (cmd.idleAction === "wake") {
+    hudFeedback = "☀️ Acordada!";
+  } else if (cmd.idleAction === "roam") {
+    hudFeedback = "🚶 Passeando na cápsula";
+  }
+
   if (typeof cmd.alwaysOnVoice === "boolean") {
     next = {
       ...next,
@@ -187,6 +275,7 @@ export function applyCompanionControlCommand(
     appearanceChanged,
     avatarChanged,
     nextEmotion,
+    idleAction,
     hudFeedback,
   };
 }

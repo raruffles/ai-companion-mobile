@@ -7,16 +7,23 @@ import type {
   CompanionState,
   EmotionTag,
   HologramConfig,
+  IdleActionCommand,
+  IdleActivity,
+  IdleLifeConfig,
   VrmaClipId,
+  WardrobeConfig,
 } from "@/types/companion";
 import { STUDIO_THEMES } from "@/lib/avatars";
 import type { AudioLipSyncAnalyzer } from "@/lib/lip-sync";
+import { PresenceTracker } from "@/lib/presence-tracker";
 import { VrmCompanionController } from "@/lib/vrm-controller";
 
 export interface VrmStageHandle {
   setState: (state: CompanionState) => void;
   setEmotion: (emotion: EmotionTag) => void;
   triggerAction: (clip: VrmaClipId) => void;
+  triggerIdleAction: (action: IdleActionCommand) => void;
+  notifyInteraction: () => void;
   setUserMicEnergy: (energy: number) => void;
   setFraming: (framing: CameraFraming, instant?: boolean) => void;
   resetCamera: () => void;
@@ -28,13 +35,22 @@ interface VrmStageProps {
   analyzer: AudioLipSyncAnalyzer;
   state: CompanionState;
   appearance: AvatarAppearanceConfig;
+  wardrobe: WardrobeConfig;
+  idleLife: IdleLifeConfig;
   lowPowerGraphics: boolean;
   musicReactive: boolean;
   hologram: HologramConfig;
   onSingleTap: () => void;
   onDoubleTap: () => void;
   onAvatarError: (message: string) => void;
-  onAvatarReady: (meta: { title: string; vrmVersion: string; expressions: string[] }) => void;
+  onAvatarReady: (meta: {
+    title: string;
+    vrmVersion: string;
+    expressions: string[];
+    detectedMeshes: string[];
+  }) => void;
+  onIdleActivityChange?: (activity: IdleActivity) => void;
+  onTrackingSourceChange?: (source: string) => void;
 }
 
 export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmStage(
@@ -43,6 +59,8 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
     analyzer,
     state,
     appearance,
+    wardrobe,
+    idleLife,
     lowPowerGraphics,
     musicReactive,
     hologram,
@@ -50,21 +68,35 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
     onDoubleTap,
     onAvatarError,
     onAvatarReady,
+    onIdleActivityChange,
+    onTrackingSourceChange,
   },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const controllerRef = useRef<VrmCompanionController | null>(null);
+  const trackerRef = useRef<PresenceTracker | null>(null);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const [idleActivity, setIdleActivity] = useState<IdleActivity>("entering");
   const lastTapAtRef = useRef(0);
   const downPosRef = useRef<{ x: number; y: number; at: number } | null>(null);
-  const callbacksRef = useRef({ onAvatarError, onAvatarReady });
+  const callbacksRef = useRef({
+    onAvatarError,
+    onAvatarReady,
+    onIdleActivityChange,
+    onTrackingSourceChange,
+  });
   const activeUrlRef = useRef(avatarUrl);
 
   useEffect(() => {
-    callbacksRef.current = { onAvatarError, onAvatarReady };
-  }, [onAvatarError, onAvatarReady]);
+    callbacksRef.current = {
+      onAvatarError,
+      onAvatarReady,
+      onIdleActivityChange,
+      onTrackingSourceChange,
+    };
+  }, [onAvatarError, onAvatarReady, onIdleActivityChange, onTrackingSourceChange]);
 
   useEffect(() => {
     activeUrlRef.current = avatarUrl;
@@ -74,6 +106,8 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
     setState: (s) => controllerRef.current?.setState(s),
     setEmotion: (e) => controllerRef.current?.setEmotion(e),
     triggerAction: (c) => controllerRef.current?.triggerAction(c),
+    triggerIdleAction: (act) => controllerRef.current?.triggerIdleAction(act),
+    notifyInteraction: () => controllerRef.current?.notifyInteraction(),
     setUserMicEnergy: (v) => controllerRef.current?.setUserMicEnergy(v),
     setFraming: (f, instant) => controllerRef.current?.applyFraming(f, instant),
     resetCamera: () => controllerRef.current?.resetCamera(),
@@ -95,14 +129,31 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
         setLoadedUrl(activeUrlRef.current);
         callbacksRef.current.onAvatarError(msg);
       },
+      onIdleActivityChange: (act) => {
+        setIdleActivity(act);
+        callbacksRef.current.onIdleActivityChange?.(act);
+      },
     });
     controllerRef.current = ctrl;
 
-    // Expose non-reactive telemetry attribute for automated head-stability verification
+    const tracker = new PresenceTracker({
+      onSample: (sample) => {
+        ctrl.setUserPosition(sample.x, sample.y, sample.detected);
+      },
+      onSourceChange: (src) => {
+        callbacksRef.current.onTrackingSourceChange?.(src);
+      },
+    });
+    trackerRef.current = tracker;
+
+    // Expose non-reactive telemetry attributes for automated stability & tracking verification
     const telemetryId = window.setInterval(() => {
-      const deg = ctrl.getHeadRotationDeg();
-      container.dataset.headDeg = `${deg.x},${deg.y},${deg.z}`;
-    }, 250);
+      const tel = ctrl.getTelemetry();
+      container.dataset.headDeg = `${tel.headDeg.x},${tel.headDeg.y},${tel.headDeg.z}`;
+      container.dataset.rootX = String(tel.rootX);
+      container.dataset.rootYaw = String(tel.rootYawDeg);
+      container.dataset.idleActivity = tel.idleActivity;
+    }, 200);
 
     const handleVisibility = () => {
       ctrl.setPaused(document.visibilityState === "hidden");
@@ -121,6 +172,8 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
       window.clearInterval(telemetryId);
       document.removeEventListener("visibilitychange", handleVisibility);
       container.removeEventListener("contentvisibilityautostatechange", handleContentVisibility);
+      tracker.stop();
+      trackerRef.current = null;
       ctrl.dispose();
       controllerRef.current = null;
     };
@@ -139,6 +192,15 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
   }, [appearance]);
 
   useEffect(() => {
+    controllerRef.current?.applyWardrobe(wardrobe);
+  }, [wardrobe]);
+
+  useEffect(() => {
+    controllerRef.current?.applyIdleLife(idleLife);
+    void trackerRef.current?.setMode(idleLife.trackingMode);
+  }, [idleLife]);
+
+  useEffect(() => {
     controllerRef.current?.applyHologram(hologram);
   }, [hologram]);
 
@@ -149,6 +211,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
 
   const loading = loadedUrl !== avatarUrl;
   const theme = STUDIO_THEMES[appearance.studioTheme] ?? STUDIO_THEMES.obsidian;
+  const capsuleAccent = wardrobe.accentColor || appearance.rimColor || "#10B981";
 
   const hologramTransform = hologram.enabled
     ? `translate3d(${hologram.offsetX}px, ${hologram.offsetY}px, 0) scale(${hologram.scale}) rotate(${hologram.rotationDeg}deg) scaleX(${hologram.flipH ? -1 : 1}) scaleY(${hologram.flipV ? -1 : 1})`
@@ -169,6 +232,9 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
       data-testid="vrm-stage"
       data-companion-state={state}
       data-framing={appearance.cameraFraming}
+      data-wardrobe-preset={wardrobe.preset}
+      data-orb-mode={wardrobe.orbMode ? "on" : "off"}
+      data-tracking-mode={idleLife.trackingMode}
       style={{
         backgroundColor: hologram.enabled ? "#000000" : theme.cssBg,
       }}
@@ -198,6 +264,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
           return;
         }
 
+        controllerRef.current?.notifyInteraction();
         onSingleTap();
       }}
     >
@@ -207,6 +274,23 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
           className="pointer-events-none absolute inset-0 transition-opacity duration-500"
           style={{ background: theme.glowGradient }}
         />
+      )}
+
+      {/* Subtle Razer Project Ava / Gatebox glass capsule top & bottom LED ambient rim */}
+      {!hologram.enabled && wardrobe.capsuleFrame && (
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10">
+          <div
+            className="absolute inset-x-10 top-0 h-[2px] rounded-full opacity-55 blur-[1px]"
+            style={{ backgroundColor: capsuleAccent }}
+          />
+          <div
+            className="absolute inset-x-6 bottom-0 h-[3px] rounded-full opacity-75 blur-[1px]"
+            style={{
+              backgroundColor: capsuleAccent,
+              boxShadow: `0 0 28px 4px ${capsuleAccent}`,
+            }}
+          />
+        </div>
       )}
 
       <div
@@ -225,6 +309,34 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
           className="block h-full w-full outline-none"
         />
       </div>
+
+      {/* Floating Zzz sleep particles when avatar falls asleep inside the capsule */}
+      {idleActivity === "sleeping" && !wardrobe.orbMode && (
+        <div
+          data-testid="sleep-zzz"
+          aria-label="Avatar sleeping"
+          className="pointer-events-none absolute left-1/2 top-[19%] z-20 h-16 w-24 -translate-x-1/2 select-none"
+        >
+          <span
+            className="zzz-float absolute left-2 bottom-1 font-mono text-2xl font-bold drop-shadow-[0_0_12px_rgba(34,211,238,0.85)]"
+            style={{ color: capsuleAccent, animationDelay: "0s" }}
+          >
+            Z
+          </span>
+          <span
+            className="zzz-float absolute left-10 bottom-5 font-mono text-lg font-bold opacity-85 drop-shadow-[0_0_10px_rgba(34,211,238,0.8)]"
+            style={{ color: capsuleAccent, animationDelay: "0.7s" }}
+          >
+            z
+          </span>
+          <span
+            className="zzz-float absolute left-16 bottom-9 font-mono text-sm font-semibold opacity-70"
+            style={{ color: capsuleAccent, animationDelay: "1.4s" }}
+          >
+            z
+          </span>
+        </div>
+      )}
 
       {loading && (
         <div

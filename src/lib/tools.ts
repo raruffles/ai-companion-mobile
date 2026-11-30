@@ -5,8 +5,11 @@ import type {
   CompanionPanelId,
   CompanionTask,
   DeviceActionRequest,
+  IdleActionCommand,
   LanguageCode,
+  OutfitPresetId,
   PersonaId,
+  PresenceTrackingMode,
   StudioThemeId,
   VoiceFxMode,
   VrmaClipId,
@@ -249,6 +252,23 @@ export const COMPANION_TOOL_SCHEMAS = [
           },
           ambientSound: { type: "string", enum: ["off", "rain", "cyber-focus"] },
           gamingMode: { type: "boolean" },
+          wardrobePreset: {
+            type: "string",
+            enum: ["original", "razer-cyber", "gatebox-neon", "stealth-violet", "sakura-gold"],
+          },
+          catHeadset: { type: "boolean" },
+          cyberVisor: { type: "boolean" },
+          holoCubes: { type: "boolean" },
+          capsuleFrame: { type: "boolean" },
+          orbMode: { type: "boolean" },
+          idleAction: {
+            type: "string",
+            enum: ["wake", "sleep", "roam", "stretch", "wave", "orb-on", "orb-off"],
+          },
+          trackingMode: {
+            type: "string",
+            enum: ["camera", "sensors", "off"],
+          },
           alwaysOnVoice: { type: "boolean" },
           fullscreen: { type: "boolean" },
           hideOverlay: { type: "boolean" },
@@ -672,6 +692,40 @@ export async function executeCompanionTool(
           command.ambientSound = args.ambientSound as AmbientSoundId;
         }
         if (typeof args.gamingMode === "boolean") command.gamingMode = args.gamingMode;
+        if (
+          args.wardrobePreset === "original" ||
+          args.wardrobePreset === "razer-cyber" ||
+          args.wardrobePreset === "gatebox-neon" ||
+          args.wardrobePreset === "stealth-violet" ||
+          args.wardrobePreset === "sakura-gold"
+        ) {
+          command.wardrobePreset = args.wardrobePreset as OutfitPresetId;
+        }
+        const wPatch: Partial<NonNullable<CompanionControlCommand["wardrobePatch"]>> = {};
+        if (typeof args.catHeadset === "boolean") wPatch.catHeadset = args.catHeadset;
+        if (typeof args.cyberVisor === "boolean") wPatch.cyberVisor = args.cyberVisor;
+        if (typeof args.holoCubes === "boolean") wPatch.holoCubes = args.holoCubes;
+        if (typeof args.capsuleFrame === "boolean") wPatch.capsuleFrame = args.capsuleFrame;
+        if (typeof args.orbMode === "boolean") wPatch.orbMode = args.orbMode;
+        if (Object.keys(wPatch).length > 0) command.wardrobePatch = wPatch;
+        if (
+          args.idleAction === "wake" ||
+          args.idleAction === "sleep" ||
+          args.idleAction === "roam" ||
+          args.idleAction === "stretch" ||
+          args.idleAction === "wave" ||
+          args.idleAction === "orb-on" ||
+          args.idleAction === "orb-off"
+        ) {
+          command.idleAction = args.idleAction as IdleActionCommand;
+        }
+        if (
+          args.trackingMode === "camera" ||
+          args.trackingMode === "sensors" ||
+          args.trackingMode === "off"
+        ) {
+          command.trackingMode = args.trackingMode as PresenceTrackingMode;
+        }
         if (typeof args.alwaysOnVoice === "boolean") command.alwaysOnVoice = args.alwaysOnVoice;
         if (typeof args.fullscreen === "boolean") command.fullscreen = args.fullscreen;
         if (typeof args.hideOverlay === "boolean") command.hideOverlay = args.hideOverlay;

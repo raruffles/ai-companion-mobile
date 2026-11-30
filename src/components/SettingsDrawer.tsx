@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import QRCode from "qrcode";
 import {
   Brain,
@@ -731,6 +732,13 @@ export function SettingsDrawer({
                               : "Copy link"}
                         </span>
                       </button>
+                      <Link
+                        href="/pc"
+                        className="flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-400 px-3 text-xs font-semibold text-zinc-950"
+                      >
+                        <Desktop size={14} weight="bold" />
+                        <span>{settings.language === "pt-BR" ? "Painel /pc" : "PC Panel"}</span>
+                      </Link>
                       <button
                         type="button"
                         onClick={() => {

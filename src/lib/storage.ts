@@ -10,6 +10,7 @@ import type {
   MemoryFact,
 } from "@/types/companion";
 import { DEFAULT_APPEARANCE, DEFAULT_CUSTOM_VOICE_PROFILE } from "./avatars";
+import { DEFAULT_IDLE_LIFE, DEFAULT_WARDROBE } from "./wardrobe";
 
 const DB_NAME = "kora-companion-db";
 const DB_VERSION = 3;
@@ -121,6 +122,8 @@ export const DEFAULT_SETTINGS: CompanionSettings = {
   lowPowerGraphics: false,
   autoFullscreen: false,
   appearance: { ...DEFAULT_APPEARANCE },
+  wardrobe: { ...DEFAULT_WARDROBE },
+  idleLife: { ...DEFAULT_IDLE_LIFE },
   sync: {
     enabled: false,
     roomCode: "",
@@ -217,6 +220,32 @@ export function loadSettings(): CompanionSettings {
       appearance: {
         ...DEFAULT_APPEARANCE,
         ...(parsed.appearance ?? {}),
+      },
+      wardrobe: {
+        ...DEFAULT_WARDROBE,
+        ...(parsed.wardrobe ?? {}),
+        neonGlow:
+          typeof parsed.wardrobe?.neonGlow === "number" &&
+          Number.isFinite(parsed.wardrobe.neonGlow)
+            ? Math.min(1, Math.max(0, parsed.wardrobe.neonGlow))
+            : DEFAULT_WARDROBE.neonGlow,
+        hiddenMeshes: Array.isArray(parsed.wardrobe?.hiddenMeshes)
+          ? parsed.wardrobe.hiddenMeshes.filter((m): m is string => typeof m === "string")
+          : [],
+      },
+      idleLife: {
+        ...DEFAULT_IDLE_LIFE,
+        ...(parsed.idleLife ?? {}),
+        sleepAfterSec:
+          typeof parsed.idleLife?.sleepAfterSec === "number" &&
+          Number.isFinite(parsed.idleLife.sleepAfterSec)
+            ? Math.min(600, Math.max(0, parsed.idleLife.sleepAfterSec))
+            : DEFAULT_IDLE_LIFE.sleepAfterSec,
+        trackingStrength:
+          typeof parsed.idleLife?.trackingStrength === "number" &&
+          Number.isFinite(parsed.idleLife.trackingStrength)
+            ? Math.min(1.5, Math.max(0.2, parsed.idleLife.trackingStrength))
+            : DEFAULT_IDLE_LIFE.trackingStrength,
       },
       sync: {
         ...DEFAULT_SETTINGS.sync,
