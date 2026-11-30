@@ -51,14 +51,14 @@ interface UseCompanionSyncParams {
   ttsRef?: React.RefObject<TTSQueueManager | null>;
   liveStatusRef?: React.RefObject<LiveCompanionStatus>;
   updateSettings: (next: CompanionSettings) => void;
-  setMessages: (msgs: ChatMessage[]) => void;
-  setMemories: (mems: MemoryFact[]) => void;
-  setNotes: (notes: CompanionNote[]) => void;
-  setTasks: (tasks: CompanionTask[]) => void;
-  setAgendaEvents: (events: AgendaEvent[]) => void;
-  setTimers: (timers: CompanionTimer[]) => void;
+  setMessages?: (msgs: ChatMessage[]) => void;
+  setMemories?: (mems: MemoryFact[]) => void;
+  setNotes?: (notes: CompanionNote[]) => void;
+  setTasks?: (tasks: CompanionTask[]) => void;
+  setAgendaEvents?: (events: AgendaEvent[]) => void;
+  setTimers?: (timers: CompanionTimer[]) => void;
   setSubtitle?: (text: string) => void;
-  showToast: (msg: string) => void;
+  showToast?: (msg: string) => void;
   onControlCommand: (cmd: CompanionControlCommand) => void;
   onRemotePrompt?: (text: string) => void;
   onRemoteLiveStatus?: (status: LiveCompanionStatus) => void;
@@ -173,6 +173,7 @@ export function useCompanionSync({
                 ambientSound: cur.ambientSound,
                 gamingMode: cur.gamingMode,
                 showAmbientClock: cur.showAmbientClock,
+                batterySaverMode: cur.batterySaverMode,
                 appearance: cur.appearance,
                 wardrobe: cur.wardrobe,
                 idleLife: cur.idleLife,
@@ -192,12 +193,12 @@ export function useCompanionSync({
           mergeAgendaEvents(remote.agendaEvents ?? []),
           mergeTimers(remote.timers ?? []),
         ]);
-        cb.setMessages(msgs);
-        cb.setMemories(mems);
-        cb.setNotes(nts);
-        cb.setTasks(tks);
-        cb.setAgendaEvents(ags);
-        cb.setTimers(tms);
+        cb.setMessages?.(msgs);
+        cb.setMemories?.(mems);
+        cb.setNotes?.(nts);
+        cb.setTasks?.(tks);
+        cb.setAgendaEvents?.(ags);
+        cb.setTimers?.(tms);
 
         if (remote.liveStatus) {
           cb.onRemoteLiveStatus?.(remote.liveStatus);
@@ -240,6 +241,10 @@ export function useCompanionSync({
               typeof remote.appearance.showAmbientClock === "boolean"
                 ? remote.appearance.showAmbientClock
                 : cur.showAmbientClock,
+            batterySaverMode:
+              typeof remote.appearance.batterySaverMode === "boolean"
+                ? remote.appearance.batterySaverMode
+                : cur.batterySaverMode,
             appearance: {
               ...cur.appearance,
               ...remote.appearance.appearance,
@@ -262,7 +267,7 @@ export function useCompanionSync({
           cb.setSubtitle?.(cmd.payload);
           ttsRef.current.enqueue(cmd.payload, buildCharacterTtsOptions(cur, av, persona));
         } else if (cmd.kind === "prompt" && cb.onRemotePrompt) {
-          cb.showToast(`${cmd.fromLabel}: ${cmd.payload.slice(0, 42)}`);
+          cb.showToast?.(`${cmd.fromLabel}: ${cmd.payload.slice(0, 42)}`);
           cb.onRemotePrompt(cmd.payload);
         } else if (cmd.kind === "set-framing") {
           cb.onControlCommand({ cameraFraming: cmd.payload as CameraFraming });
@@ -285,8 +290,9 @@ export function useCompanionSync({
 
   useEffect(() => {
     if (!hydrated) return;
+    syncRef.current?.setPollInterval(settings.batterySaverMode ? 12000 : 3000);
     syncRef.current?.configure(settings.sync);
-  }, [hydrated, settings.sync]);
+  }, [hydrated, settings.sync, settings.batterySaverMode]);
 
   const pushNow = useCallback((): Promise<void> => {
     if (settingsRef.current.sync.enabled && syncRef.current) {

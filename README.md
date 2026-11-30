@@ -19,6 +19,12 @@
   - **APIs Grátis:** Gemini, Groq, OpenRouter e Ollama Local.
   - **CRM / Webhook Opcional:** desligado por padrão — ative apenas se quiser conectar n8n, Make, HubSpot, Pipedrive ou Kommo (`/api/integrations/webhook`).
   - **Ponte Local do PC (`scripts/pc_bridge.py`):** servidor local seguro (`127.0.0.1:8765`, autenticado por token) para controlar volume, mute, play/pause e notificações reais do computador.
+- **Anti-Aliasing Avançado (Zero Serrilhado) & Modo Economia de Bateria (Eco):**
+  - MSAA por hardware sempre ativo (`antialias: true`), supersampling **2.0× no PC** e **1.65×–1.85× no celular**, mipmaps trilineares com anisotropia 8× e `alphaToCoverage` WebGL2 nas mechas/roupas sem serrilhado.
+  - **Eco Bateria (`batterySaverMode`):** FPS adaptativo (`20 FPS` ativo → `10 FPS` idle → `4 FPS` dormindo), fundo OLED preto puro `#000000`, liberação automática do Wake Lock quando parada, polling de sync reduzido (`12s`) e rastreamento desligado — mantendo suavização anti-serrilhado ativa!
+- **Modo Pet / Sobreposição de Tela no PC (`/overlay` + PiP + `scripts/desktop_overlay.py`):**
+  - **1 clique sem instalar:** clique em **Pet na Tela PC** no `/pc` para soltar a AINE em uma janela **Sempre no Topo** via Document Picture-in-Picture (Chrome/Edge) ou **Mini Pet Arrastável** direto na tela.
+  - **App Nativo Transparente Sem Bordas (Windows/Linux):** rode `python3 scripts/desktop_overlay.py` (usa `pywebview` ou `PySide6`/`PyQt6` para fundo 100% transparente arrastável sobre jogos e apps, com fallback automático para janela compacta Chrome/Edge).
 
 ---
 
@@ -38,6 +44,7 @@ npm run dev
 1. **No PC (`/pc`):** abra `http://localhost:3000/pc` (ou https://ai-companion-mobile.vercel.app/pc) para personalizar avatar, cabelo 3D, voz HD, agenda `.ICS`, integrações e memória.
 2. **No Celular (`/`):** escaneie o QR Code ou digite o código `AINE-XXXXXX` em https://ai-companion-mobile.vercel.app e toque em **Tocar para Tela Cheia** (ou instale como PWA na tela inicial).
 3. *(Opcional)* **Controle real do PC:** rode `python3 scripts/pc_bridge.py` e cole o token exibido na aba **Integrações & PC**.
+4. *(Opcional)* **Pet Transparente na Tela do PC:** rode `python3 scripts/desktop_overlay.py` (instale `pip install pywebview` para modo sem bordas 100% transparente) ou clique em **Pet na Tela PC** no `/pc`.
 
 ---
 

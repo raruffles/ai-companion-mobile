@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowsIn,
   ArrowsOut,
+  BatteryCharging,
   Camera,
   ChatCircleText,
   CubeFocus,
@@ -65,6 +66,7 @@ interface AssistantOverlayProps {
   onVolumeDelta: (delta: number) => void;
   onToggleMute: () => void;
   onToggleGamingMode: () => void;
+  onToggleBatterySaver: () => void;
   onCycleTracking: () => void;
   onToggleSleep: () => void;
   onToggleMic: () => void;
@@ -105,6 +107,7 @@ export function AssistantOverlay({
   onVolumeDelta,
   onToggleMute,
   onToggleGamingMode,
+  onToggleBatterySaver,
   onCycleTracking,
   onToggleSleep,
   onToggleMic,
@@ -321,6 +324,25 @@ export function AssistantOverlay({
               >
                 <TShirt size={16} className="text-cyan-400" weight="duotone" />
                 <span>{activeAvatar.name} / Roupas</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="battery-saver-toggle"
+                aria-pressed={settings.batterySaverMode}
+                onClick={onToggleBatterySaver}
+                className={`glass-surface flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium active:scale-[0.97] ${
+                  settings.batterySaverMode
+                    ? "border-emerald-400/70 bg-emerald-500/25 text-emerald-200"
+                    : "text-zinc-200"
+                }`}
+              >
+                <BatteryCharging
+                  size={16}
+                  className={settings.batterySaverMode ? "text-emerald-300" : "text-emerald-400/80"}
+                  weight={settings.batterySaverMode ? "fill" : "duotone"}
+                />
+                <span>{settings.batterySaverMode ? "Eco ON" : "Eco Bateria"}</span>
               </button>
 
               <button

@@ -43,6 +43,7 @@ export class CompanionSyncClient {
   private config: SyncConfig | null = null;
   private callbacks: SyncClientCallbacks;
   private pollTimer: number | null = null;
+  private pollIntervalMs = 3000;
   private broadcast: BroadcastChannel | null = null;
   private lastKnownVersion = 0;
   private processedCommandIds = new Set<string>();
@@ -84,6 +85,20 @@ export class CompanionSyncClient {
     }
   }
 
+  public setPollInterval(ms: number): void {
+    const clamped = Math.max(2500, Math.min(30000, Math.round(ms)));
+    if (this.pollIntervalMs === clamped) return;
+    this.pollIntervalMs = clamped;
+    if (this.pollTimer !== null) {
+      window.clearInterval(this.pollTimer);
+      this.pollTimer = window.setInterval(() => {
+        if (document.visibilityState !== "hidden") {
+          void this.pullNow();
+        }
+      }, this.pollIntervalMs);
+    }
+  }
+
   private start(): void {
     this.stop();
     if (!this.config?.enabled || !this.config.roomCode.trim()) return;
@@ -118,7 +133,7 @@ export class CompanionSyncClient {
       if (document.visibilityState !== "hidden") {
         void this.pullNow();
       }
-    }, 3000);
+    }, this.pollIntervalMs);
   }
 
   public stop(): void {

@@ -148,6 +148,15 @@ function formatToolSummary(
           ? "[emotion:relaxed] Ambient audio stopped."
           : `[emotion:relaxed] Ambient sound ${String(applied.ambientSound)} enabled.`;
     }
+    if (typeof applied.batterySaverMode === "boolean") {
+      return lang === "pt-BR"
+        ? applied.batterySaverMode
+          ? "[emotion:relaxed] Modo economia de bateria ativado! FPS adaptativo e fundo preto puro para durar muito mais."
+          : "[emotion:happy] Modo economia de bateria desativado! Fluidez máxima restaurada."
+        : applied.batterySaverMode
+          ? "[emotion:relaxed] Battery saver mode enabled! Adaptive FPS and OLED black active."
+          : "[emotion:happy] Battery saver mode disabled! Full performance restored.";
+    }
     if (typeof applied.gamingMode === "boolean") {
       return lang === "pt-BR"
         ? applied.gamingMode
@@ -596,6 +605,16 @@ export function decideDemoResponse(
         id: `demo_tool_${Date.now()}`,
         name: "control_companion",
         arguments: { ambientSound: "off" },
+      },
+    };
+  }
+  if (/(economia de bateria|baixo consumo|modo eco|economizar bateria|poupar bateria|battery saver|low power)/i.test(lower)) {
+    const turnOff = /(sair|desativ|deslig|off|disable|normal)/i.test(lower);
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { batterySaverMode: !turnOff },
       },
     };
   }

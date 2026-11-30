@@ -1,4 +1,4 @@
-const CACHE_NAME = "aine-companion-v3";
+const CACHE_NAME = "aine-companion-v4";
 const PRECACHE_ASSETS = [
   "/",
   "/manifest.json",

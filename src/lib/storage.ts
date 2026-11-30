@@ -101,7 +101,7 @@ export function getTodayIsoDate(): string {
   return `${y}-${m}-${day}`;
 }
 
-export const SETTINGS_VERSION = 3;
+export const SETTINGS_VERSION = 4;
 
 export const DEFAULT_SETTINGS: CompanionSettings = {
   settingsVersion: SETTINGS_VERSION,
@@ -134,6 +134,7 @@ export const DEFAULT_SETTINGS: CompanionSettings = {
   showSubtitles: true,
   showAmbientClock: true,
   lowPowerGraphics: false,
+  batterySaverMode: false,
   autoFullscreen: true,
   appearance: { ...DEFAULT_APPEARANCE },
   wardrobe: { ...DEFAULT_WARDROBE },
@@ -224,7 +225,9 @@ export function loadSettings(): CompanionSettings {
       personaId?: string;
       wardrobe?: Partial<CompanionSettings["wardrobe"]> & { preset?: string; orbMode?: boolean };
     };
-    const needsMigration = !parsed.settingsVersion || parsed.settingsVersion < SETTINGS_VERSION;
+    const prevVersion = parsed.settingsVersion ?? 0;
+    const needsMigration = prevVersion < 3;
+    const needsSaveUpgrade = prevVersion < SETTINGS_VERSION;
     const rawPersona = parsed.personaId === "razer" ? "gamer" : parsed.personaId;
     const validPersona =
       rawPersona === "openbot" ||
@@ -309,6 +312,10 @@ export function loadSettings(): CompanionSettings {
         typeof parsed.showAmbientClock === "boolean"
           ? parsed.showAmbientClock
           : DEFAULT_SETTINGS.showAmbientClock,
+      batterySaverMode:
+        typeof parsed.batterySaverMode === "boolean"
+          ? parsed.batterySaverMode
+          : DEFAULT_SETTINGS.batterySaverMode,
       apiKeys: {
         ...DEFAULT_SETTINGS.apiKeys,
         ...(parsed.apiKeys ?? {}),
@@ -376,7 +383,7 @@ export function loadSettings(): CompanionSettings {
         deviceLabel: parsed.sync?.deviceLabel || defaultDeviceLabel,
       },
     };
-    if (needsMigration) {
+    if (needsSaveUpgrade) {
       saveSettings(migrated);
     }
     return migrated;

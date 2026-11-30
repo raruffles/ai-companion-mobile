@@ -1,12 +1,15 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import {
   ArrowsClockwise,
+  ArrowSquareOut,
   CalendarPlus,
   Clock,
   Desktop,
   Key,
+  PictureInPicture,
   Plug,
   Play,
   SpeakerHigh,
@@ -28,6 +31,8 @@ interface PcIntegrationsPanelProps {
   settings: CompanionSettings;
   onUpdateSettings: (next: CompanionSettings) => void;
   onAgendaImported: () => Promise<void>;
+  onLaunchDesktopOverlay?: () => void;
+  onToggleMiniPet?: () => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -35,6 +40,8 @@ export function PcIntegrationsPanel({
   settings,
   onUpdateSettings,
   onAgendaImported,
+  onLaunchDesktopOverlay,
+  onToggleMiniPet,
   onShowToast,
 }: PcIntegrationsPanelProps) {
   const icsFileRef = useRef<HTMLInputElement | null>(null);
@@ -181,6 +188,89 @@ export function PcIntegrationsPanel({
 
   return (
     <div data-testid="pc-integrations-panel" className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {/* 0. PC DESKTOP SCREEN OVERLAY / PET MODE */}
+      <div
+        data-testid="pc-desktop-overlay-card"
+        className="space-y-3 rounded-3xl border border-cyan-400/30 bg-gradient-to-br from-cyan-500/[0.08] via-black/40 to-pink-500/[0.06] p-5 lg:col-span-2"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <PictureInPicture size={20} className="text-cyan-400" weight="duotone" />
+            <div>
+              <h2 className="text-sm font-semibold text-white">
+                Modo Pet / Sobreposição de Tela no Computador
+              </h2>
+              <p className="text-xs text-zinc-400">
+                Deixe a {settings.companionName} pequena andando na tela do PC, arrastável sobre
+                jogos, navegador ou trabalho.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {onLaunchDesktopOverlay && (
+              <button
+                type="button"
+                data-testid="integrations-launch-pip-btn"
+                onClick={onLaunchDesktopOverlay}
+                className="flex min-h-[38px] items-center gap-1.5 rounded-xl bg-cyan-400 px-3.5 text-xs font-semibold text-zinc-950 transition hover:bg-cyan-300"
+              >
+                <PictureInPicture size={15} weight="bold" />
+                <span>Abrir Sempre no Topo (PiP)</span>
+              </button>
+            )}
+            {onToggleMiniPet && (
+              <button
+                type="button"
+                data-testid="integrations-toggle-minipet-btn"
+                onClick={onToggleMiniPet}
+                className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-pink-400/40 bg-pink-500/15 px-3 text-xs font-semibold text-pink-100"
+              >
+                <span>Mini Pet Arrastável</span>
+              </button>
+            )}
+            <Link
+              href="/overlay"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/15 bg-black/50 px-3 text-xs font-medium text-zinc-200 hover:border-cyan-400/40"
+            >
+              <ArrowSquareOut size={14} />
+              <span>Abrir /overlay</span>
+            </Link>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="rounded-2xl border border-white/10 bg-black/45 p-3">
+            <p className="mb-1 text-[11px] font-semibold text-cyan-200">
+              Opção 1 — Zero Instalação (Chrome / Edge)
+            </p>
+            <p className="text-[11px] leading-relaxed text-zinc-400">
+              Clique em <strong>Abrir Sempre no Topo (PiP)</strong> acima para soltar a{" "}
+              {settings.companionName} em uma janela compacta flutuante sobre todos os programas do
+              PC, com movimento livre e arraste nativo.
+            </p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-black/45 p-3">
+            <p className="mb-1 text-[11px] font-semibold text-pink-200">
+              Opção 2 — App Nativo Sem Bordas e Transparente (Windows/Linux)
+            </p>
+            <div className="mb-1 flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/70 px-2.5 py-1.5 font-mono text-[11px] text-cyan-300">
+              <TerminalWindow size={14} className="shrink-0" />
+              <span className="truncate">
+                python3 scripts/desktop_overlay.py
+                {settings.sync.roomCode ? ` --pair ${settings.sync.roomCode}` : ""}
+              </span>
+            </div>
+            <p className="text-[10px] text-zinc-500">
+              Instale <code className="text-zinc-300">pip install pywebview</code> para fundo 100%
+              transparente sem janela; sem pywebview abre janela compacta automática.
+            </p>
+          </div>
+        </div>
+      </div>
+
       {/* 1. CALENDAR CONNECTION (Google / Outlook / Apple .ICS + URL) */}
       <div className="space-y-3.5 rounded-3xl border border-cyan-400/25 bg-cyan-500/[0.04] p-5">
         <div className="flex items-center justify-between gap-2">

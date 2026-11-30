@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CornersOut, X } from "@phosphor-icons/react";
+import { BatteryCharging, CornersOut, X } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import type {
   AgendaEvent,
@@ -97,7 +97,7 @@ const DEFAULT_HOLOGRAM: HologramConfig = {
   offsetY: 0,
 };
 
-const OVERLAY_AUTO_HIDE_MS = 9500;
+const OVERLAY_AUTO_HIDE_MS = 18000;
 
 export function CompanionClient() {
   const stageRef = useRef<VrmStageHandle>(null);
@@ -181,7 +181,10 @@ export function CompanionClient() {
     detectedMeshes,
   ]);
 
-  const { active: wakeLockActive } = useWakeLock(true);
+  // In Battery Saver Mode, release Screen Wake Lock during passive idle/sleep so the phone saves power
+  const { active: wakeLockActive } = useWakeLock(
+    !settings.batterySaverMode || state === "talking" || state === "thinking",
+  );
   const t = UI_COPY[settings.language];
   const showToast = useCallback((msg: string) => setToast(msg), []);
 
@@ -846,6 +849,8 @@ export function CompanionClient() {
           wardrobe={settings.wardrobe}
           idleLife={settings.idleLife}
           lowPowerGraphics={settings.lowPowerGraphics}
+          batterySaverMode={settings.batterySaverMode}
+          uiOccluded={anyModalOpen}
           musicReactive={settings.musicReactive}
           hologram={hologram}
           onSingleTap={() => {
@@ -890,6 +895,24 @@ export function CompanionClient() {
               {clockDisplay.date}
             </span>
           </div>
+        )}
+
+      {/* Subtle Eco Battery indicator when Battery Saver is active & HUD hidden */}
+      {hydrated &&
+        settings.batterySaverMode &&
+        !hologram.enabled &&
+        !overlayVisible &&
+        !anyModalOpen && (
+          <button
+            type="button"
+            data-testid="eco-ambient-badge"
+            onClick={() => setOverlayVisible(true)}
+            aria-label="Modo economia de bateria ativo"
+            className="fixed right-3.5 top-[calc(env(safe-area-inset-top)+0.75rem)] z-20 flex items-center gap-1 rounded-full border border-emerald-400/35 bg-black/75 px-2.5 py-1 font-mono text-[10px] font-semibold text-emerald-300 backdrop-blur-md"
+          >
+            <BatteryCharging size={13} weight="fill" />
+            <span>ECO</span>
+          </button>
         )}
 
       {/* 1-Tap True Fullscreen Prompt Pill (auto-hides once in Fullscreen or installed PWA) */}
@@ -1016,6 +1039,9 @@ export function CompanionClient() {
         onVolumeDelta={(delta) => handleControlCommand({ volumeDelta: delta })}
         onToggleMute={() => handleControlCommand({ muted: !settings.muted })}
         onToggleGamingMode={() => handleControlCommand({ gamingMode: !settings.gamingMode })}
+        onToggleBatterySaver={() =>
+          handleControlCommand({ batterySaverMode: !settings.batterySaverMode })
+        }
         onCycleTracking={() => {
           const order: PresenceTrackingMode[] = ["camera", "sensors", "off"];
           const curIdx = order.indexOf(settings.idleLife.trackingMode);

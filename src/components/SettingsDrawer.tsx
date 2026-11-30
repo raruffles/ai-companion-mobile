@@ -402,6 +402,40 @@ export function SettingsDrawer({
                 />
               </div>
 
+              <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 px-3.5 py-2.5">
+                <div className="min-w-0">
+                  <span className="block text-sm font-medium text-emerald-100">
+                    {settings.language === "pt-BR"
+                      ? "Modo Economia de Bateria (Eco)"
+                      : "Battery Saver Mode (Eco)"}
+                  </span>
+                  <span className="block text-[11px] text-emerald-200/75">
+                    {settings.language === "pt-BR"
+                      ? "FPS adaptativo (20→10→4), fundo OLED preto, sync leve e sem serrilhado"
+                      : "Adaptive FPS (20→10→4), pure OLED black, slow sync, smooth AA"}
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  data-testid="settings-battery-saver-toggle"
+                  checked={settings.batterySaverMode}
+                  onChange={(e) => {
+                    const eco = e.target.checked;
+                    onUpdateSettings({
+                      ...settings,
+                      batterySaverMode: eco,
+                      idleLife: eco
+                        ? { ...settings.idleLife, trackingMode: "off" }
+                        : settings.idleLife,
+                      appearance: eco
+                        ? { ...settings.appearance, studioTheme: "void" }
+                        : settings.appearance,
+                    });
+                  }}
+                  className="h-5 w-5 shrink-0 accent-emerald-400"
+                />
+              </label>
+
               <label className="flex min-h-[44px] cursor-pointer items-center justify-between rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-2">
                 <span className="text-sm text-zinc-200">{t.labels.lowPower}</span>
                 <input

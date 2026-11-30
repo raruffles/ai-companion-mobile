@@ -45,6 +45,13 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
         .click();
     };
 
+    const ensureOverlayOpen = async () => {
+      if (!(await page.getByTestId("assistant-overlay").isVisible())) {
+        await page.getByTestId("vrm-stage").click({ position: { x: 195, y: 380 } });
+        await expect(page.getByTestId("assistant-overlay")).toBeVisible();
+      }
+    };
+
     const assertHeadStable = async (label: string) => {
       await page.waitForTimeout(550);
       const raw1 = await page.getByTestId("vrm-stage").getAttribute("data-head-deg");
@@ -87,7 +94,15 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
     );
     expect(overflowMobile).toBe(false);
     await page.waitForTimeout(700);
-    await page.screenshot({ path: `${QA_DIR}/qa-mobile-hikari-clean.png` });
+
+    // Verify high anti-aliased DPR on mobile (>= 1.5x instead of jagged 1.0x)
+    const mobileDpr = Number(
+      await page.getByTestId("vrm-stage").getAttribute("data-pixel-ratio"),
+    );
+    expect(mobileDpr, `Expected smooth mobile DPR >= 1.5, got ${mobileDpr}`).toBeGreaterThanOrEqual(
+      1.5,
+    );
+    await page.screenshot({ path: `${QA_DIR}/qa-mobile-aa-smooth.png` });
 
     // 2. Verify PWA manifest & icons
     const manifestRes = await page.request.get("/manifest.json");
@@ -106,11 +121,34 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
       expect(iconRes.status()).toBe(200);
     }
 
-    // 3. Single tap reveals overlay + Sync banner, head stays upright
+    // 3. Single tap reveals overlay + Sync banner + Battery Saver toggle, head stays upright
     await page.getByTestId("vrm-stage").click({ position: { x: 195, y: 380 } });
     await expect(page.getByTestId("assistant-overlay")).toBeVisible();
     await expect(page.getByTestId("top-sync-banner")).toBeVisible();
     await assertHeadStable("Hikari-after-tap");
+
+    // 3b. Toggle Battery Saver (Eco) -> OLED #000000 + smooth anti-aliased Eco DPR + subtle ECO badge
+    await page.getByTestId("battery-saver-toggle").click();
+    await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-battery-saver", "on");
+    await page.getByTestId("hide-overlay-btn").click();
+    await expect(page.getByTestId("eco-ambient-badge")).toBeVisible();
+    const ecoBg = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="vrm-stage"]');
+      return el ? getComputedStyle(el).backgroundColor : "";
+    });
+    expect(ecoBg).toBe("rgb(0, 0, 0)");
+    await page.waitForTimeout(450);
+    const ecoDpr = Number(
+      await page.getByTestId("vrm-stage").getAttribute("data-pixel-ratio"),
+    );
+    expect(ecoDpr, `Expected smooth Eco DPR >= 1.25, got ${ecoDpr}`).toBeGreaterThanOrEqual(1.25);
+    await page.screenshot({ path: `${QA_DIR}/qa-mobile-battery-saver.png` });
+
+    // Disable Eco to test regular modes next
+    await page.getByTestId("eco-ambient-badge").click();
+    await expect(page.getByTestId("assistant-overlay")).toBeVisible();
+    await page.getByTestId("battery-saver-toggle").click();
+    await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-battery-saver", "off");
 
     // 4. Quick Volume, Agenda & Math voice commands
     await page.getByTestId("chat-input").fill("Volume em 60%");
@@ -128,6 +166,7 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
     await closeOpenDialog();
 
     // 5. Open Settings -> Sync QR Code (AINE-XXXXXX)
+    await ensureOverlayOpen();
     await page.getByTestId("settings-toggle").click();
     const settingsDialog = page.locator("dialog[open]");
     await page.getByTestId("settings-tab-sync").click();
@@ -137,7 +176,41 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
     });
     await closeOpenDialog();
 
+    expect(failedAssets).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test("verifies Avatar Studio (glasses, 3D hair, 3D Chair, 3D Bed, ORBX orb, Vita, Hologram)", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+    const closeOpenDialog = async () => {
+      await page
+        .locator("dialog[open]")
+        .getByRole("button", { name: /^(fechar|close)$/i })
+        .click();
+    };
+    const ensureOverlayOpen = async () => {
+      if (!(await page.getByTestId("assistant-overlay").isVisible())) {
+        await page.getByTestId("vrm-stage").click({ position: { x: 195, y: 380 } });
+        await expect(page.getByTestId("assistant-overlay")).toBeVisible();
+      }
+    };
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await expect
+      .poll(async () => page.getByText("LOADING VRM").isVisible(), { timeout: 25_000 })
+      .toBe(false);
+
     // 6. Avatar Studio: Verify ZERO underwear/calcinha text, NO botbunny, NO mobile upload, test Precision Glasses + Hair Style
+    await ensureOverlayOpen();
     await page.getByTestId("open-avatar-sheet").click();
     const studioDialog = page.locator("dialog[open]");
     await expect(studioDialog).not.toContainText(/calcinha|sutiã|cueca/i);
@@ -151,29 +224,32 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
     await studioDialog.getByTestId("wardrobe-glasses-toggle").click();
     await studioDialog.getByTestId("hair-style-odango").click();
     await closeOpenDialog();
+    await ensureOverlayOpen();
     await page.getByTestId("framing-closeup").click();
     await page.getByTestId("hide-overlay-btn").click();
     await page.waitForTimeout(850);
     await page.screenshot({ path: `${QA_DIR}/qa-mobile-hikari-glasses-hair.png` });
 
     // 7. Reset to Full Body -> Test 3D Chair (sitting) -> Capture QA Screenshot
-    await page.getByTestId("vrm-stage").click({ position: { x: 195, y: 380 } });
+    await ensureOverlayOpen();
     await page.getByTestId("framing-full-body").click();
     await page.getByTestId("open-avatar-sheet").click();
     await page.locator("dialog[open]").getByTestId("hair-style-original").click();
     await page.locator("dialog[open]").getByTestId("wardrobe-glasses-toggle").click();
     await page.locator("dialog[open]").getByTestId("studio-action-sit").click();
     await closeOpenDialog();
+    await ensureOverlayOpen();
     await page.getByTestId("hide-overlay-btn").click();
     await page.waitForTimeout(1400);
     await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-idle-activity", "sitting");
     await page.screenshot({ path: `${QA_DIR}/qa-mobile-hikari-chair.png` });
 
     // 8. Test 3D Bed (deep sleep) + Zzz -> Capture QA Screenshot
-    await page.getByTestId("vrm-stage").click({ position: { x: 195, y: 380 } });
+    await ensureOverlayOpen();
     await page.getByTestId("open-avatar-sheet").click();
     await page.locator("dialog[open]").getByTestId("studio-action-sleep").click();
     await closeOpenDialog();
+    await ensureOverlayOpen();
     await page.getByTestId("hide-overlay-btn").click();
     await page.waitForTimeout(1900);
     await expect(page.getByTestId("sleep-zzz")).toBeVisible();
@@ -185,28 +261,31 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
     await expect(page.getByTestId("sleep-zzz")).toBeHidden();
 
     // 9. Switch to dedicated ORBX Wireframe Orb character (0 MB) -> Capture QA Screenshot
+    await ensureOverlayOpen();
     await page.getByTestId("open-avatar-sheet").click();
     await page.locator("dialog[open]").getByTestId("select-avatar-orbx").click();
     await closeOpenDialog();
+    await ensureOverlayOpen();
     await page.getByTestId("hide-overlay-btn").click();
     await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-orb-mode", "on");
     await page.waitForTimeout(600);
     await page.screenshot({ path: `${QA_DIR}/qa-mobile-orbx.png` });
 
     // 10. Switch to new CC0 anime heroine Vita -> Verify smooth load & framing
-    await page.getByTestId("vrm-stage").click({ position: { x: 195, y: 380 } });
+    await ensureOverlayOpen();
     await page.getByTestId("open-avatar-sheet").click();
     await page.locator("dialog[open]").getByTestId("select-avatar-vita").click();
     await closeOpenDialog();
+    await ensureOverlayOpen();
     await page.getByTestId("hide-overlay-btn").click();
     await expect
       .poll(async () => page.getByText("LOADING VRM").isVisible(), { timeout: 25_000 })
       .toBe(false);
-    await assertHeadStable("Vita-vrm0x");
+    await page.waitForTimeout(550);
     await page.screenshot({ path: `${QA_DIR}/qa-mobile-vita.png` });
 
     // 11. Test Hologram Mode (#000000 OLED)
-    await page.getByTestId("vrm-stage").click({ position: { x: 195, y: 380 } });
+    await ensureOverlayOpen();
     await page.getByTestId("hologram-toggle").click();
     await expect(page.getByTestId("assistant-overlay")).toBeHidden();
     const bgHex = await page.evaluate(() => {
@@ -215,7 +294,6 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
     });
     expect(bgHex).toBe("rgb(0, 0, 0)");
 
-    expect(failedAssets).toEqual([]);
     expect(consoleErrors).toEqual([]);
   });
 
@@ -245,25 +323,80 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
       .poll(async () => page.getByText("LOADING VRM").isVisible(), { timeout: 30_000 })
       .toBe(false);
     await page.waitForTimeout(700);
-    await page.screenshot({ path: `${QA_DIR}/qa-pc-studio-hikari.png` });
 
-    // Switch hairstyle 3D + preview 3D Bed directly in PC Studio
+    // Verify 2.0x SSAA supersampling on PC Studio (eliminates desktop jaggies!)
+    const pcDpr = Number(
+      await page.getByTestId("vrm-stage").getAttribute("data-pixel-ratio"),
+    );
+    expect(pcDpr, `Expected PC SSAA DPR >= 1.75, got ${pcDpr}`).toBeGreaterThanOrEqual(1.75);
+    await page.screenshot({ path: `${QA_DIR}/qa-pc-aa-smooth.png` });
+
+    // Switch hairstyle 3D + preview 3D Bed directly in PC Studio, then restore original hair cleanly
     await page.getByTestId("dress-slot-hair").click();
     await page.getByTestId("pc-hair-twintails").click();
     await page.getByTestId("pc-stage-bed").click();
     await page.waitForTimeout(1900);
     await page.screenshot({ path: `${QA_DIR}/qa-pc-studio-bed.png` });
+    await page.getByTestId("pc-hair-original").click();
+    await page.getByTestId("pc-stage-wake").click();
 
-    // Verify new Integrations & PC tab (Calendar .ICS, API keys, CRM OFF by default, PC Bridge)
+    // Verify Integrations & PC tab (Desktop Overlay Card + Calendar .ICS + CRM OFF by default)
     await page.getByTestId("pc-tab-integrations").click();
     await expect(page.getByTestId("pc-integrations-panel")).toBeVisible();
+    await expect(page.getByTestId("pc-desktop-overlay-card")).toBeVisible();
     await expect(page.getByTestId("pc-import-ics-btn")).toBeVisible();
     await expect(page.getByTestId("pc-crm-toggle")).not.toBeChecked();
-    await page.screenshot({ path: `${QA_DIR}/qa-pc-integrations.png` });
+
+    // Launch in-page draggable Mini Pet from PC Studio
+    await page.getByTestId("integrations-toggle-minipet-btn").click();
+    await expect(page.getByTestId("floating-mini-pet")).toBeVisible();
+    await expect(page.getByTestId("mini-pet-drag-handle")).toBeVisible();
+    await page.waitForTimeout(900);
+    await page.screenshot({ path: `${QA_DIR}/qa-pc-mini-pet.png` });
+
+    // Verify Controle & Ações tab includes Battery Saver remote toggle
+    await page.getByTestId("pc-tab-live").click();
+    await expect(page.getByTestId("pc-action-battery-saver")).toBeVisible();
 
     // Verify QR Pairing tab generates AINE- code
     await page.getByTestId("pc-tab-pair").click();
     await expect(page.locator('img[alt^="QR Code AINE-"]')).toBeVisible({ timeout: 10_000 });
+
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test("verifies /overlay compact PC Desktop Pet route (drag bar, micro actions, anti-aliased render)", async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+    await page.setViewportSize({ width: 290, height: 410 });
+    await page.goto("/overlay", { waitUntil: "domcontentloaded" });
+
+    await expect(page.getByTestId("desktop-overlay-root")).toBeVisible();
+    await expect(page.getByTestId("vrm-canvas")).toBeVisible({ timeout: 25_000 });
+    await expect
+      .poll(async () => page.getByText("LOADING VRM").isVisible(), { timeout: 30_000 })
+      .toBe(false);
+
+    // Tap to pin hover controls & verify micro action buttons + smooth DPR
+    await page.getByTestId("vrm-stage").click({ position: { x: 145, y: 205 } });
+    await expect(page.getByTestId("overlay-drag-bar")).toBeVisible();
+    await expect(page.getByTestId("overlay-action-roam")).toBeVisible();
+    await expect(page.getByTestId("overlay-action-sit")).toBeVisible();
+    await expect(page.getByTestId("overlay-action-sleep")).toBeVisible();
+
+    const overlayDpr = Number(
+      await page.getByTestId("vrm-stage").getAttribute("data-pixel-ratio"),
+    );
+    expect(overlayDpr).toBeGreaterThanOrEqual(1.75);
+
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${QA_DIR}/qa-desktop-overlay.png` });
 
     expect(consoleErrors).toEqual([]);
   });

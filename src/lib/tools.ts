@@ -286,6 +286,7 @@ export const COMPANION_TOOL_SCHEMAS = [
             enum: ["camera", "sensors", "off"],
           },
           alwaysOnVoice: { type: "boolean" },
+          batterySaverMode: { type: "boolean" },
           fullscreen: { type: "boolean" },
           hideOverlay: { type: "boolean" },
           triggerAction: {
@@ -757,6 +758,7 @@ export async function executeCompanionTool(
           command.trackingMode = args.trackingMode as PresenceTrackingMode;
         }
         if (typeof args.alwaysOnVoice === "boolean") command.alwaysOnVoice = args.alwaysOnVoice;
+        if (typeof args.batterySaverMode === "boolean") command.batterySaverMode = args.batterySaverMode;
         if (typeof args.fullscreen === "boolean") command.fullscreen = args.fullscreen;
         if (typeof args.hideOverlay === "boolean") command.hideOverlay = args.hideOverlay;
         if (

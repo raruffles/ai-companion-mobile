@@ -257,6 +257,7 @@ export interface CompanionSettings {
   showSubtitles: boolean;
   showAmbientClock: boolean;
   lowPowerGraphics: boolean;
+  batterySaverMode: boolean;
   autoFullscreen: boolean;
   appearance: AvatarAppearanceConfig;
   wardrobe: WardrobeConfig;
@@ -358,6 +359,7 @@ export interface CompanionControlCommand {
   idleLifeEnabled?: boolean;
   sleepAfterSec?: number;
   showAmbientClock?: boolean;
+  batterySaverMode?: boolean;
 }
 
 export interface DeviceActionRequest {
@@ -420,6 +422,7 @@ export interface SyncSnapshotPayload {
     ambientSound?: AmbientSoundId;
     gamingMode?: boolean;
     showAmbientClock?: boolean;
+    batterySaverMode?: boolean;
     appearance: AvatarAppearanceConfig;
     wardrobe?: WardrobeConfig;
     idleLife?: IdleLifeConfig;

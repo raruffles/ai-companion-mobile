@@ -6,6 +6,7 @@ import QRCode from "qrcode";
 import {
   Armchair,
   ArrowsClockwise,
+  BatteryCharging,
   Bed,
   Brain,
   CalendarPlus,
@@ -23,6 +24,7 @@ import {
   Moon,
   PaperPlaneTilt,
   PersonSimpleWalk,
+  PictureInPicture,
   Plug,
   PlugsConnected,
   Plus,
@@ -81,8 +83,13 @@ import {
   upsertMemory,
 } from "@/lib/storage";
 import { useCompanionSync, type LiveCompanionStatus } from "@/hooks/useCompanionSync";
+import { FloatingMiniPetWidget } from "./FloatingMiniPetWidget";
 import { PcDressUpStudio } from "./PcDressUpStudio";
 import { PcIntegrationsPanel } from "./PcIntegrationsPanel";
+
+interface DocumentPiPWindowApi {
+  requestWindow: (opts?: { width?: number; height?: number }) => Promise<Window>;
+}
 
 type PcTab = "wardrobe" | "integrations" | "live" | "history" | "memory" | "pair";
 
@@ -118,6 +125,8 @@ export function PcControllerClient() {
   const [draftRoom, setDraftRoom] = useState<string | null>(null);
   const [qrUrl, setQrUrl] = useState("");
   const [copiedLink, setCopiedLink] = useState(false);
+  const [miniPetOpen, setMiniPetOpen] = useState(false);
+  const pipWindowRef = useRef<Window | null>(null);
 
   const settingsRef = useRef(settings);
   const avatarsRef = useRef<AvatarEntry[]>(BUILTIN_AVATARS);
@@ -301,6 +310,7 @@ export function PcControllerClient() {
       brightnessSet: cur.screenBrightness,
       ambientSound: cur.ambientSound,
       gamingMode: cur.gamingMode,
+      batterySaverMode: cur.batterySaverMode,
       wardrobePatch: cur.wardrobe,
       trackingMode: cur.idleLife.trackingMode,
       idleLifeEnabled: cur.idleLife.enabled,
@@ -373,6 +383,52 @@ export function PcControllerClient() {
     a.download = "aine-agenda.ics";
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleLaunchDesktopOverlay = async () => {
+    if (typeof window === "undefined") return;
+    const overlayPath = settingsRef.current.sync.roomCode
+      ? `/overlay?pip=1&pair=${encodeURIComponent(settingsRef.current.sync.roomCode)}`
+      : "/overlay?pip=1";
+
+    const docPip = (window as unknown as { documentPictureInPicture?: DocumentPiPWindowApi })
+      .documentPictureInPicture;
+
+    if (docPip && typeof docPip.requestWindow === "function") {
+      try {
+        if (pipWindowRef.current && !pipWindowRef.current.closed) {
+          pipWindowRef.current.focus();
+          return;
+        }
+        const pipWin = await docPip.requestWindow({ width: 285, height: 395 });
+        pipWindowRef.current = pipWin;
+        pipWin.document.title = `${displayName} • Pet na Tela`;
+        pipWin.document.documentElement.style.height = "100%";
+        pipWin.document.body.style.margin = "0";
+        pipWin.document.body.style.height = "100%";
+        pipWin.document.body.style.overflow = "hidden";
+        pipWin.document.body.style.background = "#06070A";
+
+        const iframe = pipWin.document.createElement("iframe");
+        iframe.src = `${window.location.origin}${overlayPath}`;
+        iframe.title = `${displayName} Desktop Pet`;
+        iframe.allow = "autoplay; microphone";
+        iframe.style.border = "0";
+        iframe.style.width = "100%";
+        iframe.style.height = "100%";
+        iframe.style.display = "block";
+        pipWin.document.body.appendChild(iframe);
+
+        setMiniPetOpen(false);
+        showToast(`✨ ${displayName} flutuando sempre no topo da tela!`);
+        return;
+      } catch {
+        // Fallback to draggable mini-pet below
+      }
+    }
+
+    setMiniPetOpen(true);
+    showToast(`🐾 Mini Pet arrastável ativado! Para janela sobre apps, use Chrome/Edge ou scripts/desktop_overlay.py.`);
   };
 
   const activeAvatar =
@@ -449,6 +505,16 @@ export function PcControllerClient() {
                     : "Aguardando pareamento"}
               </span>
             </div>
+
+            <button
+              type="button"
+              data-testid="pc-launch-overlay-btn"
+              onClick={() => void handleLaunchDesktopOverlay()}
+              className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-cyan-400/45 bg-cyan-500/15 px-3 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/25 active:scale-[0.98]"
+            >
+              <PictureInPicture size={15} weight="duotone" />
+              <span>Pet na Tela PC</span>
+            </button>
 
             <button
               type="button"
@@ -568,6 +634,8 @@ export function PcControllerClient() {
               await refreshLocal();
               await pushNow();
             }}
+            onLaunchDesktopOverlay={() => void handleLaunchDesktopOverlay()}
+            onToggleMiniPet={() => setMiniPetOpen((v) => !v)}
             onShowToast={showToast}
           />
         )}
@@ -649,13 +717,35 @@ export function PcControllerClient() {
                 <button
                   type="button"
                   onClick={() => dispatchRemoteControl({ gamingMode: !settings.gamingMode })}
-                  className={`col-span-2 flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border text-xs font-medium sm:col-span-3 ${
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border text-xs font-medium ${
                     settings.gamingMode
                       ? "border-emerald-400 bg-emerald-400 text-zinc-950 font-semibold"
                       : "border-white/15 bg-white/5 text-zinc-200"
                   }`}
                 >
                   <GameController size={16} /> {settings.gamingMode ? "Gamer ON" : "Modo Gamer"}
+                </button>
+                <button
+                  type="button"
+                  data-testid="pc-action-battery-saver"
+                  aria-pressed={settings.batterySaverMode}
+                  onClick={() =>
+                    dispatchRemoteControl({ batterySaverMode: !settings.batterySaverMode })
+                  }
+                  className={`col-span-1 sm:col-span-2 flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border text-xs font-medium ${
+                    settings.batterySaverMode
+                      ? "border-emerald-400 bg-emerald-500/25 text-emerald-100 font-semibold"
+                      : "border-white/15 bg-white/5 text-zinc-200"
+                  }`}
+                >
+                  <BatteryCharging
+                    size={16}
+                    weight={settings.batterySaverMode ? "fill" : "duotone"}
+                    className="text-emerald-300"
+                  />
+                  <span>
+                    {settings.batterySaverMode ? "Eco Bateria ON (Celular)" : "Eco Bateria (Celular)"}
+                  </span>
                 </button>
               </div>
 
@@ -1273,6 +1363,16 @@ export function PcControllerClient() {
           </div>
         )}
       </main>
+
+      {miniPetOpen && (
+        <FloatingMiniPetWidget
+          settings={settings}
+          activeAvatar={activeAvatar}
+          displayName={displayName}
+          onPopOutPip={() => void handleLaunchDesktopOverlay()}
+          onClose={() => setMiniPetOpen(false)}
+        />
+      )}
     </div>
   );
 }

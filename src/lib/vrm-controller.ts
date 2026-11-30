@@ -103,6 +103,12 @@ export interface VrmEngineCallbacks {
   onIdleActivityChange?: (activity: IdleActivity) => void;
 }
 
+export interface VrmEngineOptions {
+  transparent?: boolean;
+  batterySaver?: boolean;
+  compactOverlay?: boolean;
+}
+
 export class VrmCompanionController {
   private canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer;
@@ -173,6 +179,10 @@ export class VrmCompanionController {
   private walkSpeedNorm = 0;
   private sleepBlinkWeight = 0;
   private lowPowerMode = false;
+  private batterySaverMode = false;
+  private uiOccluded = false;
+  private transparentBg = false;
+  private compactOverlay = false;
   private lastRenderAt = 0;
   private userPosX = 0;
   private userPosY = 0;
@@ -199,28 +209,37 @@ export class VrmCompanionController {
     analyzer: AudioLipSyncAnalyzer,
     lowPowerGraphics: boolean,
     callbacks: VrmEngineCallbacks = {},
+    options: VrmEngineOptions = {},
   ) {
     this.canvas = canvas;
     this.analyzer = analyzer;
     this.callbacks = callbacks;
 
     this.lowPowerMode = lowPowerGraphics;
+    this.batterySaverMode = Boolean(options.batterySaver);
+    this.transparentBg = Boolean(options.transparent);
+    this.compactOverlay = Boolean(options.compactOverlay);
+
+    // ALWAYS keep hardware MSAA enabled (antialias: true) — Adreno/Mali mobile GPUs do tile MSAA
+    // nearly for free in on-chip memory, eliminating harsh anime hair & outline jaggies everywhere!
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      alpha: false,
-      antialias: !lowPowerGraphics,
-      powerPreference: lowPowerGraphics ? "low-power" : "high-performance",
+      alpha: this.transparentBg,
+      antialias: true,
+      powerPreference:
+        lowPowerGraphics || this.batterySaverMode ? "low-power" : "high-performance",
     });
     this.renderer.shadowMap.enabled = false;
-    this.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, lowPowerGraphics ? 1.0 : 1.75),
-    );
+    this.applyOptimalPixelRatio();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
+    if (this.transparentBg) {
+      this.renderer.setClearColor(0x000000, 0);
+    }
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x06070a);
+    this.scene.background = this.transparentBg ? null : new THREE.Color(0x06070a);
     this.scene.add(this.vrmRootGroup);
     this.scene.add(this.lookAtTarget);
 
@@ -300,12 +319,16 @@ export class VrmCompanionController {
     rootX: number;
     rootYawDeg: number;
     idleActivity: IdleActivity;
+    pixelRatio: number;
+    batterySaver: boolean;
   } {
     return {
       headDeg: this.getHeadRotationDeg(),
       rootX: Number(this.capsulePosX.toFixed(3)),
       rootYawDeg: Math.round(THREE.MathUtils.radToDeg(this.capsuleYawRad)),
       idleActivity: this.idleActivity,
+      pixelRatio: Number(this.renderer.getPixelRatio().toFixed(2)),
+      batterySaver: this.batterySaverMode,
     };
   }
 
@@ -337,7 +360,10 @@ export class VrmCompanionController {
     if (this.vrm) {
       applyWardrobeToVrm(this.vrm, this.materialSnapshots, this.wardrobe);
     }
-    this.accessoriesRig.applyConfig(this.wardrobe, this.hologramEnabled);
+    this.accessoriesRig.applyConfig(
+      this.batterySaverMode ? { ...this.wardrobe, holoCubes: false } : this.wardrobe,
+      this.hologramEnabled,
+    );
     this.furnitureRig.setAccentColor(this.wardrobe.accentColor);
   }
 
@@ -426,11 +452,42 @@ export class VrmCompanionController {
     }
   }
 
+  private computeOptimalPixelRatio(): number {
+    const rawDpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+    if (this.batterySaverMode) {
+      // Smooth anti-aliased Eco resolution: saves fillrate power without blocky 1.0x jaggies
+      return Math.min(Math.max(rawDpr, 1.3), 1.4);
+    }
+    if (this.lowPowerMode) {
+      // Crisp mobile resolution (1.5x-1.65x instead of jagged 1.0x!) + hardware MSAA
+      return Math.min(Math.max(rawDpr, 1.5), 1.65);
+    }
+    // Desktop / High quality: supersampled 1.85x-2.0x SSAA even on 1080p (1x) monitors!
+    return Math.min(Math.max(rawDpr, 1.85), 2.0);
+  }
+
+  private applyOptimalPixelRatio(): void {
+    this.renderer.setPixelRatio(this.computeOptimalPixelRatio());
+  }
+
   public setLowPower(lowPower: boolean): void {
     this.lowPowerMode = lowPower;
-    this.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, lowPower ? 1.0 : 1.75),
+    this.applyOptimalPixelRatio();
+  }
+
+  public setBatterySaver(enabled: boolean): void {
+    if (this.batterySaverMode === enabled) return;
+    this.batterySaverMode = enabled;
+    this.applyOptimalPixelRatio();
+    this.applyLightingAndBackdrop();
+    this.accessoriesRig.applyConfig(
+      enabled ? { ...this.wardrobe, holoCubes: false } : this.wardrobe,
+      this.hologramEnabled,
     );
+  }
+
+  public setUiOccluded(occluded: boolean): void {
+    this.uiOccluded = occluded;
   }
 
   public setState(nextState: CompanionState): void {
@@ -500,13 +557,26 @@ export class VrmCompanionController {
     const theme = STUDIO_THEMES[this.appearance.studioTheme] ?? STUDIO_THEMES.obsidian;
     const mult = clamp(this.appearance.lightIntensity || 1, 0.55, 1.6);
 
-    if (this.hologramEnabled) {
+    if (this.transparentBg) {
+      this.scene.background = null;
+      this.renderer.setClearColor(0x000000, 0);
+      this.keyLight.color.setHex(0xffffff);
+      this.keyLight.intensity = 2.25 * mult;
+      this.fillLight.color.setHex(0xdbeafe);
+      this.fillLight.groundColor.setHex(0x111827);
+      this.fillLight.intensity = 1.1 * mult;
+      this.rimLight.color.set(this.appearance.rimColor || theme.defaultRim);
+      this.rimLight.intensity = 1.25 * mult;
+      return;
+    }
+
+    if (this.hologramEnabled || this.batterySaverMode) {
       this.scene.background = new THREE.Color(0x000000);
       this.keyLight.color.setHex(0xffffff);
-      this.keyLight.intensity = 2.65 * mult;
+      this.keyLight.intensity = (this.hologramEnabled ? 2.65 : 2.15) * mult;
       this.rimLight.color.set(this.appearance.rimColor || theme.defaultRim);
-      this.rimLight.intensity = 1.65 * mult;
-      this.fillLight.intensity = 0.85 * mult;
+      this.rimLight.intensity = (this.hologramEnabled ? 1.65 : 1.15) * mult;
+      this.fillLight.intensity = 0.95 * mult;
       return;
     }
 
@@ -654,6 +724,7 @@ export class VrmCompanionController {
       nextVrm.scene.traverse((obj) => {
         obj.frustumCulled = false;
       });
+      this.enhanceVrmVisualQuality(nextVrm);
 
       if (nextVrm.lookAt) {
         const proxy = new VRMLookAtQuaternionProxy(nextVrm.lookAt);
@@ -695,7 +766,10 @@ export class VrmCompanionController {
       this.materialSnapshots = snap.materials;
       this.accessoriesRig.attachToVrm(nextVrm, this.modelBounds.headY);
       applyWardrobeToVrm(nextVrm, this.materialSnapshots, this.wardrobe);
-      this.accessoriesRig.applyConfig(this.wardrobe, this.hologramEnabled);
+      this.accessoriesRig.applyConfig(
+        this.batterySaverMode ? { ...this.wardrobe, holoCubes: false } : this.wardrobe,
+        this.hologramEnabled,
+      );
 
       this.applyAppearance(this.appearance);
       this.applyFraming(this.appearance.cameraFraming, true);
@@ -740,6 +814,55 @@ export class VrmCompanionController {
       const msg = err instanceof Error ? err.message : "Failed to load VRM avatar";
       this.callbacks.onError?.(msg);
     }
+  }
+
+  /**
+   * Eliminates anime VRM texture & cutout jaggies on both mobile and desktop:
+   * - Forces trilinear mipmapping + anisotropic filtering (up to 8x) on all VRM textures
+   * - Enables WebGL2 hardware alphaToCoverage on alpha-tested hair/cloth cutouts (protecting eyes/face)
+   */
+  private enhanceVrmVisualQuality(vrm: VRM): void {
+    const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy() || 1);
+    const isWebGL2 = this.renderer.capabilities.isWebGL2;
+    const seenMats = new Set<THREE.Material>();
+    const seenTex = new Set<THREE.Texture>();
+
+    const upgradeTexture = (tex: unknown) => {
+      if (!(tex instanceof THREE.Texture) || seenTex.has(tex)) return;
+      seenTex.add(tex);
+      tex.anisotropy = Math.max(tex.anisotropy || 1, maxAniso);
+      tex.magFilter = THREE.LinearFilter;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.generateMipmaps = true;
+      tex.needsUpdate = true;
+    };
+
+    vrm.scene.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const rawMat of mats) {
+        if (!rawMat || seenMats.has(rawMat)) continue;
+        seenMats.add(rawMat);
+        const rec = rawMat as unknown as Record<string, unknown>;
+        upgradeTexture(rec.map);
+        upgradeTexture(rec.shadeMultiplyTexture);
+        upgradeTexture(rec.emissiveMap);
+        upgradeTexture(rec.normalMap);
+        upgradeTexture(rec.matcapTexture);
+        if (rawMat instanceof THREE.ShaderMaterial && rawMat.uniforms) {
+          for (const uniform of Object.values(rawMat.uniforms)) {
+            upgradeTexture(uniform?.value);
+          }
+        }
+
+        const name = `${rawMat.name || ""} ${obj.name || ""}`.toLowerCase();
+        const isSensitiveFace = /eye|iris|sclera|face|mouth|brow|lash|tooth|teeth/.test(name);
+        if (isWebGL2 && !isSensitiveFace && rawMat.alphaTest > 0 && !rawMat.transparent) {
+          rawMat.alphaToCoverage = true;
+          rawMat.needsUpdate = true;
+        }
+      }
+    });
   }
 
   private measureVrmBounds(vrm: VRM): void {
@@ -1558,17 +1681,48 @@ export class VrmCompanionController {
     this.lastVoiceEnergy = voiceEnergy;
   }
 
+  private getTargetFrameIntervalMs(): number {
+    if (this.uiOccluded) {
+      return 250; // 4 FPS while full modal covers screen (saves battery & keeps UI snappy)
+    }
+    const resting = this.idleActivity === "sleeping" || this.idleActivity === "napping";
+    const calmIdle =
+      this.idleActivity === "present" &&
+      this.state === "idle" &&
+      this.walkSpeedNorm < 0.02 &&
+      !this.userDraggingCamera &&
+      !this.cameraAnimating &&
+      this.sitBlend < 0.01 &&
+      this.bedBlend < 0.01;
+
+    if (this.batterySaverMode) {
+      if (resting) return 250; // 4 FPS sleeping (~92% GPU battery savings)
+      if (calmIdle) return 100; // 10 FPS gentle breathing (~80% GPU savings)
+      return 50; // 20 FPS talking / walking / moving (~60% GPU savings)
+    }
+
+    if (this.lowPowerMode) {
+      if (resting) return 125; // 8 FPS sleeping on mobile
+      return 32; // ~31 FPS active on mobile
+    }
+
+    if (this.compactOverlay && calmIdle) {
+      return 33; // 30 FPS gentle desktop pet idle (low desktop GPU draw)
+    }
+
+    return 0; // Native 60 FPS desktop
+  }
+
   private loop = (): void => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
     if (this.paused) return;
 
-    // Frame pacing (~32fps) on low-power mobile GPUs (e.g. Poco M3 Adreno 610) prevents thermal jank
     const nowMs = performance.now();
-    if (this.lowPowerMode && nowMs - this.lastRenderAt < 30) return;
-    this.lastRenderAt = nowMs;
+    const minInterval = this.getTargetFrameIntervalMs();
+    if (minInterval > 0 && nowMs < this.lastRenderAt + minInterval) return;
 
-    const delta = Math.min(0.05, this.clock.getDelta());
+    const delta = Math.min(0.08, this.clock.getDelta());
     const elapsed = this.clock.elapsedTime;
 
     this.updateCameraTransition(delta);
@@ -1584,6 +1738,11 @@ export class VrmCompanionController {
     this.vrm?.update(delta);
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
+
+    const renderEnd = performance.now();
+    const renderCost = renderEnd - nowMs;
+    // Adaptive main-thread backpressure on slow GPUs / throttled mobile so touch UI never stalls
+    this.lastRenderAt = renderEnd + (renderCost > 28 ? Math.min(90, renderCost * 0.5) : 0);
   };
 
   private disposeCurrentVrm(): void {

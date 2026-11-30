@@ -38,6 +38,10 @@ interface VrmStageProps {
   wardrobe: WardrobeConfig;
   idleLife: IdleLifeConfig;
   lowPowerGraphics: boolean;
+  batterySaverMode?: boolean;
+  uiOccluded?: boolean;
+  transparentBackground?: boolean;
+  compactOverlay?: boolean;
   musicReactive: boolean;
   hologram: HologramConfig;
   onSingleTap: () => void;
@@ -62,6 +66,10 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
     wardrobe,
     idleLife,
     lowPowerGraphics,
+    batterySaverMode = false,
+    uiOccluded = false,
+    transparentBackground = false,
+    compactOverlay = false,
     musicReactive,
     hologram,
     onSingleTap,
@@ -89,6 +97,11 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
   });
   const activeUrlRef = useRef(avatarUrl);
   const initialLowPowerRef = useRef(lowPowerGraphics);
+  const initialOptionsRef = useRef({
+    transparent: transparentBackground,
+    batterySaver: batterySaverMode,
+    compactOverlay,
+  });
 
   useEffect(() => {
     callbacksRef.current = {
@@ -121,20 +134,26 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
     const container = containerRef.current;
     if (!canvas || !container) return;
 
-    const ctrl = new VrmCompanionController(canvas, analyzer, initialLowPowerRef.current, {
-      onLoaded: (meta) => {
-        setLoadedUrl(activeUrlRef.current);
-        callbacksRef.current.onAvatarReady(meta);
+    const ctrl = new VrmCompanionController(
+      canvas,
+      analyzer,
+      initialLowPowerRef.current,
+      {
+        onLoaded: (meta) => {
+          setLoadedUrl(activeUrlRef.current);
+          callbacksRef.current.onAvatarReady(meta);
+        },
+        onError: (msg) => {
+          setLoadedUrl(activeUrlRef.current);
+          callbacksRef.current.onAvatarError(msg);
+        },
+        onIdleActivityChange: (act) => {
+          setIdleActivity(act);
+          callbacksRef.current.onIdleActivityChange?.(act);
+        },
       },
-      onError: (msg) => {
-        setLoadedUrl(activeUrlRef.current);
-        callbacksRef.current.onAvatarError(msg);
-      },
-      onIdleActivityChange: (act) => {
-        setIdleActivity(act);
-        callbacksRef.current.onIdleActivityChange?.(act);
-      },
-    });
+      initialOptionsRef.current,
+    );
     controllerRef.current = ctrl;
 
     const tracker = new PresenceTracker({
@@ -154,6 +173,8 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
       container.dataset.rootX = String(tel.rootX);
       container.dataset.rootYaw = String(tel.rootYawDeg);
       container.dataset.idleActivity = tel.idleActivity;
+      container.dataset.pixelRatio = String(tel.pixelRatio);
+      container.dataset.batterySaver = tel.batterySaver ? "on" : "off";
     }, 200);
 
     const handleVisibility = () => {
@@ -183,6 +204,14 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
   useEffect(() => {
     controllerRef.current?.setLowPower(lowPowerGraphics);
   }, [lowPowerGraphics]);
+
+  useEffect(() => {
+    controllerRef.current?.setBatterySaver(batterySaverMode);
+  }, [batterySaverMode]);
+
+  useEffect(() => {
+    controllerRef.current?.setUiOccluded(uiOccluded);
+  }, [uiOccluded]);
 
   useEffect(() => {
     controllerRef.current?.setMusicReactive(musicReactive);
@@ -237,8 +266,13 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
       data-wardrobe-preset={wardrobe.preset}
       data-orb-mode={isOrb ? "on" : "off"}
       data-tracking-mode={idleLife.trackingMode}
+      data-battery-saver={batterySaverMode ? "on" : "off"}
       style={{
-        backgroundColor: hologram.enabled ? "#000000" : theme.cssBg,
+        backgroundColor: transparentBackground
+          ? "transparent"
+          : hologram.enabled || batterySaverMode
+            ? "#000000"
+            : theme.cssBg,
       }}
       className="relative h-full w-full overflow-hidden select-none touch-none"
       onPointerDown={(e) => {
@@ -251,7 +285,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
         if (!down) return;
         const dist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
         const duration = performance.now() - down.at;
-        if (dist > 10 || duration > 450) {
+        if (dist > 12 || duration > 700) {
           return;
         }
 
@@ -270,7 +304,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
         onSingleTap();
       }}
     >
-      {!hologram.enabled && theme.glowGradient !== "none" && (
+      {!transparentBackground && !hologram.enabled && !batterySaverMode && theme.glowGradient !== "none" && (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 transition-opacity duration-500"
@@ -279,7 +313,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
       )}
 
       {/* Subtle bottom base ambient LED glow ONLY (top edge removed for clean max headroom) */}
-      {!hologram.enabled && wardrobe.capsuleFrame && (
+      {!transparentBackground && !hologram.enabled && wardrobe.capsuleFrame && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10">
           <div
             className="absolute inset-x-10 bottom-0 h-[3px] rounded-full opacity-75 blur-[1px]"

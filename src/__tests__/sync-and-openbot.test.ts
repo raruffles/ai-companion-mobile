@@ -126,6 +126,18 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     expect(rain.toolCall?.name).toBe("control_companion");
     expect(rain.toolCall?.arguments.ambientSound).toBe("rain");
 
+    const ecoOn = decideDemoResponse("Ativar modo economia de bateria", "openbot", "pt-BR");
+    expect(ecoOn.toolCall?.name).toBe("control_companion");
+    expect(ecoOn.toolCall?.arguments.batterySaverMode).toBe(true);
+
+    const ecoLow = decideDemoResponse("Modo baixo consumo", "openbot", "pt-BR");
+    expect(ecoLow.toolCall?.name).toBe("control_companion");
+    expect(ecoLow.toolCall?.arguments.batterySaverMode).toBe(true);
+
+    const ecoOff = decideDemoResponse("Desativar economia de bateria", "openbot", "pt-BR");
+    expect(ecoOff.toolCall?.name).toBe("control_companion");
+    expect(ecoOff.toolCall?.arguments.batterySaverMode).toBe(false);
+
     const schedule = decideDemoResponse("Agendar dentista amanhã às 14:30", "openbot", "pt-BR");
     expect(schedule.toolCall?.name).toBe("manage_agenda");
     expect(schedule.toolCall?.arguments.action).toBe("add");
@@ -153,6 +165,12 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     expect(gamer.nextSettings.gamingMode).toBe(true);
     expect(gamer.nextSettings.personaId).toBe("gamer");
     expect(gamer.nextSettings.appearance.studioTheme).toBe("emerald");
+
+    const eco = applyCompanionControlCommand(base, { batterySaverMode: true }, BUILTIN_AVATARS);
+    expect(eco.nextSettings.batterySaverMode).toBe(true);
+    expect(eco.nextSettings.idleLife.trackingMode).toBe("off");
+    expect(eco.nextSettings.appearance.studioTheme).toBe("void");
+    expect(base.batterySaverMode).toBe(false);
 
     // Full Apply & Sync payload from /pc must preserve explicit theme/rim/voice/name without clobbering
     const fullSync = applyCompanionControlCommand(

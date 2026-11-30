@@ -244,6 +244,25 @@ export function applyCompanionControlCommand(
     appearanceChanged = true;
   }
 
+  if (typeof cmd.batterySaverMode === "boolean") {
+    next = {
+      ...next,
+      batterySaverMode: cmd.batterySaverMode,
+      idleLife: {
+        ...next.idleLife,
+        trackingMode: cmd.batterySaverMode ? "off" : next.idleLife.trackingMode,
+      },
+      appearance: {
+        ...next.appearance,
+        studioTheme: cmd.batterySaverMode ? "void" : next.appearance.studioTheme,
+      },
+    };
+    appearanceChanged = true;
+    hudFeedback = cmd.batterySaverMode
+      ? "🔋 Economia de Bateria ON (FPS adaptativo + OLED)"
+      : "⚡ Economia de Bateria OFF (Máxima Fluidez)";
+  }
+
   if (cmd.trackingMode) {
     next = {
       ...next,
