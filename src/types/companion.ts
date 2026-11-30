@@ -47,6 +47,10 @@ export type IdleActivity =
   | "present"
   | "roaming"
   | "sitting"
+  | "gaming_pc"
+  | "sign_talk"
+  | "tapping_glass"
+  | "pouting"
   | "stretching"
   | "curious"
   | "napping"
@@ -57,9 +61,15 @@ export type IdleActionCommand =
   | "nap"
   | "sleep"
   | "sit"
+  | "gaming_pc"
+  | "sign"
+  | "tap_glass"
+  | "pout"
   | "roam"
   | "stretch"
   | "wave";
+
+export type IdlePersonalityMode = "proactive" | "chill";
 
 export type AvatarGender = "female" | "male" | "orb";
 
@@ -69,6 +79,24 @@ export type HairStyleId =
   | "ponytail"
   | "odango"
   | "crown-braid";
+
+export type OutfitStyleId =
+  | "original"
+  | "sakura-dress"
+  | "denim-casual"
+  | "academy-plaid"
+  | "street-neon"
+  | "gothic-lace"
+  | "cyber-idol"
+  | "cozy-knit";
+
+export type FabricPatternId =
+  | "solid"
+  | "plaid"
+  | "denim"
+  | "lace"
+  | "floral"
+  | "cyber-grid";
 
 export type OutfitPresetId =
   | "original"
@@ -81,6 +109,8 @@ export type OutfitPresetId =
 
 export interface WardrobeConfig {
   preset: OutfitPresetId;
+  outfitStyle: OutfitStyleId;
+  fabricPattern: FabricPatternId;
   hairStyle: HairStyleId;
   topColor: string;
   bottomColor: string;
@@ -102,6 +132,7 @@ export interface WardrobeConfig {
 
 export interface IdleLifeConfig {
   enabled: boolean;
+  idlePersonality: IdlePersonalityMode;
   napAfterSec: number;
   sleepAfterSec: number;
   trackingMode: PresenceTrackingMode;
@@ -252,6 +283,7 @@ export interface CompanionSettings {
   kokoroUrl: string;
   sttProvider: STTProviderId;
   alwaysOnVoice: boolean;
+  wakeWordEnabled: boolean;
   continuousListening: boolean;
   musicReactive: boolean;
   showSubtitles: boolean;
@@ -338,6 +370,7 @@ export interface CompanionControlCommand {
   rimColor?: string;
   openPanel?: CompanionPanelId;
   alwaysOnVoice?: boolean;
+  wakeWordEnabled?: boolean;
   fullscreen?: boolean;
   hideOverlay?: boolean;
   triggerAction?: VrmaClipId;
@@ -353,8 +386,10 @@ export interface CompanionControlCommand {
   ambientSound?: AmbientSoundId;
   gamingMode?: boolean;
   wardrobePreset?: OutfitPresetId;
+  outfitStyle?: OutfitStyleId;
   wardrobePatch?: Partial<WardrobeConfig>;
   idleAction?: IdleActionCommand;
+  idlePersonality?: IdlePersonalityMode;
   trackingMode?: PresenceTrackingMode;
   idleLifeEnabled?: boolean;
   sleepAfterSec?: number;
@@ -423,6 +458,7 @@ export interface SyncSnapshotPayload {
     gamingMode?: boolean;
     showAmbientClock?: boolean;
     batterySaverMode?: boolean;
+    wakeWordEnabled?: boolean;
     appearance: AvatarAppearanceConfig;
     wardrobe?: WardrobeConfig;
     idleLife?: IdleLifeConfig;

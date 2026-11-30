@@ -101,7 +101,7 @@ export function getTodayIsoDate(): string {
   return `${y}-${m}-${day}`;
 }
 
-export const SETTINGS_VERSION = 4;
+export const SETTINGS_VERSION = 5;
 
 export const DEFAULT_SETTINGS: CompanionSettings = {
   settingsVersion: SETTINGS_VERSION,
@@ -129,6 +129,7 @@ export const DEFAULT_SETTINGS: CompanionSettings = {
   kokoroUrl: "http://127.0.0.1:8880/v1/audio/speech",
   sttProvider: "webspeech",
   alwaysOnVoice: true,
+  wakeWordEnabled: false,
   continuousListening: true,
   musicReactive: false,
   showSubtitles: true,
@@ -316,6 +317,10 @@ export function loadSettings(): CompanionSettings {
         typeof parsed.batterySaverMode === "boolean"
           ? parsed.batterySaverMode
           : DEFAULT_SETTINGS.batterySaverMode,
+      wakeWordEnabled:
+        typeof parsed.wakeWordEnabled === "boolean"
+          ? parsed.wakeWordEnabled
+          : DEFAULT_SETTINGS.wakeWordEnabled,
       apiKeys: {
         ...DEFAULT_SETTINGS.apiKeys,
         ...(parsed.apiKeys ?? {}),

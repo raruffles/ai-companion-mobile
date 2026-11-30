@@ -13,9 +13,12 @@ import {
 } from "@phosphor-icons/react";
 import type { LanguageCode, WardrobeConfig } from "@/types/companion";
 import {
+  applyOutfitStyle,
   applyWardrobePreset,
+  FABRIC_PATTERN_OPTIONS,
   HAIR_STYLE_OPTIONS,
   OUTFIT_PRESETS,
+  OUTFIT_STYLE_OPTIONS,
   WARDROBE_COLOR_SWATCHES,
 } from "@/lib/wardrobe";
 
@@ -52,6 +55,63 @@ export function WardrobePanel({
 
   return (
     <div className="space-y-4">
+      {/* Curated Zero-Overlap Boutique Outfits & Fabric Patterns */}
+      <div className="space-y-2.5 rounded-2xl border border-pink-400/20 bg-pink-500/[0.04] p-3">
+        <div className="flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-pink-300">
+          <TShirt size={14} weight="duotone" />
+          <span>{isPt ? "Roupas & Estilos (Sem Sobreposição)" : "Outfits & Styles"}</span>
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {OUTFIT_STYLE_OPTIONS.map((style) => {
+            const active = (wardrobe.outfitStyle ?? "original") === style.id;
+            return (
+              <button
+                key={style.id}
+                type="button"
+                data-testid={`outfit-style-${style.id}`}
+                onClick={() => onChange(applyOutfitStyle(wardrobe, style.id))}
+                className={`flex min-h-[44px] flex-col items-start justify-center rounded-xl border px-2.5 py-1.5 text-left transition active:scale-[0.98] ${
+                  active
+                    ? "border-pink-400/75 bg-pink-500/20 text-pink-100"
+                    : "border-white/10 bg-black/35 text-zinc-200"
+                }`}
+              >
+                <span className="flex items-center gap-1.5 text-xs font-semibold">
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
+                    style={{ backgroundColor: style.swatch }}
+                  />
+                  <span className="truncate">{style.label[language]}</span>
+                </span>
+                <span className="line-clamp-1 text-[10px] text-zinc-400">
+                  {style.hint[language]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {FABRIC_PATTERN_OPTIONS.map((pat) => {
+            const active = (wardrobe.fabricPattern ?? "solid") === pat.id;
+            return (
+              <button
+                key={pat.id}
+                type="button"
+                data-testid={`fabric-pattern-${pat.id}`}
+                onClick={() => update({ fabricPattern: pat.id })}
+                className={`min-h-[30px] rounded-lg border px-2.5 text-[11px] font-medium ${
+                  active
+                    ? "border-cyan-400/70 bg-cyan-400/20 text-cyan-100"
+                    : "border-white/10 bg-black/30 text-zinc-300"
+                }`}
+              >
+                {pat.label[language]}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Native-Outfit Color Presets */}
       <div>
         <div className="mb-2 flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-zinc-400">

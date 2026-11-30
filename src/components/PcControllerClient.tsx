@@ -311,6 +311,8 @@ export function PcControllerClient() {
       ambientSound: cur.ambientSound,
       gamingMode: cur.gamingMode,
       batterySaverMode: cur.batterySaverMode,
+      wakeWordEnabled: cur.wakeWordEnabled,
+      idlePersonality: cur.idleLife.idlePersonality,
       wardrobePatch: cur.wardrobe,
       trackingMode: cur.idleLife.trackingMode,
       idleLifeEnabled: cur.idleLife.enabled,
@@ -677,6 +679,38 @@ export function PcControllerClient() {
                 </button>
                 <button
                   type="button"
+                  data-testid="pc-action-gaming-pc"
+                  onClick={() => dispatchRemoteControl({ idleAction: "gaming_pc" })}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-cyan-400/40 bg-cyan-400/15 text-xs font-medium text-cyan-100"
+                >
+                  <Desktop size={16} /> PC Gamer
+                </button>
+                <button
+                  type="button"
+                  data-testid="pc-action-sign"
+                  onClick={() => dispatchRemoteControl({ idleAction: "sign" })}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-emerald-400/35 bg-emerald-400/15 text-xs font-medium text-emerald-100"
+                >
+                  💬 Plaquinha
+                </button>
+                <button
+                  type="button"
+                  data-testid="pc-action-tap"
+                  onClick={() => dispatchRemoteControl({ idleAction: "tap_glass" })}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-amber-400/35 bg-amber-400/15 text-xs font-medium text-amber-100"
+                >
+                  👆 Toquinho Tela
+                </button>
+                <button
+                  type="button"
+                  data-testid="pc-action-pout"
+                  onClick={() => dispatchRemoteControl({ idleAction: "pout" })}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-rose-400/35 bg-rose-400/15 text-xs font-medium text-rose-100"
+                >
+                  😤 Bravinha / Triste
+                </button>
+                <button
+                  type="button"
                   data-testid="pc-action-nap"
                   onClick={() => dispatchRemoteControl({ idleAction: "nap" })}
                   className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-violet-400/35 bg-violet-400/15 text-xs font-medium text-violet-100"
@@ -713,6 +747,43 @@ export function PcControllerClient() {
                   className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-amber-400/35 bg-amber-400/15 text-xs font-medium text-amber-100"
                 >
                   <HandWaving size={16} /> Acenar
+                </button>
+                <button
+                  type="button"
+                  data-testid="pc-action-personality"
+                  onClick={() =>
+                    dispatchRemoteControl({
+                      idlePersonality:
+                        (settings.idleLife.idlePersonality ?? "proactive") === "proactive"
+                          ? "chill"
+                          : "proactive",
+                    })
+                  }
+                  className={`col-span-2 flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border text-xs font-medium ${
+                    (settings.idleLife.idlePersonality ?? "proactive") === "proactive"
+                      ? "border-pink-400/60 bg-pink-500/20 text-pink-100"
+                      : "border-white/15 bg-white/5 text-zinc-200"
+                  }`}
+                >
+                  {(settings.idleLife.idlePersonality ?? "proactive") === "proactive"
+                    ? "💬 Modo Ativo: Chama p/ Conversar"
+                    : "😌 Modo Ocioso: Silenciosa"}
+                </button>
+                <button
+                  type="button"
+                  data-testid="pc-action-wakeword"
+                  onClick={() =>
+                    dispatchRemoteControl({ wakeWordEnabled: !settings.wakeWordEnabled })
+                  }
+                  className={`col-span-2 sm:col-span-3 flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border text-xs font-medium ${
+                    settings.wakeWordEnabled
+                      ? "border-cyan-400/60 bg-cyan-500/20 text-cyan-100"
+                      : "border-white/15 bg-white/5 text-zinc-200"
+                  }`}
+                >
+                  {settings.wakeWordEnabled
+                    ? `🎙️ Voz por Comando ("Ei ${displayName}")`
+                    : "🎙️ Voz Automática Livre (Sempre Ouvindo)"}
                 </button>
                 <button
                   type="button"

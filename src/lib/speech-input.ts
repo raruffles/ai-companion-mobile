@@ -104,28 +104,26 @@ export class SpeechInputController {
     const canWebSpeech = SpeechInputController.isWebSpeechSupported();
     const useWhisper = this.provider === "groq-whisper" || !canWebSpeech;
 
-    const micOk = await this.startMicVadMonitor(useWhisper, Boolean(options?.silentError));
-    if (!this.active) return false;
-
+    // CRITICAL ANDROID/MOBILE FIX:
+    // Never hold a competing getUserMedia stream while Web Speech API is active — on Android Chrome
+    // only one capture stream can own the mic hardware at a time! Reserve getUserMedia for Whisper.
     if (!useWhisper && canWebSpeech) {
       this.callbacks.onStateChange?.(true);
       this.startWebSpeech(Boolean(options?.silentError));
       return true;
     }
 
-    if (useWhisper && micOk) {
+    const micOk = await this.startMicVadMonitor(true, Boolean(options?.silentError));
+    if (!this.active) return false;
+
+    if (micOk) {
       this.callbacks.onStateChange?.(true);
       return true;
     }
 
-    if (!canWebSpeech && !micOk) {
-      this.active = false;
-      this.callbacks.onStateChange?.(false);
-      return false;
-    }
-
-    this.callbacks.onStateChange?.(true);
-    return true;
+    this.active = false;
+    this.callbacks.onStateChange?.(false);
+    return false;
   }
 
   /**

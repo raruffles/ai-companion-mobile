@@ -11,10 +11,12 @@ import { assertPublicHttpsUrl } from "@/lib/ssrf-guard";
 import { DEFAULT_SETTINGS, exportAgendaToIcs } from "@/lib/storage";
 import { decryptSyncPayload, encryptSyncPayload } from "@/lib/sync-crypto";
 import {
+  applyOutfitStyle,
   applyWardrobePreset,
   classifyVrmMaterial,
   DEFAULT_WARDROBE,
 } from "@/lib/wardrobe";
+import { extractWakeWordCommand } from "@/lib/wake-word";
 
 describe("Safe Math & Unit Conversions", () => {
   it("evaluates arithmetic expressions with precedence and parentheses", () => {
@@ -267,9 +269,44 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     expect(sakura.hairBow).toBe(true);
     expect(DEFAULT_WARDROBE.hairBow).toBe(false);
 
-    // Demo voice commands for Chair sit, quick nap, 3D bed sleep, wake, walk, 3D hairstyle, ORBX orb
+    // Demo voice commands for Chair sit, Gaming PC, Sign, Glass Tap, Pout, quick nap, 3D bed sleep, wake, walk, outfits, wake-word
     expect(decideDemoResponse("Sentar na cadeira", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("sit");
+    expect(decideDemoResponse("Puxar PC gamer", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("gaming_pc");
+    expect(decideDemoResponse("Segura plaquinha fale comigo", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("sign");
+    expect(decideDemoResponse("Dá um toquinho na tela", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("tap_glass");
+    expect(decideDemoResponse("Ficar brava", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("pout");
+    expect(decideDemoResponse("Modo ocioso", "openbot", "pt-BR").toolCall?.arguments.idlePersonality).toBe("chill");
+    expect(decideDemoResponse("Pedir para conversar", "openbot", "pt-BR").toolCall?.arguments.idlePersonality).toBe("proactive");
+    expect(decideDemoResponse("Ativar comando de ativação", "openbot", "pt-BR").toolCall?.arguments.wakeWordEnabled).toBe(true);
+    expect(decideDemoResponse("Vestido sakura", "openbot", "pt-BR").toolCall?.arguments.outfitStyle).toBe("sakura-dress");
+    expect(decideDemoResponse("Roupa jeans", "openbot", "pt-BR").toolCall?.arguments.outfitStyle).toBe("denim-casual");
     expect(decideDemoResponse("Tirar um cochilo", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("nap");
+
+    // Boutique outfit swap must preserve hairStyle & glasses cleanly without cross-slot mutation
+    const customHairWardrobe = { ...DEFAULT_WARDROBE, hairStyle: "ponytail" as const, glasses: true };
+    const sakuraDress = applyOutfitStyle(customHairWardrobe, "sakura-dress");
+    expect(sakuraDress.outfitStyle).toBe("sakura-dress");
+    expect(sakuraDress.fabricPattern).toBe("floral");
+    expect(sakuraDress.hairStyle).toBe("ponytail");
+    expect(sakuraDress.glasses).toBe(true);
+
+    // Wake-word parser matches assistant name & ignores unrelated ambient speech
+    expect(extractWakeWordCommand("Ei AINE, que horas são?", "AINE")).toEqual({
+      matched: true,
+      command: "que horas são?",
+    });
+    expect(extractWakeWordCommand("Oi AINE", "AINE")).toEqual({
+      matched: true,
+      command: "",
+    });
+    expect(extractWakeWordCommand("Ei SCRW aumenta o som", "SCRW")).toEqual({
+      matched: true,
+      command: "aumenta o som",
+    });
+    expect(extractWakeWordCommand("Conversa aleatória na TV", "AINE")).toEqual({
+      matched: false,
+      command: "",
+    });
     expect(decideDemoResponse("Puxar cama e dormir", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("sleep");
     expect(decideDemoResponse("Acorda!", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("wake");
     expect(decideDemoResponse("Anda aí", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("roam");

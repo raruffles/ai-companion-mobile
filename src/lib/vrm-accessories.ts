@@ -345,23 +345,34 @@ export class VrmAccessoriesRig {
       headNode.add(glasses);
       this.glassesGroup = glasses;
 
-      // 2. Precision-Fitted Cyber Visor (wraps around measured eye level)
+      // 2. Sleek Translucent Cyber Visor (ultra-clean curved neon rim so eyes stay crystal clear!)
       const visor = new THREE.Group();
       visor.name = "aine_cyber_visor";
       const visorMat = new THREE.MeshBasicMaterial({
         color: 0x22d3ee,
         transparent: true,
-        opacity: 0.45,
+        opacity: 0.16,
         side: THREE.DoubleSide,
       });
       this.vrmAccentMaterials.push(visorMat);
-      const visorR = Math.max(0.095, lm.eyeRelZ + 0.025);
+      const visorR = Math.max(0.096, lm.eyeRelZ + 0.026);
       const visorMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(visorR, visorR * 0.98, 0.032, 24, 1, true, -0.75, 1.5),
+        new THREE.CylinderGeometry(visorR, visorR * 0.99, 0.026, 28, 1, true, -0.68, 1.36),
         visorMat,
       );
       visorMesh.position.set(0, lm.eyeRelY, 0.0);
       visor.add(visorMesh);
+
+      for (const edgeY of [-0.013, 0.013]) {
+        const rim = new THREE.Mesh(
+          new THREE.TorusGeometry(visorR, 0.0022, 6, 24, 1.36),
+          neonMat,
+        );
+        rim.rotation.x = Math.PI / 2;
+        rim.rotation.z = Math.PI / 2 - 0.68;
+        rim.position.set(0, lm.eyeRelY + edgeY, 0);
+        visor.add(rim);
+      }
       visor.visible = false;
       headNode.add(visor);
       this.visorGroup = visor;

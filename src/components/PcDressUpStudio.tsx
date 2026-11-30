@@ -7,6 +7,7 @@ import {
   Bed,
   Check,
   Cube,
+  Desktop,
   Eyeglasses,
   Headphones,
   Heart,
@@ -20,6 +21,7 @@ import {
   SpeakerHigh,
   Sun,
   Trash,
+  TShirt,
   UploadSimple,
   UserCircle,
   Waveform,
@@ -40,14 +42,17 @@ import { EDGE_VOICES, GEMINI_STUDIO_VOICES, PERSONA_LIST } from "@/lib/personas"
 import { AudioLipSyncAnalyzer } from "@/lib/lip-sync";
 import { TTSQueueManager } from "@/lib/tts-queue";
 import {
+  applyOutfitStyle,
   applyWardrobePreset,
+  FABRIC_PATTERN_OPTIONS,
   HAIR_STYLE_OPTIONS,
   OUTFIT_PRESETS,
+  OUTFIT_STYLE_OPTIONS,
   WARDROBE_COLOR_SWATCHES,
 } from "@/lib/wardrobe";
 import { VrmStage, type VrmStageHandle } from "./VrmStage";
 
-type StudioSlot = "avatar" | "hair" | "colors" | "accessories" | "voice";
+type StudioSlot = "avatar" | "clothes" | "hair" | "colors" | "accessories" | "voice";
 
 const STUDIO_HOLOGRAM_OFF: HologramConfig = {
   enabled: false,
@@ -177,6 +182,12 @@ export function PcDressUpStudio({
       label: "Avatar",
       icon: <UserCircle size={22} weight="duotone" />,
       accent: "from-cyan-500 to-blue-600",
+    },
+    {
+      id: "clothes",
+      label: "Roupas",
+      icon: <TShirt size={22} weight="duotone" />,
+      accent: "from-fuchsia-500 to-pink-500",
     },
     {
       id: "hair",
@@ -383,9 +394,41 @@ export function PcDressUpStudio({
               type="button"
               data-testid="pc-stage-sit"
               onClick={() => triggerStageAction("sit")}
-              className="flex min-h-[32px] items-center gap-1 rounded-lg border border-pink-400/35 bg-pink-500/15 px-2.5 text-[11px] text-pink-200 hover:bg-pink-500/25"
+              className="flex min-h-[32px] items-center gap-1 rounded-lg border border-pink-400/35 bg-pink-500/15 px-2 text-[11px] text-pink-200 hover:bg-pink-500/25"
             >
               <Armchair size={13} /> Cadeira
+            </button>
+            <button
+              type="button"
+              data-testid="pc-stage-pc"
+              onClick={() => triggerStageAction("gaming_pc")}
+              className="flex min-h-[32px] items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-2 text-[11px] text-cyan-100 hover:bg-cyan-500/25"
+            >
+              <Desktop size={13} /> PC Gamer
+            </button>
+            <button
+              type="button"
+              data-testid="pc-stage-sign"
+              onClick={() => triggerStageAction("sign")}
+              className="min-h-[32px] rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 text-[11px] text-emerald-100"
+            >
+              💬 Plaquinha
+            </button>
+            <button
+              type="button"
+              data-testid="pc-stage-tap"
+              onClick={() => triggerStageAction("tap_glass")}
+              className="min-h-[32px] rounded-lg border border-amber-400/35 bg-amber-500/15 px-2 text-[11px] text-amber-100"
+            >
+              👆 Toc
+            </button>
+            <button
+              type="button"
+              data-testid="pc-stage-pout"
+              onClick={() => triggerStageAction("pout")}
+              className="min-h-[32px] rounded-lg border border-rose-400/35 bg-rose-500/15 px-2 text-[11px] text-rose-100"
+            >
+              😤 Brava
             </button>
             <button
               type="button"
@@ -399,7 +442,7 @@ export function PcDressUpStudio({
               type="button"
               data-testid="pc-stage-bed"
               onClick={() => triggerStageAction("sleep")}
-              className="flex min-h-[32px] items-center gap-1 rounded-lg border border-indigo-400/40 bg-indigo-500/20 px-2.5 text-[11px] text-indigo-100"
+              className="flex min-h-[32px] items-center gap-1 rounded-lg border border-indigo-400/40 bg-indigo-500/20 px-2 text-[11px] text-indigo-100"
             >
               <Bed size={13} /> Cama
             </button>
@@ -627,6 +670,85 @@ export function PcDressUpStudio({
                 ))}
               </div>
             </div>
+          </div>
+        )}
+
+        {/* SLOT 2: CURATED ZERO-OVERLAP CLOTHING & FABRICS */}
+        {slot === "clothes" && (
+          <div className="space-y-4">
+            <div className="space-y-2 rounded-2xl border border-pink-400/25 bg-pink-500/[0.05] p-3">
+              <span className="block text-xs font-mono uppercase tracking-wider text-pink-200">
+                Roupas & Vestidos (Ajuste Limpo Sem Sobreposição)
+              </span>
+              <p className="text-[11px] text-zinc-400">
+                Estilos aplicados diretamente sobre o caimento original da personagem, preservando
+                dobras e sem alterar cabelo ou acessórios.
+              </p>
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                {OUTFIT_STYLE_OPTIONS.map((style) => {
+                  const active = (settings.wardrobe.outfitStyle ?? "original") === style.id;
+                  return (
+                    <button
+                      key={style.id}
+                      type="button"
+                      data-testid={`pc-outfit-${style.id}`}
+                      onClick={() =>
+                        onWardrobeChange(applyOutfitStyle(settings.wardrobe, style.id))
+                      }
+                      className={`flex min-h-[54px] flex-col items-start justify-center rounded-2xl border px-3 py-2 text-left transition ${
+                        active
+                          ? "border-pink-400 bg-pink-500/20 text-white"
+                          : "border-white/10 bg-black/40 text-zinc-200 hover:border-white/25"
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 text-xs font-semibold">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
+                          style={{ backgroundColor: style.swatch }}
+                        />
+                        <span className="truncate">{style.label["pt-BR"]}</span>
+                      </span>
+                      <span className="mt-0.5 line-clamp-1 text-[10px] text-zinc-400">
+                        {style.hint["pt-BR"]}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.025] p-3">
+              <span className="block text-xs font-mono uppercase tracking-wider text-cyan-300">
+                Estampa / Textura do Tecido (512px HD)
+              </span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {FABRIC_PATTERN_OPTIONS.map((pat) => {
+                  const active = (settings.wardrobe.fabricPattern ?? "solid") === pat.id;
+                  return (
+                    <button
+                      key={pat.id}
+                      type="button"
+                      data-testid={`pc-pattern-${pat.id}`}
+                      onClick={() => updateWardrobe({ fabricPattern: pat.id })}
+                      className={`min-h-[38px] rounded-xl border text-xs font-medium transition ${
+                        active
+                          ? "border-cyan-400 bg-cyan-500/20 text-cyan-100"
+                          : "border-white/10 bg-black/35 text-zinc-300 hover:border-white/25"
+                      }`}
+                    >
+                      {pat.label["pt-BR"]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {renderColorRow("Cor da Parte de Cima / Vestido", settings.wardrobe.topColor, (hex) =>
+              updateWardrobe({ topColor: hex }),
+            )}
+            {renderColorRow("Cor da Parte de Baixo / Saia", settings.wardrobe.bottomColor, (hex) =>
+              updateWardrobe({ bottomColor: hex }),
+            )}
           </div>
         )}
 

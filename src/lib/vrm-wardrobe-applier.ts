@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { VRM } from "@pixiv/three-vrm";
-import type { WardrobeConfig } from "@/types/companion";
+import type { FabricPatternId, WardrobeConfig } from "@/types/companion";
 import { classifyVrmMaterial, type WardrobeMaterialSlot } from "./wardrobe";
 
 export interface MaterialSnapshot {
@@ -9,6 +9,10 @@ export interface MaterialSnapshot {
   shadeColor: THREE.Color | null;
   emissive: THREE.Color | null;
   emissiveIntensity: number;
+  originalMap: THREE.Texture | null;
+  originalShadeMap: THREE.Texture | null;
+  generatedMap: THREE.CanvasTexture | null;
+  generatedKey: string;
 }
 
 interface MToonLikeMaterial extends THREE.Material {
@@ -16,6 +20,8 @@ interface MToonLikeMaterial extends THREE.Material {
   shadeColorFactor?: THREE.Color;
   emissive?: THREE.Color;
   emissiveIntensity?: number;
+  map?: THREE.Texture | null;
+  shadeMultiplyTexture?: THREE.Texture | null;
 }
 
 const PROTECTED_MESH_RE = /face|head|eye|mouth|body/i;
@@ -44,6 +50,10 @@ export function snapshotVrmWardrobe(vrm: VRM): {
         shadeColor: mat.shadeColorFactor ? mat.shadeColorFactor.clone() : null,
         emissive: mat.emissive ? mat.emissive.clone() : null,
         emissiveIntensity: typeof mat.emissiveIntensity === "number" ? mat.emissiveIntensity : 0,
+        originalMap: mat.map ?? null,
+        originalShadeMap: mat.shadeMultiplyTexture ?? null,
+        generatedMap: null,
+        generatedKey: "",
       });
     }
   });
@@ -55,6 +65,13 @@ export function snapshotVrmWardrobe(vrm: VRM): {
 }
 
 export function disposeWardrobeSnapshots(snapshots: Map<THREE.Material, MaterialSnapshot>): void {
+  for (const snap of snapshots.values()) {
+    if (snap.generatedMap) {
+      snap.generatedMap.dispose();
+      snap.generatedMap = null;
+      snap.generatedKey = "";
+    }
+  }
   snapshots.clear();
 }
 
@@ -76,7 +93,127 @@ function getSlotHex(slot: WardrobeMaterialSlot, wardrobe: WardrobeConfig): strin
 }
 
 /**
- * Clean, overlap-free native VRM material recoloring.
+ * Generates a high-resolution 512x512 fashion fabric texture composited softly onto
+ * the VRM's original diffuse texture so baked folds & shading stay rich with ZERO mesh overlap!
+ */
+function buildFabricTexture(
+  baseTex: THREE.Texture | null,
+  pattern: FabricPatternId,
+  accentHex: string,
+): THREE.CanvasTexture | null {
+  if (typeof document === "undefined" || pattern === "solid") return null;
+
+  const size = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  // Start from the avatar's original dress texture so baked seams/folds/shading survive cleanly!
+  const img = baseTex?.image as CanvasImageSource | undefined;
+  let drewBase = false;
+  if (img) {
+    try {
+      ctx.drawImage(img, 0, 0, size, size);
+      drewBase = true;
+    } catch {
+      drewBase = false;
+    }
+  }
+  if (!drewBase) {
+    ctx.fillStyle = "#f1f5f9";
+    ctx.fillRect(0, 0, size, size);
+  }
+
+  ctx.save();
+  if (pattern === "plaid") {
+    ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = "rgba(30, 58, 138, 0.24)";
+    for (let i = 0; i < size; i += 48) {
+      ctx.fillRect(i, 0, 14, size);
+      ctx.fillRect(0, i, size, 14);
+    }
+    ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
+    ctx.globalCompositeOperation = "screen";
+    for (let i = 20; i < size; i += 48) {
+      ctx.fillRect(i, 0, 3, size);
+      ctx.fillRect(0, i, size, 3);
+    }
+  } else if (pattern === "denim") {
+    ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = "rgba(37, 99, 235, 0.22)";
+    ctx.fillRect(0, 0, size, size);
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.16)";
+    ctx.lineWidth = 2;
+    for (let i = -size; i < size * 2; i += 8) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + size, size);
+      ctx.stroke();
+    }
+  } else if (pattern === "floral") {
+    ctx.globalCompositeOperation = "source-over";
+    for (let y = 24; y < size; y += 64) {
+      for (let x = 24; x < size; x += 64) {
+        const ox = x + ((y / 64) % 2) * 28;
+        ctx.fillStyle = "rgba(244, 114, 182, 0.34)";
+        for (let p = 0; p < 5; p++) {
+          const a = (p * Math.PI * 2) / 5;
+          ctx.beginPath();
+          ctx.ellipse(ox + Math.cos(a) * 8, y + Math.sin(a) * 8, 6, 4, a, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = "rgba(254, 240, 138, 0.5)";
+        ctx.beginPath();
+        ctx.arc(ox, y, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (pattern === "lace") {
+    ctx.globalCompositeOperation = "multiply";
+    ctx.strokeStyle = "rgba(24, 24, 27, 0.24)";
+    ctx.lineWidth = 2;
+    for (let y = 16; y < size; y += 32) {
+      for (let x = 16; x < size; x += 32) {
+        ctx.beginPath();
+        ctx.arc(x, y, 11, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  } else if (pattern === "cyber-grid") {
+    ctx.globalCompositeOperation = "screen";
+    ctx.strokeStyle = accentHex || "#22D3EE";
+    ctx.globalAlpha = 0.32;
+    ctx.lineWidth = 2;
+    for (let i = 0; i < size; i += 44) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, size);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(size, i);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.flipY = baseTex ? baseTex.flipY : false;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Clean, overlap-free native VRM material styling with high-res procedural fashion fabrics.
  * Preserves each avatar's native clothing meshes and protects skin/eyes/face completely.
  */
 export function applyWardrobeToVrm(
@@ -103,6 +240,7 @@ export function applyWardrobeToVrm(
 
   const accent = new THREE.Color(wardrobe.accentColor || "#38BDF8");
   const glow = Math.min(1, Math.max(0, Number.isFinite(wardrobe.neonGlow) ? wardrobe.neonGlow : 0));
+  const pattern: FabricPatternId = wardrobe.fabricPattern ?? "solid";
 
   for (const [rawMat, snap] of snapshots.entries()) {
     if (snap.slot === "protected") continue;
@@ -116,6 +254,33 @@ export function applyWardrobeToVrm(
     } else {
       if (mat.color && snap.color) mat.color.copy(snap.color);
       if (mat.shadeColorFactor && snap.shadeColor) mat.shadeColorFactor.copy(snap.shadeColor);
+    }
+
+    // Apply fashion fabric pattern cleanly onto clothing meshes (top/bottom) without any overlay geometry!
+    if ((snap.slot === "top" || snap.slot === "bottom") && "map" in mat) {
+      const cacheKey = `${pattern}|${wardrobe.accentColor || ""}`;
+      if (pattern === "solid") {
+        if (snap.generatedMap) {
+          mat.map = snap.originalMap;
+          if ("shadeMultiplyTexture" in mat) {
+            mat.shadeMultiplyTexture = snap.originalShadeMap;
+          }
+          snap.generatedMap.dispose();
+          snap.generatedMap = null;
+          snap.generatedKey = "";
+        }
+      } else if (snap.generatedKey !== cacheKey) {
+        const nextTex = buildFabricTexture(snap.originalMap, pattern, wardrobe.accentColor);
+        if (nextTex) {
+          snap.generatedMap?.dispose();
+          snap.generatedMap = nextTex;
+          snap.generatedKey = cacheKey;
+          mat.map = nextTex;
+          if ("shadeMultiplyTexture" in mat) {
+            mat.shadeMultiplyTexture = nextTex;
+          }
+        }
+      }
     }
 
     if (mat.emissive) {

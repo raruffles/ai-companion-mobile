@@ -1,7 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BatteryCharging, CornersOut, X } from "@phosphor-icons/react";
+import {
+  BatteryCharging,
+  CornersOut,
+  Microphone,
+  MicrophoneSlash,
+  X,
+} from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import type {
   AgendaEvent,
@@ -70,6 +76,7 @@ import {
   upsertMemory,
 } from "@/lib/storage";
 import { TTSQueueManager } from "@/lib/tts-queue";
+import { extractWakeWordCommand } from "@/lib/wake-word";
 import { useCompanionSync } from "@/hooks/useCompanionSync";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { AssistantOverlay } from "./AssistantOverlay";
@@ -108,6 +115,8 @@ export function CompanionClient() {
   const overlayTimerRef = useRef<number | null>(null);
   const subtitleTimerRef = useRef<number | null>(null);
   const voiceUnlockedRef = useRef(false);
+  const sttStartedRef = useRef(false);
+  const wakeActiveUntilRef = useRef(0);
   const chatAbortRef = useRef<AbortController | null>(null);
   const turnSeqRef = useRef(0);
   const syncPushRef = useRef<() => void>(() => {});
@@ -138,6 +147,10 @@ export function CompanionClient() {
   const [isStandalonePwa, setIsStandalonePwa] = useState(false);
   const [fsPromptDismissed, setFsPromptDismissed] = useState(false);
   const [clockDisplay, setClockDisplay] = useState<{ time: string; date: string } | null>(null);
+  const [batteryInfo, setBatteryInfo] = useState<{
+    levelPct: number;
+    charging: boolean;
+  } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const [overlayVisible, setOverlayVisible] = useState(false);
@@ -341,7 +354,41 @@ export function CompanionClient() {
     document.addEventListener("fullscreenchange", onFsChange);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("pointerdown", unlockAudio, { passive: true });
+
+    // Real Battery Status API monitor for the flush top-edge status bar
+    interface BatteryManagerLike extends EventTarget {
+      level: number;
+      charging: boolean;
+    }
+    let batteryMgr: BatteryManagerLike | null = null;
+    const syncBattery = () => {
+      if (!batteryMgr) return;
+      const pct = Math.round(Math.min(1, Math.max(0, batteryMgr.level)) * 100);
+      setBatteryInfo({ levelPct: pct, charging: Boolean(batteryMgr.charging) });
+    };
+    const navBat = navigator as unknown as {
+      getBattery?: () => Promise<BatteryManagerLike>;
+    };
+    let alive = true;
+    if (typeof navBat.getBattery === "function") {
+      void navBat
+        .getBattery()
+        .then((bm) => {
+          if (!alive) return;
+          batteryMgr = bm;
+          syncBattery();
+          bm.addEventListener("levelchange", syncBattery);
+          bm.addEventListener("chargingchange", syncBattery);
+        })
+        .catch(() => {});
+    }
+
     return () => {
+      alive = false;
+      if (batteryMgr) {
+        batteryMgr.removeEventListener("levelchange", syncBattery);
+        batteryMgr.removeEventListener("chargingchange", syncBattery);
+      }
       window.cancelAnimationFrame(rafId);
       window.clearInterval(clockId);
       document.removeEventListener("fullscreenchange", onFsChange);
@@ -672,6 +719,32 @@ export function CompanionClient() {
       onInterim: (text) => setInterimText(text),
       onFinal: (text) => {
         setInterimText("");
+        const cur = settingsRef.current;
+        if (cur.wakeWordEnabled && Date.now() > wakeActiveUntilRef.current) {
+          const av =
+            avatarsRef.current.find((a) => a.id === cur.avatarId) ?? avatarsRef.current[0];
+          const activeName =
+            av.id === "hikari" ? cur.companionName || av.name : av.name;
+          const wake = extractWakeWordCommand(text, activeName);
+          if (!wake.matched) {
+            return;
+          }
+          wakeActiveUntilRef.current = Date.now() + 18_000;
+          if (!wake.command) {
+            stageRef.current?.notifyInteraction();
+            speakCharacterPhrase(
+              cur.language === "pt-BR"
+                ? "Oi! Pode falar, tô te ouvindo!"
+                : "Hey! Go ahead, I'm listening!",
+            );
+            return;
+          }
+          void handleSendMessage(wake.command);
+          return;
+        }
+        if (cur.wakeWordEnabled) {
+          wakeActiveUntilRef.current = Date.now() + 18_000;
+        }
         void handleSendMessage(text);
       },
       onVoiceActivity: (level) => stageRef.current?.setUserMicEnergy(level),
@@ -686,7 +759,7 @@ export function CompanionClient() {
     });
     sttRef.current = stt;
     return () => stt.stop();
-  }, [handleSendMessage, showToast]);
+  }, [handleSendMessage, showToast, speakCharacterPhrase]);
 
   useEffect(() => {
     sttRef.current?.configure({
@@ -705,8 +778,10 @@ export function CompanionClient() {
 
   useEffect(() => {
     if (!hydrated || !settings.alwaysOnVoice) return;
+    // Separate sttStartedRef from voiceUnlockedRef so first tap NEVER skips starting voice recognition!
     const unlockAlwaysOn = () => {
-      if (voiceUnlockedRef.current || !settingsRef.current.alwaysOnVoice) return;
+      if (sttStartedRef.current || !settingsRef.current.alwaysOnVoice) return;
+      sttStartedRef.current = true;
       voiceUnlockedRef.current = true;
       try {
         analyzer.ensureContext();
@@ -717,7 +792,9 @@ export function CompanionClient() {
         // ignore
       }
       if (!sttRef.current?.isActive()) {
-        void sttRef.current?.start({ silentError: true });
+        void sttRef.current?.start({ silentError: true }).then((started) => {
+          if (!started) sttStartedRef.current = false;
+        });
       }
     };
     window.addEventListener("pointerdown", unlockAlwaysOn, { once: true, passive: true });
@@ -732,14 +809,27 @@ export function CompanionClient() {
     analyzer.ensureContext();
     voiceUnlockedRef.current = true;
     if (isListening) {
+      sttStartedRef.current = false;
       sttRef.current?.stop();
       if (settings.alwaysOnVoice) updateSettings({ ...settings, alwaysOnVoice: false });
+      showToast(settings.language === "pt-BR" ? "🎤 Microfone pausado" : "🎤 Microphone paused");
     } else {
       ttsRef.current?.stop();
+      sttStartedRef.current = true;
       if (!settings.alwaysOnVoice) {
         updateSettings({ ...settings, alwaysOnVoice: true, continuousListening: true });
       }
-      void sttRef.current?.start();
+      void sttRef.current?.start().then((ok) => {
+        if (ok) {
+          showToast(
+            settingsRef.current.wakeWordEnabled
+              ? `🎤 Ouvindo! Diga "Ei ${settingsRef.current.companionName}"`
+              : "🎤 Escuta automática ativa — pode falar!",
+          );
+        } else {
+          sttStartedRef.current = false;
+        }
+      });
     }
   };
 
@@ -851,6 +941,7 @@ export function CompanionClient() {
           lowPowerGraphics={settings.lowPowerGraphics}
           batterySaverMode={settings.batterySaverMode}
           uiOccluded={anyModalOpen}
+          language={settings.language}
           musicReactive={settings.musicReactive}
           hologram={hologram}
           onSingleTap={() => {
@@ -871,48 +962,143 @@ export function CompanionClient() {
           onIdleActivityChange={(act) => {
             setIdleActivity(act);
           }}
+          onProactiveCallout={(callout) => {
+            setEmotion(callout.emotion);
+            setSubtitle(callout.text);
+            if (
+              voiceUnlockedRef.current &&
+              !settingsRef.current.muted &&
+              settingsRef.current.idleLife.idlePersonality === "proactive"
+            ) {
+              speakCharacterPhrase(callout.text, undefined, undefined, false);
+            }
+          }}
           onTrackingSourceChange={setTrackingSource}
         />
       ) : (
         <div className="h-full w-full bg-[#06070A]" />
       )}
 
-      {/* Whisper-quiet Ambient Clock & Status Pill (when HUD is hidden) */}
+      {/* Flush Top-Edge Native-Style Status Bar (Clock + Real Battery Bar + Live Voice Indicator) */}
       {hydrated &&
-        settings.showAmbientClock &&
-        clockDisplay &&
         !hologram.enabled &&
         !overlayVisible &&
         !anyModalOpen && (
           <div
-            data-testid="ambient-clock"
-            className="pointer-events-none fixed left-3.5 top-[calc(env(safe-area-inset-top)+0.75rem)] z-20 select-none rounded-2xl border border-white/[0.08] bg-black/35 px-3 py-1.5 backdrop-blur-md"
+            data-testid="top-status-bar"
+            className="pointer-events-none fixed inset-x-0 top-[max(env(safe-area-inset-top),2px)] z-20 flex items-center justify-between px-3 py-1 select-none"
           >
-            <span className="block font-mono text-sm font-semibold leading-none tracking-tight text-zinc-100/90">
-              {clockDisplay.time}
-            </span>
-            <span className="mt-0.5 block text-[10px] capitalize text-zinc-400/90">
-              {clockDisplay.date}
-            </span>
-          </div>
-        )}
+            {/* Left edge: subtle notch-aligned time & date */}
+            {settings.showAmbientClock && clockDisplay ? (
+              <div
+                data-testid="ambient-clock"
+                className="flex items-baseline gap-1.5 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]"
+              >
+                <span className="font-mono text-[13px] font-semibold leading-none tracking-tight text-zinc-100/95">
+                  {clockDisplay.time}
+                </span>
+                <span className="text-[10px] capitalize text-zinc-400/90">
+                  {clockDisplay.date}
+                </span>
+              </div>
+            ) : (
+              <span />
+            )}
 
-      {/* Subtle Eco Battery indicator when Battery Saver is active & HUD hidden */}
-      {hydrated &&
-        settings.batterySaverMode &&
-        !hologram.enabled &&
-        !overlayVisible &&
-        !anyModalOpen && (
-          <button
-            type="button"
-            data-testid="eco-ambient-badge"
-            onClick={() => setOverlayVisible(true)}
-            aria-label="Modo economia de bateria ativo"
-            className="fixed right-3.5 top-[calc(env(safe-area-inset-top)+0.75rem)] z-20 flex items-center gap-1 rounded-full border border-emerald-400/35 bg-black/75 px-2.5 py-1 font-mono text-[10px] font-semibold text-emerald-300 backdrop-blur-md"
-          >
-            <BatteryCharging size={13} weight="fill" />
-            <span>ECO</span>
-          </button>
+            {/* Right edge: 1-tap Mic indicator + ECO badge + Real Battery Meter */}
+            <div className="pointer-events-auto flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="top-mic-pill"
+                onClick={toggleVoiceInput}
+                aria-label={isListening ? "Microfone ativo" : "Ativar microfone"}
+                className={`flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] backdrop-blur-sm transition ${
+                  isListening
+                    ? "border-emerald-400/45 bg-black/55 text-emerald-300"
+                    : "border-white/15 bg-black/45 text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                {isListening ? (
+                  <>
+                    <Microphone size={11} weight="fill" className="text-emerald-400" />
+                    <span>
+                      {settings.wakeWordEnabled
+                        ? `Ei ${settings.companionName}`
+                        : "Ouvindo"}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <MicrophoneSlash size={11} />
+                    <span>Voz</span>
+                  </>
+                )}
+              </button>
+
+              {settings.batterySaverMode && (
+                <button
+                  type="button"
+                  data-testid="eco-ambient-badge"
+                  onClick={() => setOverlayVisible(true)}
+                  aria-label="Modo economia de bateria ativo"
+                  className="flex items-center gap-1 rounded-full border border-emerald-400/40 bg-black/65 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300"
+                >
+                  <BatteryCharging size={11} weight="fill" />
+                  <span>ECO</span>
+                </button>
+              )}
+
+              {/* Real Battery Bar aligned at the very top-right edge */}
+              <div
+                data-testid="top-battery-bar"
+                title={
+                  batteryInfo
+                    ? `Bateria: ${batteryInfo.levelPct}%${batteryInfo.charging ? " (Carregando)" : ""}`
+                    : "Energia do dispositivo"
+                }
+                className="flex items-center gap-1.5 rounded-full bg-black/45 px-2 py-0.5 font-mono text-[10px] text-zinc-200 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]"
+              >
+                {batteryInfo ? (
+                  <>
+                    <span
+                      className={
+                        batteryInfo.charging
+                          ? "text-emerald-300"
+                          : batteryInfo.levelPct <= 20
+                            ? "text-rose-400"
+                            : "text-zinc-200"
+                      }
+                    >
+                      {batteryInfo.charging ? "⚡" : ""}
+                      {batteryInfo.levelPct}%
+                    </span>
+                    <span className="relative flex h-2.5 w-5 items-center rounded-[3px] border border-zinc-300/70 p-[1px]">
+                      <span
+                        className={`block h-full rounded-[1.5px] transition-all ${
+                          batteryInfo.charging
+                            ? "bg-emerald-400"
+                            : batteryInfo.levelPct <= 20
+                              ? "bg-rose-400"
+                              : batteryInfo.levelPct <= 45
+                                ? "bg-amber-400"
+                                : "bg-zinc-100"
+                        }`}
+                        style={{ width: `${Math.max(8, batteryInfo.levelPct)}%` }}
+                      />
+                      <span className="absolute -right-[3px] top-1/2 h-1 w-[2px] -translate-y-1/2 rounded-r bg-zinc-300/70" />
+                    </span>
+                  </>
+                ) : (
+                  <span className="flex items-center gap-1 text-zinc-300">
+                    <span className="relative flex h-2.5 w-5 items-center rounded-[3px] border border-zinc-400/60 p-[1px]">
+                      <span className="block h-full w-full rounded-[1.5px] bg-emerald-400/80" />
+                      <span className="absolute -right-[3px] top-1/2 h-1 w-[2px] -translate-y-1/2 rounded-r bg-zinc-400/60" />
+                    </span>
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
         )}
 
       {/* 1-Tap True Fullscreen Prompt Pill (auto-hides once in Fullscreen or installed PWA) */}

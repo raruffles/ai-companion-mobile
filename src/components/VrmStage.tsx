@@ -10,13 +10,14 @@ import type {
   IdleActionCommand,
   IdleActivity,
   IdleLifeConfig,
+  LanguageCode,
   VrmaClipId,
   WardrobeConfig,
 } from "@/types/companion";
 import { STUDIO_THEMES } from "@/lib/avatars";
 import type { AudioLipSyncAnalyzer } from "@/lib/lip-sync";
 import { PresenceTracker } from "@/lib/presence-tracker";
-import { VrmCompanionController } from "@/lib/vrm-controller";
+import { VrmCompanionController, type ProactiveCalloutEvent } from "@/lib/vrm-controller";
 
 export interface VrmStageHandle {
   setState: (state: CompanionState) => void;
@@ -40,6 +41,7 @@ interface VrmStageProps {
   lowPowerGraphics: boolean;
   batterySaverMode?: boolean;
   uiOccluded?: boolean;
+  language?: LanguageCode;
   transparentBackground?: boolean;
   compactOverlay?: boolean;
   musicReactive: boolean;
@@ -54,6 +56,7 @@ interface VrmStageProps {
     detectedMeshes: string[];
   }) => void;
   onIdleActivityChange?: (activity: IdleActivity) => void;
+  onProactiveCallout?: (callout: ProactiveCalloutEvent) => void;
   onTrackingSourceChange?: (source: string) => void;
 }
 
@@ -68,6 +71,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
     lowPowerGraphics,
     batterySaverMode = false,
     uiOccluded = false,
+    language = "pt-BR",
     transparentBackground = false,
     compactOverlay = false,
     musicReactive,
@@ -77,6 +81,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
     onAvatarError,
     onAvatarReady,
     onIdleActivityChange,
+    onProactiveCallout,
     onTrackingSourceChange,
   },
   ref,
@@ -93,6 +98,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
     onAvatarError,
     onAvatarReady,
     onIdleActivityChange,
+    onProactiveCallout,
     onTrackingSourceChange,
   });
   const activeUrlRef = useRef(avatarUrl);
@@ -108,9 +114,16 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
       onAvatarError,
       onAvatarReady,
       onIdleActivityChange,
+      onProactiveCallout,
       onTrackingSourceChange,
     };
-  }, [onAvatarError, onAvatarReady, onIdleActivityChange, onTrackingSourceChange]);
+  }, [
+    onAvatarError,
+    onAvatarReady,
+    onIdleActivityChange,
+    onProactiveCallout,
+    onTrackingSourceChange,
+  ]);
 
   useEffect(() => {
     activeUrlRef.current = avatarUrl;
@@ -150,6 +163,9 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
         onIdleActivityChange: (act) => {
           setIdleActivity(act);
           callbacksRef.current.onIdleActivityChange?.(act);
+        },
+        onProactiveCallout: (ev) => {
+          callbacksRef.current.onProactiveCallout?.(ev);
         },
       },
       initialOptionsRef.current,
@@ -212,6 +228,10 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
   useEffect(() => {
     controllerRef.current?.setUiOccluded(uiOccluded);
   }, [uiOccluded]);
+
+  useEffect(() => {
+    controllerRef.current?.setLanguage(language);
+  }, [language]);
 
   useEffect(() => {
     controllerRef.current?.setMusicReactive(musicReactive);
@@ -341,6 +361,20 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
           className="block h-full w-full outline-none"
         />
       </div>
+
+      {/* Glass Tap ("Toc toc!") ripple when she gently knocks on the screen */}
+      {idleActivity === "tapping_glass" && !isOrb && (
+        <div
+          data-testid="glass-tap-ripple"
+          aria-hidden="true"
+          className="pointer-events-none absolute left-[54%] top-[44%] z-20 -translate-x-1/2 -translate-y-1/2"
+        >
+          <span
+            className="pulse-ring block h-14 w-14 rounded-full border-2 opacity-80"
+            style={{ borderColor: capsuleAccent, boxShadow: `0 0 18px ${capsuleAccent}` }}
+          />
+        </div>
+      )}
 
       {/* Floating Zzz particles for quick nap (soft z) or deep 3D bed sleep (full Z z z) */}
       {(idleActivity === "sleeping" || idleActivity === "napping") && !isOrb && (

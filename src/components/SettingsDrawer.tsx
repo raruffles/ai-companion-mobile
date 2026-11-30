@@ -583,6 +583,35 @@ export function SettingsDrawer({
                 />
               </label>
 
+              <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3 rounded-2xl border border-cyan-400/25 bg-cyan-400/[0.06] px-3.5 py-2">
+                <div className="min-w-0">
+                  <span className="block text-sm text-cyan-100">
+                    {settings.language === "pt-BR"
+                      ? `Ativar por comando ("Ei ${settings.companionName}")`
+                      : `Wake word mode ("Hey ${settings.companionName}")`}
+                  </span>
+                  <span className="block text-[11px] text-zinc-400">
+                    {settings.language === "pt-BR"
+                      ? "Desligado: responde tudo que ouvir automaticamente. Ligado: só responde quando chamar o nome dela."
+                      : "Off: replies automatically. On: listens for her name first."}
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  data-testid="wake-word-toggle"
+                  checked={settings.wakeWordEnabled}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      wakeWordEnabled: e.target.checked,
+                      alwaysOnVoice: e.target.checked ? true : settings.alwaysOnVoice,
+                      continuousListening: e.target.checked ? true : settings.continuousListening,
+                    })
+                  }
+                  className="h-5 w-5 shrink-0 accent-cyan-400"
+                />
+              </label>
+
               <div>
                 <label
                   htmlFor="tts-provider-select"

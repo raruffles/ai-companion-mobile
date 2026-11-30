@@ -174,6 +174,7 @@ export function useCompanionSync({
                 gamingMode: cur.gamingMode,
                 showAmbientClock: cur.showAmbientClock,
                 batterySaverMode: cur.batterySaverMode,
+                wakeWordEnabled: cur.wakeWordEnabled,
                 appearance: cur.appearance,
                 wardrobe: cur.wardrobe,
                 idleLife: cur.idleLife,
@@ -245,6 +246,10 @@ export function useCompanionSync({
               typeof remote.appearance.batterySaverMode === "boolean"
                 ? remote.appearance.batterySaverMode
                 : cur.batterySaverMode,
+            wakeWordEnabled:
+              typeof remote.appearance.wakeWordEnabled === "boolean"
+                ? remote.appearance.wakeWordEnabled
+                : cur.wakeWordEnabled,
             appearance: {
               ...cur.appearance,
               ...remote.appearance.appearance,

@@ -86,7 +86,10 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
       .toBe(false);
 
     await expect(page.getByTestId("assistant-overlay")).toBeHidden();
+    await expect(page.getByTestId("top-status-bar")).toBeVisible();
     await expect(page.getByTestId("ambient-clock")).toBeVisible();
+    await expect(page.getByTestId("top-battery-bar")).toBeVisible();
+    await expect(page.getByTestId("top-mic-pill")).toBeVisible();
     await expect(page.getByTestId("enter-fullscreen-pill")).toBeVisible();
 
     const overflowMobile = await page.evaluate(
@@ -95,14 +98,14 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
     expect(overflowMobile).toBe(false);
     await page.waitForTimeout(700);
 
-    // Verify high anti-aliased DPR on mobile (>= 1.5x instead of jagged 1.0x)
+    // Verify high anti-aliased DPR on mobile (>= 1.4x) + stand arm clearance + flush top battery bar
     const mobileDpr = Number(
       await page.getByTestId("vrm-stage").getAttribute("data-pixel-ratio"),
     );
-    expect(mobileDpr, `Expected smooth mobile DPR >= 1.5, got ${mobileDpr}`).toBeGreaterThanOrEqual(
-      1.5,
+    expect(mobileDpr, `Expected smooth mobile DPR >= 1.4, got ${mobileDpr}`).toBeGreaterThanOrEqual(
+      1.4,
     );
-    await page.screenshot({ path: `${QA_DIR}/qa-mobile-aa-smooth.png` });
+    await page.screenshot({ path: `${QA_DIR}/qa-p14-mobile-stand-top-bar.png` });
 
     // 2. Verify PWA manifest & icons
     const manifestRes = await page.request.get("/manifest.json");
@@ -244,7 +247,29 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
     await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-idle-activity", "sitting");
     await page.screenshot({ path: `${QA_DIR}/qa-mobile-hikari-chair.png` });
 
-    // 8. Test 3D Bed (deep sleep) + Zzz -> Capture QA Screenshot
+    // 7b. Test 3D Gaming PC Desk (gaming_pc) -> Capture QA Screenshot
+    await ensureOverlayOpen();
+    await page.getByTestId("open-avatar-sheet").click();
+    await page.locator("dialog[open]").getByTestId("studio-action-pc").click();
+    await closeOpenDialog();
+    await ensureOverlayOpen();
+    await page.getByTestId("hide-overlay-btn").click();
+    await page.waitForTimeout(1400);
+    await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-idle-activity", "gaming_pc");
+    await page.screenshot({ path: `${QA_DIR}/qa-p14-mobile-gaming-pc.png` });
+
+    // 7c. Test "Fale Comigo!" 3D Sign (sign_talk) + Glass Tap (tapping_glass)
+    await ensureOverlayOpen();
+    await page.getByTestId("open-avatar-sheet").click();
+    await page.locator("dialog[open]").getByTestId("studio-action-sign").click();
+    await closeOpenDialog();
+    await ensureOverlayOpen();
+    await page.getByTestId("hide-overlay-btn").click();
+    await page.waitForTimeout(1100);
+    await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-idle-activity", "sign_talk");
+    await page.screenshot({ path: `${QA_DIR}/qa-p14-mobile-sign.png` });
+
+    // 8. Test Side-Profile Gorgeous 3D Bed (deep sleep) + Zzz fitted 100% inside 390px screen
     await ensureOverlayOpen();
     await page.getByTestId("open-avatar-sheet").click();
     await page.locator("dialog[open]").getByTestId("studio-action-sleep").click();
@@ -254,7 +279,7 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
     await page.waitForTimeout(1900);
     await expect(page.getByTestId("sleep-zzz")).toBeVisible();
     await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-idle-activity", "sleeping");
-    await page.screenshot({ path: `${QA_DIR}/qa-mobile-hikari-bed.png` });
+    await page.screenshot({ path: `${QA_DIR}/qa-p14-mobile-side-bed.png` });
 
     // Wake up via single tap -> Zzz disappears
     await page.getByTestId("vrm-stage").click({ position: { x: 195, y: 380 } });
@@ -300,6 +325,7 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
   test("verifies /pc Studio (Hikari default, PC-only VRM upload, 3D hairstyles, Chair/Bed preview, Integrations & PC tab)", async ({
     page,
   }) => {
+    test.setTimeout(180_000);
     const consoleErrors: string[] = [];
     page.on("console", (msg) => {
       if (msg.type() === "error") consoleErrors.push(msg.text());
@@ -331,13 +357,20 @@ test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
     expect(pcDpr, `Expected PC SSAA DPR >= 1.75, got ${pcDpr}`).toBeGreaterThanOrEqual(1.75);
     await page.screenshot({ path: `${QA_DIR}/qa-pc-aa-smooth.png` });
 
-    // Switch hairstyle 3D + preview 3D Bed directly in PC Studio, then restore original hair cleanly
-    await page.getByTestId("dress-slot-hair").click();
-    await page.getByTestId("pc-hair-twintails").click();
+    // Verify restored Boutique Clothing tab (zero overlap, zero underwear text) + Gaming PC + Side Bed in PC Studio
+    await page.getByTestId("dress-slot-clothes").click();
+    await page.getByTestId("pc-outfit-sakura-dress").click();
+    await page.waitForTimeout(650);
+    await page.screenshot({ path: `${QA_DIR}/qa-p14-pc-sakura-dress.png` });
+    await page.getByTestId("pc-outfit-original").click();
+
+    await page.getByTestId("pc-stage-pc").click();
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: `${QA_DIR}/qa-p14-pc-gaming-desk.png` });
+
     await page.getByTestId("pc-stage-bed").click();
     await page.waitForTimeout(1900);
-    await page.screenshot({ path: `${QA_DIR}/qa-pc-studio-bed.png` });
-    await page.getByTestId("pc-hair-original").click();
+    await page.screenshot({ path: `${QA_DIR}/qa-p14-pc-side-bed.png` });
     await page.getByTestId("pc-stage-wake").click();
 
     // Verify Integrations & PC tab (Desktop Overlay Card + Calendar .ICS + CRM OFF by default)

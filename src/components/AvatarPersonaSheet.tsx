@@ -336,7 +336,34 @@ export function AvatarPersonaSheet({
             ))}
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              data-testid="studio-personality-proactive"
+              onClick={() => onUpdateIdleLife({ ...idleLife, idlePersonality: "proactive" })}
+              className={`min-h-[38px] rounded-xl border px-2.5 text-xs font-medium ${
+                (idleLife.idlePersonality ?? "proactive") === "proactive"
+                  ? "border-pink-400/70 bg-pink-500/20 text-pink-100"
+                  : "border-white/10 bg-black/35 text-zinc-300"
+              }`}
+            >
+              {language === "pt-BR" ? "💬 Chama p/ Conversar" : "💬 Proactive Chat"}
+            </button>
+            <button
+              type="button"
+              data-testid="studio-personality-chill"
+              onClick={() => onUpdateIdleLife({ ...idleLife, idlePersonality: "chill" })}
+              className={`min-h-[38px] rounded-xl border px-2.5 text-xs font-medium ${
+                idleLife.idlePersonality === "chill"
+                  ? "border-cyan-400/70 bg-cyan-400/20 text-cyan-100"
+                  : "border-white/10 bg-black/35 text-zinc-300"
+              }`}
+            >
+              {language === "pt-BR" ? "😌 Ociosa / Silenciosa" : "😌 Chill / Quiet"}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
             <button
               type="button"
               data-testid="studio-action-sit"
@@ -348,21 +375,45 @@ export function AvatarPersonaSheet({
             </button>
             <button
               type="button"
+              data-testid="studio-action-pc"
+              onClick={() => onTriggerIdleAction("gaming_pc")}
+              className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-cyan-400/40 bg-cyan-500/15 text-xs text-cyan-100"
+            >
+              <Desktop size={15} />
+              <span>{language === "pt-BR" ? "PC Gamer" : "Gaming PC"}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="studio-action-sign"
+              onClick={() => onTriggerIdleAction("sign")}
+              className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-emerald-400/35 bg-emerald-500/15 text-xs text-emerald-200"
+            >
+              <span>💬 {language === "pt-BR" ? "Plaquinha" : "Sign"}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="studio-action-tap"
+              onClick={() => onTriggerIdleAction("tap_glass")}
+              className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-amber-400/35 bg-amber-500/15 text-xs text-amber-200"
+            >
+              <span>👆 {language === "pt-BR" ? "Toquinho" : "Tap"}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="studio-action-pout"
+              onClick={() => onTriggerIdleAction("pout")}
+              className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-rose-400/35 bg-rose-500/15 text-xs text-rose-200"
+            >
+              <span>😤 {language === "pt-BR" ? "Bravinha" : "Pout"}</span>
+            </button>
+            <button
+              type="button"
               data-testid="studio-action-roam"
               onClick={() => onTriggerIdleAction("roam")}
               className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-white/10 bg-black/40 text-xs text-cyan-200"
             >
               <PersonSimpleWalk size={15} />
               <span>{language === "pt-BR" ? "Andar" : "Walk"}</span>
-            </button>
-            <button
-              type="button"
-              data-testid="studio-action-nap"
-              onClick={() => onTriggerIdleAction("nap")}
-              className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-violet-400/35 bg-violet-500/15 text-xs text-violet-200"
-            >
-              <Moon size={15} />
-              <span>{language === "pt-BR" ? "Cochilo" : "Nap"}</span>
             </button>
             <button
               type="button"

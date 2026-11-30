@@ -17,6 +17,7 @@ import type {
   IdleActionCommand,
   IdleActivity,
   IdleLifeConfig,
+  LanguageCode,
   VrmaClipId,
   WardrobeConfig,
 } from "@/types/companion";
@@ -65,7 +66,9 @@ type ProceduralBoneKey =
   | "leftLowerLeg"
   | "rightLowerLeg"
   | "leftUpperArm"
-  | "rightUpperArm";
+  | "rightUpperArm"
+  | "leftLowerArm"
+  | "rightLowerArm";
 
 const ALL_PROCEDURAL_BONES: ProceduralBoneKey[] = [
   "spine",
@@ -78,6 +81,8 @@ const ALL_PROCEDURAL_BONES: ProceduralBoneKey[] = [
   "rightLowerLeg",
   "leftUpperArm",
   "rightUpperArm",
+  "leftLowerArm",
+  "rightLowerArm",
 ];
 
 interface BoneEulerOffset {
@@ -92,6 +97,12 @@ function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
 }
 
+export interface ProactiveCalloutEvent {
+  text: string;
+  emotion: EmotionTag;
+  activity: IdleActivity;
+}
+
 export interface VrmEngineCallbacks {
   onLoaded?: (meta: {
     title: string;
@@ -101,6 +112,7 @@ export interface VrmEngineCallbacks {
   }) => void;
   onError?: (message: string) => void;
   onIdleActivityChange?: (activity: IdleActivity) => void;
+  onProactiveCallout?: (callout: ProactiveCalloutEvent) => void;
 }
 
 export interface VrmEngineOptions {
@@ -157,6 +169,16 @@ export class VrmCompanionController {
   private isOrbCharacter = false;
   private sitBlend = 0;
   private bedBlend = 0;
+  private pcBlend = 0;
+  private signBlend = 0;
+  private tapBlend = 0;
+  private poutBlend = 0;
+  private poutMood: "angry" | "sad" = "angry";
+  private armOutSign = 1;
+  private armForwardSign = 1;
+  private elbowForwardSign = 1;
+  private lastCalloutAt = 0;
+  private language: LanguageCode = "pt-BR";
   private napDoneThisCycle = false;
   private musicReactive = false;
   private userMicEnergy = 0;
@@ -398,6 +420,39 @@ export class VrmCompanionController {
       this.playClip("idle", 0.4);
       return;
     }
+    if (action === "gaming_pc") {
+      this.inactivitySec = 0;
+      this.targetCapsulePosX = 0;
+      this.activityTimer = 0;
+      this.setIdleActivity("gaming_pc");
+      this.playClip("idle", 0.38);
+      return;
+    }
+    if (action === "sign") {
+      this.inactivitySec = 0;
+      this.targetCapsulePosX = 0;
+      this.activityTimer = 0;
+      this.setIdleActivity("sign_talk");
+      this.playClip("idle", 0.35);
+      return;
+    }
+    if (action === "tap_glass") {
+      this.inactivitySec = 0;
+      this.targetCapsulePosX = 0;
+      this.activityTimer = 0;
+      this.setIdleActivity("tapping_glass");
+      this.playClip("idle", 0.32);
+      return;
+    }
+    if (action === "pout") {
+      this.inactivitySec = 0;
+      this.targetCapsulePosX = 0;
+      this.activityTimer = 0;
+      this.poutMood = this.poutMood === "angry" ? "sad" : "angry";
+      this.setIdleActivity("pouting");
+      this.playClip("idle", 0.35);
+      return;
+    }
     if (action === "wake") {
       this.inactivitySec = 0;
       this.napDoneThisCycle = false;
@@ -410,7 +465,8 @@ export class VrmCompanionController {
     if (action === "roam") {
       this.inactivitySec = 0;
       this.activityTimer = 0;
-      this.targetCapsulePosX = this.capsulePosX >= 0 ? -0.32 : 0.32;
+      const maxX = this.getSafeRoamLimitX();
+      this.targetCapsulePosX = this.capsulePosX >= 0 ? -maxX : maxX;
       this.setIdleActivity("roaming");
       this.playClip("idle", 0.35);
       return;
@@ -428,6 +484,28 @@ export class VrmCompanionController {
       this.setIdleActivity("curious");
       this.playClip("clapping", 0.25, true);
     }
+  }
+
+  public setLanguage(language: LanguageCode): void {
+    this.language = language;
+    this.furnitureRig.setLanguage(language);
+  }
+
+  private computeSafeFitDistance(spanX: number, spanY: number, margin = 1.12): number {
+    const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
+    const aspect = Math.max(0.36, this.camera.aspect || 1);
+    const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
+    const distY = (spanY * margin) / (2 * Math.tan(vFovRad / 2));
+    const distX = (spanX * margin) / (2 * Math.tan(hFovRad / 2));
+    return Math.max(distY, distX);
+  }
+
+  private getSafeRoamLimitX(): number {
+    const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
+    const aspect = Math.max(0.36, this.camera.aspect || 1);
+    const visibleHalfW = Math.abs(this.baseCameraPos.z) * Math.tan(vFovRad / 2) * aspect;
+    // Keep full avatar silhouette + wide sleeves/hair safely inside both portrait & desktop screens
+    return clamp(visibleHalfW - 0.36, 0.1, 0.42);
   }
 
   private setIdleActivity(next: IdleActivity): void {
@@ -622,28 +700,23 @@ export class VrmCompanionController {
     const headY = this.modelBounds.headY * scale + offsetY;
     const hipsY = this.modelBounds.hipsY * scale + offsetY;
 
-    const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
-
     let targetY = headY * 0.88;
     let cameraY = headY * 0.92;
     let distance = 2.0;
 
     if (framing === "full-body") {
-      // Tight, maximized full-body framing: feet/base ring near bottom, hair crown near top (~90% screen height)
-      const desiredSpanY = height * 1.11;
-      distance = Math.max(1.75, desiredSpanY / (2 * Math.tan(vFovRad / 2)));
+      // Smart frustum-aware full-body framing: fits 100% of height AND width cleanly on any screen!
+      distance = Math.max(1.78, this.computeSafeFitDistance(0.76 * scale, height, 1.11));
       targetY = minY + height * 0.485;
       cameraY = minY + height * 0.505;
     } else if (framing === "medium") {
       const upperSpan = Math.max(0.58, maxY - hipsY * 0.84);
-      const desiredSpanY = upperSpan * 1.16;
-      distance = Math.max(1.28, desiredSpanY / (2 * Math.tan(vFovRad / 2)));
+      distance = Math.max(1.28, this.computeSafeFitDistance(0.68 * scale, upperSpan, 1.16));
       targetY = hipsY + (headY - hipsY) * 0.62;
       cameraY = targetY + 0.05;
     } else {
       const headSpan = Math.max(0.34, height * 0.27);
-      const desiredSpanY = headSpan * 1.28;
-      distance = Math.max(0.88, desiredSpanY / (2 * Math.tan(vFovRad / 2)));
+      distance = Math.max(0.88, this.computeSafeFitDistance(0.46 * scale, headSpan, 1.28));
       targetY = headY - 0.02;
       cameraY = headY + 0.02;
     }
@@ -756,11 +829,13 @@ export class VrmCompanionController {
       this.smoothedProcedural.clear();
 
       this.measureVrmBounds(nextVrm);
+      this.calibrateBoneSigns(nextVrm);
       this.furnitureRig.calibrateForAvatar(
         this.modelBounds.hipsY,
         this.modelBounds.maxY - this.modelBounds.minY,
       );
       this.furnitureRig.setAccentColor(this.wardrobe.accentColor);
+      this.furnitureRig.setLanguage(this.language);
 
       const snap = snapshotVrmWardrobe(nextVrm);
       this.materialSnapshots = snap.materials;
@@ -782,6 +857,10 @@ export class VrmCompanionController {
       this.targetCapsulePosX = 0;
       this.sitBlend = 0;
       this.bedBlend = 0;
+      this.pcBlend = 0;
+      this.signBlend = 0;
+      this.tapBlend = 0;
+      this.poutBlend = 0;
       this.enterProgress = this.idleLife.enabled ? 0.15 : 1;
       this.nextActivityAt = 4.6 + Math.random() * 2.4;
       this.setIdleActivity(this.idleLife.enabled ? "entering" : "present");
@@ -863,6 +942,67 @@ export class VrmCompanionController {
         }
       }
     });
+  }
+
+  /**
+   * Mathematically probes the loaded VRM's normalized arm bones so outward abduction
+   * and forward arm/elbow lifts are 100% accurate on EVERY VRM 0.x and VRM 1.0 model.
+   */
+  private calibrateBoneSigns(vrm: VRM): void {
+    const isVrm0 = vrm.meta?.metaVersion === "0";
+    this.armOutSign = isVrm0 ? -1 : 1;
+    this.armForwardSign = isVrm0 ? 1 : -1;
+    this.elbowForwardSign = isVrm0 ? 1 : -1;
+
+    const lUpper = vrm.humanoid?.getNormalizedBoneNode("leftUpperArm");
+    const lLower = vrm.humanoid?.getNormalizedBoneNode("leftLowerArm");
+    const lHand = vrm.humanoid?.getNormalizedBoneNode("leftHand") ?? lLower;
+    if (!lUpper || !lHand) return;
+
+    const savedUpper = lUpper.rotation.clone();
+    const savedLower = lLower ? lLower.rotation.clone() : null;
+    const p0 = new THREE.Vector3();
+    const p1 = new THREE.Vector3();
+
+    vrm.scene.updateMatrixWorld(true);
+    lHand.getWorldPosition(p0);
+
+    // Probe +Z on leftUpperArm: lifting hand UP (+Y) = outward away from torso/dress!
+    lUpper.rotation.z = savedUpper.z + 0.28;
+    vrm.scene.updateMatrixWorld(true);
+    lHand.getWorldPosition(p1);
+    if (Math.abs(p1.y - p0.y) > 0.005) {
+      this.armOutSign = p1.y > p0.y ? 1 : -1;
+    }
+
+    // Probe +Y on leftUpperArm in T-pose: swings arm horizontally FORWARD (+Z world) toward camera/keyboard!
+    lUpper.rotation.set(0, 0, 0);
+    vrm.scene.updateMatrixWorld(true);
+    lHand.getWorldPosition(p0);
+    lUpper.rotation.y = 0.38;
+    vrm.scene.updateMatrixWorld(true);
+    lHand.getWorldPosition(p1);
+    if (Math.abs(p1.z - p0.z) > 0.005) {
+      this.armForwardSign = p1.z > p0.z ? 1 : -1;
+    }
+
+    // Probe +Y on leftLowerArm in T-pose: bends forearm FORWARD (+Z world) cleanly!
+    if (lLower && savedLower) {
+      lUpper.rotation.set(0, 0, 0);
+      lLower.rotation.set(0, 0, 0);
+      vrm.scene.updateMatrixWorld(true);
+      lHand.getWorldPosition(p0);
+      lLower.rotation.y = 0.45;
+      vrm.scene.updateMatrixWorld(true);
+      lHand.getWorldPosition(p1);
+      if (Math.abs(p1.z - p0.z) > 0.005) {
+        this.elbowForwardSign = p1.z > p0.z ? 1 : -1;
+      }
+      lLower.rotation.copy(savedLower);
+    }
+
+    lUpper.rotation.copy(savedUpper);
+    vrm.scene.updateMatrixWorld(true);
   }
 
   private measureVrmBounds(vrm: VRM): void {
@@ -1058,11 +1198,42 @@ export class VrmCompanionController {
     }
   }
 
-  private updateIdleLifeAndTracking(delta: number): void {
+  private emitProactiveCallout(activity: IdleActivity, emotion: EmotionTag): void {
+    if (this.idleLife.idlePersonality !== "proactive") return;
+    const now = Date.now();
+    if (now - this.lastCalloutAt < 58_000) return;
+    this.lastCalloutAt = now;
+
+    const pt = this.language === "pt-BR";
+    let text = pt ? "Oi! Estou aqui, vamos conversar?" : "Hey! I'm right here, let's chat?";
+    if (activity === "tapping_glass") {
+      text = pt
+        ? "Toc, toc! Ei, tá aí? Fala comigo!"
+        : "Knock, knock! Hey, are you there? Talk to me!";
+    } else if (activity === "pouting") {
+      text =
+        emotion === "sad"
+          ? pt
+            ? "Poxa... faz tempo que você não fala comigo..."
+            : "Aww... you haven't talked to me in a while..."
+          : pt
+            ? "Ei! Não me deixa aqui falando sozinha não!"
+            : "Hey! Don't ignore me over here!";
+    } else if (activity === "gaming_pc") {
+      text = pt
+        ? "Tô jogando um pouquinho no PC enquanto você não me chama!"
+        : "Playing a quick game on my PC while waiting for you!";
+    }
+    this.callbacks.onProactiveCallout?.({ text, emotion, activity });
+  }
+
+  private updateIdleLifeAndTracking(delta: number, elapsed: number): void {
     const trackingActive = this.idleLife.trackingMode !== "off";
     const followX = trackingActive
       ? clamp(this.userPosX * (this.idleLife.trackingStrength || 1), -1, 1)
       : 0;
+    const safeRoamX = this.getSafeRoamLimitX();
+    const isProactive = (this.idleLife.idlePersonality ?? "proactive") === "proactive";
 
     if (this.enterProgress < 1) {
       this.enterProgress = Math.min(1, this.enterProgress + delta * 1.15);
@@ -1077,16 +1248,16 @@ export class VrmCompanionController {
       this.activityTimer += delta;
 
       if (this.idleActivity === "entering") {
-        this.targetCapsulePosX = followX * 0.12;
+        this.targetCapsulePosX = clamp(followX * 0.12, -safeRoamX, safeRoamX);
         if (this.enterProgress >= 0.98) {
           this.activityTimer = 0;
           this.nextActivityAt = 4.2 + Math.random() * 2.5;
           this.setIdleActivity("present");
         }
       } else if (this.idleActivity === "sleeping") {
-        // Deep sleep on the 3D bed: after ~55s autonomously wakes up, stretches & lives her life again
+        // Non-infinite sleep: after ~50s on the cozy 3D bed she autonomously wakes up, stretches & moves again!
         this.targetCapsulePosX = 0;
-        if (this.activityTimer > 55) {
+        if (this.activityTimer > 50) {
           this.inactivitySec = 0;
           this.napDoneThisCycle = false;
           this.activityTimer = 0;
@@ -1094,13 +1265,13 @@ export class VrmCompanionController {
           this.playClip("relax", 0.35, true);
         }
       } else if (this.idleActivity === "napping") {
-        // Short standing/drowsy nap ("cochilo"): wakes up on her own after ~14s to move around!
+        // Quick standing/drowsy nap ("cochilo"): wakes up on her own after ~13s to move around!
         this.inactivitySec += delta;
         this.targetCapsulePosX = 0;
-        if (this.activityTimer > 14) {
+        if (this.activityTimer > 13) {
           this.napDoneThisCycle = true;
           this.activityTimer = 0;
-          this.nextActivityAt = 5.0 + Math.random() * 3.0;
+          this.nextActivityAt = 4.5 + Math.random() * 2.5;
           this.setIdleActivity("stretching");
           this.playClip("relax", 0.35, true);
         }
@@ -1124,83 +1295,141 @@ export class VrmCompanionController {
           this.activityTimer = 0;
           this.setIdleActivity("napping");
           this.playClip("idle", 0.45);
-        } else if (this.idleActivity === "sitting") {
+        } else if (this.idleActivity === "sitting" || this.idleActivity === "gaming_pc") {
           this.targetCapsulePosX = 0;
-          if (this.activityTimer > 13.5) {
+          if (this.activityTimer > (this.idleActivity === "gaming_pc" ? 16 : 12.5)) {
             this.activityTimer = 0;
-            this.nextActivityAt = 4.5 + Math.random() * 3.0;
+            this.nextActivityAt = 4.2 + Math.random() * 2.8;
+            this.setIdleActivity("present");
+          }
+        } else if (
+          this.idleActivity === "sign_talk" ||
+          this.idleActivity === "tapping_glass" ||
+          this.idleActivity === "pouting"
+        ) {
+          this.targetCapsulePosX = 0;
+          const dur = this.idleActivity === "tapping_glass" ? 6.5 : 9.5;
+          if (this.activityTimer > dur) {
+            this.activityTimer = 0;
+            this.nextActivityAt = 4.2 + Math.random() * 2.8;
             this.setIdleActivity("present");
           }
         } else if (this.idleActivity === "roaming") {
           if (Math.abs(this.capsulePosX - this.targetCapsulePosX) < 0.025 || this.activityTimer > 4.6) {
             this.activityTimer = 0;
-            this.nextActivityAt = 3.8 + Math.random() * 2.8;
+            this.nextActivityAt = 3.8 + Math.random() * 2.5;
             this.setIdleActivity("curious");
           }
         } else if (this.idleActivity === "stretching") {
           if (this.activityTimer > 3.2) {
             this.activityTimer = 0;
-            this.nextActivityAt = 4.5 + Math.random() * 3.0;
+            this.nextActivityAt = 4.2 + Math.random() * 2.8;
             this.setIdleActivity("present");
           }
         } else if (this.idleActivity === "curious") {
-          // Return smoothly to center after inspecting side
-          this.targetCapsulePosX = followX * 0.12;
+          this.targetCapsulePosX = clamp(followX * 0.12, -safeRoamX, safeRoamX);
           if (this.activityTimer > 3.2) {
             this.activityTimer = 0;
-            this.nextActivityAt = 4.2 + Math.random() * 3.2;
+            this.nextActivityAt = 4.2 + Math.random() * 2.8;
             this.setIdleActivity("present");
           }
         } else {
-          // "present": centered (or gently following user), then strolls, sits on chair, or stretches!
-          this.targetCapsulePosX = followX * 0.14;
+          // "present": rich varied mini-life cycle (walk, chair, gaming PC, sign, glass tap, pout, stretch)
+          this.targetCapsulePosX = clamp(followX * 0.14, -safeRoamX, safeRoamX);
           if (this.activityTimer >= this.nextActivityAt) {
             this.activityTimer = 0;
             const roll = Math.random();
-            if (roll < 0.42) {
+            if (roll < 0.24) {
               const side = this.capsulePosX >= 0 ? -1 : 1;
-              this.targetCapsulePosX = side * (0.26 + Math.random() * 0.12);
+              this.targetCapsulePosX = side * safeRoamX * (0.72 + Math.random() * 0.25);
               this.setIdleActivity("roaming");
-            } else if (roll < 0.72) {
+            } else if (roll < 0.42) {
               this.targetCapsulePosX = 0;
               this.setIdleActivity("sitting");
               this.playClip("idle", 0.4);
-            } else if (roll < 0.88) {
+            } else if (roll < 0.60) {
+              this.targetCapsulePosX = 0;
+              this.setIdleActivity("gaming_pc");
+              this.playClip("idle", 0.4);
+              if (isProactive && this.inactivitySec > 20) {
+                this.emitProactiveCallout("gaming_pc", "happy");
+              }
+            } else if (isProactive && roll < 0.74) {
+              this.targetCapsulePosX = 0;
+              this.setIdleActivity("sign_talk");
+              this.playClip("idle", 0.35);
+              this.emitProactiveCallout("sign_talk", "happy");
+            } else if (isProactive && roll < 0.85) {
+              this.targetCapsulePosX = 0;
+              this.setIdleActivity("tapping_glass");
+              this.playClip("idle", 0.35);
+              this.emitProactiveCallout("tapping_glass", "surprised");
+            } else if (isProactive && roll < 0.93) {
+              this.targetCapsulePosX = 0;
+              this.poutMood = Math.random() < 0.55 ? "angry" : "sad";
+              this.setIdleActivity("pouting");
+              this.playClip("idle", 0.35);
+              this.emitProactiveCallout("pouting", this.poutMood);
+            } else {
               this.setIdleActivity("stretching");
               this.playClip("relax", 0.35, true);
-            } else {
-              this.setIdleActivity("curious");
-              this.playClip("clapping", 0.28, true);
             }
           }
         }
       }
     } else {
-      this.targetCapsulePosX = followX * 0.14;
+      this.targetCapsulePosX = clamp(followX * 0.14, -safeRoamX, safeRoamX);
       if (this.idleActivity === "entering" && this.enterProgress >= 0.98) {
         this.setIdleActivity("present");
       }
     }
 
-    // Update sliding 3D Chair & 3D Bed furniture
+    // Always clamp horizontal target inside visible frustum so she NEVER walks off-screen!
+    this.targetCapsulePosX = clamp(this.targetCapsulePosX, -safeRoamX, safeRoamX);
+
+    // Update sliding 3D Chair, Bed, Gaming PC Desk & "Fale comigo!" Sign
     const wantChair = this.idleActivity === "sitting" && !this.isOrbCharacter;
+    const wantPcDesk = this.idleActivity === "gaming_pc" && !this.isOrbCharacter;
     const wantBed = this.idleActivity === "sleeping" && !this.isOrbCharacter;
-    const { chairSlide, bedSlide } = this.furnitureRig.update(
+    const wantSign = this.idleActivity === "sign_talk" && !this.isOrbCharacter;
+    const wantTap = this.idleActivity === "tapping_glass" && !this.isOrbCharacter;
+    const wantPout = this.idleActivity === "pouting" && !this.isOrbCharacter;
+
+    const { chairSlide, bedSlide, pcSlide, signSlide } = this.furnitureRig.update(
       delta,
+      elapsed,
       wantChair,
       wantBed,
+      wantPcDesk,
+      wantSign,
       this.hologramEnabled,
+      this.modelBounds.headY,
+      this.capsulePosX,
     );
 
     const kPose = 1 - Math.exp(-5.5 * delta);
-    const sitTarget = wantChair && chairSlide > 0.55 ? 1 : 0;
-    const bedTarget = wantBed && bedSlide > 0.55 ? 1 : 0;
-    this.sitBlend += (sitTarget - this.sitBlend) * kPose;
-    this.bedBlend += (bedTarget - this.bedBlend) * kPose;
-    if (this.sitBlend < 0.005 && sitTarget === 0) this.sitBlend = 0;
-    if (this.bedBlend < 0.005 && bedTarget === 0) this.bedBlend = 0;
+    const sitTarget = (wantChair || wantPcDesk) && chairSlide > 0.5 ? 1 : 0;
+    const pcTarget = wantPcDesk && pcSlide > 0.5 ? 1 : 0;
+    const bedTarget = wantBed && bedSlide > 0.5 ? 1 : 0;
+    const signTarget = wantSign && signSlide > 0.3 ? 1 : 0;
+    const tapTarget = wantTap ? 1 : 0;
+    const poutTarget = wantPout ? 1 : 0;
 
-    // Move horizontally inside capsule with natural visible walking speed
+    this.sitBlend += (sitTarget - this.sitBlend) * kPose;
+    this.pcBlend += (pcTarget - this.pcBlend) * kPose;
+    this.bedBlend += (bedTarget - this.bedBlend) * kPose;
+    this.signBlend += (signTarget - this.signBlend) * kPose;
+    this.tapBlend += (tapTarget - this.tapBlend) * kPose;
+    this.poutBlend += (poutTarget - this.poutBlend) * kPose;
+
+    if (this.sitBlend < 0.005 && sitTarget === 0) this.sitBlend = 0;
+    if (this.pcBlend < 0.005 && pcTarget === 0) this.pcBlend = 0;
+    if (this.bedBlend < 0.005 && bedTarget === 0) this.bedBlend = 0;
+    if (this.signBlend < 0.005 && signTarget === 0) this.signBlend = 0;
+    if (this.tapBlend < 0.005 && tapTarget === 0) this.tapBlend = 0;
+    if (this.poutBlend < 0.005 && poutTarget === 0) this.poutBlend = 0;
+
+    // Move horizontally inside visible frustum with natural walking speed
     const dx = this.targetCapsulePosX - this.capsulePosX;
     const isWalkingMode =
       (this.idleActivity === "entering" || this.idleActivity === "roaming") &&
@@ -1208,7 +1437,7 @@ export class VrmCompanionController {
       this.bedBlend < 0.1;
     const maxStep = (isWalkingMode ? 0.36 : 0.48) * delta;
     const step = clamp(dx, -maxStep, maxStep);
-    this.capsulePosX += step;
+    this.capsulePosX = clamp(this.capsulePosX + step, -safeRoamX, safeRoamX);
 
     const vel = delta > 0.0001 ? Math.abs(step / delta) : 0;
     const targetWalkNorm = isWalkingMode ? clamp(vel / 0.24, 0, 1) : clamp(vel / 0.36, 0, 0.45);
@@ -1218,32 +1447,48 @@ export class VrmCompanionController {
     }
 
     let targetYaw = followX * 0.4;
-    if (this.idleActivity === "sleeping" || this.idleActivity === "napping" || this.idleActivity === "sitting") {
-      targetYaw = 0;
+    if (
+      this.idleActivity === "sleeping" ||
+      this.idleActivity === "napping" ||
+      this.idleActivity === "sitting" ||
+      this.idleActivity === "gaming_pc" ||
+      this.idleActivity === "sign_talk" ||
+      this.idleActivity === "tapping_glass"
+    ) {
+      targetYaw = this.idleActivity === "gaming_pc" ? -0.14 : 0;
+    } else if (this.idleActivity === "pouting") {
+      targetYaw = 0.26;
     } else if (isWalkingMode && Math.abs(dx) > 0.03) {
-      targetYaw = Math.sign(dx) * 0.48;
+      targetYaw = Math.sign(dx) * 0.44;
     }
     this.capsuleYawRad += (targetYaw - this.capsuleYawRad) * (1 - Math.exp(-5.5 * delta));
 
-    // Compose root transform: standing/roaming + chair sit lowering + 3D bed horizontal recline!
+    // Compose root transform: standing/roaming + chair/PC sit lowering + horizontal side-profile bed recline!
     const baseScale = clamp(this.appearance.avatarScale || 1, 0.65, 1.4);
     const enterEase = 1 - Math.pow(1 - this.enterProgress, 3);
     const baseOffsetY = clamp(this.appearance.verticalOffset || 0, -0.45, 0.45);
-    const walkBob = Math.abs(Math.sin(this.walkPhase)) * 0.016 * this.walkSpeedNorm * (1 - this.sitBlend) * (1 - this.bedBlend);
+    const walkBob =
+      Math.abs(Math.sin(this.walkPhase)) *
+      0.016 *
+      this.walkSpeedNorm *
+      (1 - this.sitBlend) *
+      (1 - this.bedBlend);
     const baseRotY = THREE.MathUtils.degToRad(clamp(this.appearance.rotationYDeg || 0, -60, 60));
 
-    // Chair seat vertical drop (hips rest cleanly on top of cushion)
+    // Chair seat vertical drop (hips rest cleanly on cushion)
     const sitDropY =
       -Math.max(0.12, this.modelBounds.hipsY - this.furnitureRig.getSeatHeight() - 0.055) *
       this.sitBlend;
-    const sitShiftZ = 0.03 * this.sitBlend;
+    const sitShiftZ = 0.03 * this.sitBlend + 0.16 * this.tapBlend;
 
-    // Portrait-friendly cozy Bed recline: propped softly on pillow (-76deg X) with legs tucked warmly under duvet!
+    // Horizontal Side-Profile 3D Bed Recline:
+    // rotateZ(+PI/2) puts her head cleanly on the puffy pillow (-X left) and legs tucked into duvet (+X right)!
     const bedHeight = this.modelBounds.maxY - this.modelBounds.minY;
-    const bedScale = Math.max(0.8, Math.min(1.15, bedHeight / 1.42));
-    const bedPosX = 0;
-    const bedPosY = this.furnitureRig.getBedSurfaceY() + 0.03;
-    const bedPosZ = Math.min(0.66, this.modelBounds.headY * 0.56) * bedScale;
+    const bedScale = Math.max(0.82, Math.min(1.14, bedHeight / 1.44));
+    const headLocalDist = this.modelBounds.headY * baseScale;
+    const bedPosX = clamp(-0.54 * bedScale + headLocalDist, 0.42, 0.92);
+    const bedPosY = this.furnitureRig.getBedSurfaceY() + 0.055;
+    const bedPosZ = 0.01;
 
     const finalX = this.capsulePosX * (1 - this.bedBlend) + bedPosX * this.bedBlend;
     const finalY =
@@ -1253,32 +1498,60 @@ export class VrmCompanionController {
     this.vrmRootGroup.scale.setScalar(baseScale * (0.92 + 0.08 * enterEase));
     this.vrmRootGroup.position.set(finalX, finalY, finalZ);
     this.vrmRootGroup.rotation.set(
-      -1.32 * this.bedBlend,
+      -0.22 * this.bedBlend,
       (baseRotY + this.capsuleYawRad) * (1 - this.bedBlend),
-      0,
+      (Math.PI / 2) * this.bedBlend,
     );
 
-    // Smooth cozy elevated 3/4 side-angle view when the 3D bed slides in (tasteful portrait & desktop framing!)
+    // Frustum-Aware Smart Auto-Framing: guarantees 100% of avatar + bed/PC desk/sign NEVER clip off-screen!
     if (!this.cameraAnimating && !this.userDraggingCamera && !this.userOrbited) {
       const kCam = 1 - Math.exp(-4.2 * delta);
-      const bedZoomZ =
-        this.baseCameraPos.z * (1 - bedSlide) + Math.max(2.15, this.baseCameraPos.z * 0.96) * bedSlide;
-      const bedTargetY = this.baseTargetPos.y * (1 - bedSlide) + 0.30 * bedSlide;
-      const bedTargetZ = this.baseTargetPos.z * (1 - bedSlide) + -0.10 * bedSlide;
-      const bedCamY = this.baseCameraPos.y * (1 - bedSlide) + 1.98 * bedSlide;
-      const followCamX =
-        trackingActive && this.idleActivity !== "sleeping" && this.idleActivity !== "napping"
-          ? followX * 0.12
-          : 0;
-      const targetCamX = this.baseCameraPos.x + followCamX * (1 - bedSlide) + 0.62 * bedSlide;
 
-      this.camera.position.x += (targetCamX - this.camera.position.x) * kCam;
-      this.camera.position.y += (bedCamY - this.camera.position.y) * kCam;
-      this.camera.position.z += (bedZoomZ - this.camera.position.z) * kCam;
-      this.controls.target.x +=
-        (this.capsulePosX * 0.25 * (1 - bedSlide) - this.controls.target.x) * kCam;
-      this.controls.target.y += (bedTargetY - this.controls.target.y) * kCam;
-      this.controls.target.z += (bedTargetZ - this.controls.target.z) * kCam;
+      const bedFitDist = Math.max(
+        2.25,
+        this.computeSafeFitDistance(1.88 * bedScale, 1.04 * bedScale, 1.14),
+      );
+      const pcFitDist = Math.max(
+        this.baseCameraPos.z,
+        this.computeSafeFitDistance(1.26, bedHeight, 1.16),
+      );
+      const signFitDist = Math.max(
+        this.baseCameraPos.z,
+        this.computeSafeFitDistance(1.28, bedHeight, 1.15),
+      );
+
+      let desiredZ = this.baseCameraPos.z;
+      let desiredY = this.baseCameraPos.y;
+      let desiredTargetY = this.baseTargetPos.y;
+      let desiredTargetX = this.capsulePosX * 0.22;
+      let desiredCamX =
+        this.baseCameraPos.x +
+        (trackingActive && this.idleActivity !== "sleeping" && this.idleActivity !== "napping"
+          ? followX * 0.1
+          : 0);
+
+      if (bedSlide > 0.01) {
+        desiredZ = desiredZ * (1 - bedSlide) + bedFitDist * bedSlide;
+        desiredY = desiredY * (1 - bedSlide) + (0.62 + bedFitDist * 0.14) * bedSlide;
+        desiredTargetY = desiredTargetY * (1 - bedSlide) + 0.34 * bedSlide;
+        desiredTargetX = desiredTargetX * (1 - bedSlide);
+        desiredCamX = desiredCamX * (1 - bedSlide);
+      } else if (pcSlide > 0.01) {
+        desiredZ = desiredZ * (1 - pcSlide) + pcFitDist * pcSlide;
+        desiredCamX = desiredCamX * (1 - pcSlide) + 0.14 * pcSlide;
+        desiredTargetX = desiredTargetX * (1 - pcSlide) + 0.1 * pcSlide;
+      } else if (signSlide > 0.01) {
+        desiredZ = desiredZ * (1 - signSlide) + signFitDist * signSlide;
+        desiredTargetX = desiredTargetX * (1 - signSlide) + 0.16 * signSlide;
+        desiredCamX = desiredCamX * (1 - signSlide) + 0.16 * signSlide;
+      }
+
+      this.camera.position.x += (desiredCamX - this.camera.position.x) * kCam;
+      this.camera.position.y += (desiredY - this.camera.position.y) * kCam;
+      this.camera.position.z += (desiredZ - this.camera.position.z) * kCam;
+      this.controls.target.x += (desiredTargetX - this.controls.target.x) * kCam;
+      this.controls.target.y += (desiredTargetY - this.controls.target.y) * kCam;
+      this.controls.target.z += (this.baseTargetPos.z - this.controls.target.z) * kCam;
     }
   }
 
@@ -1543,13 +1816,20 @@ export class VrmCompanionController {
       { x: 0.2, y: 0.24, z: 0.14 },
     );
 
-    // 3D Chair sitting pose (upper legs horizontal forward + knees bent downward with playful sway)
+    const allowClearancePose =
+      this.activeClipId !== "clapping" && this.activeClipId !== "surprised";
+    const armOut = this.armOutSign;
+    const armFwd = this.armForwardSign;
+    const elbowFwd = this.elbowForwardSign;
+
+    // 1. Seated on 3D Chair OR playing at 3D Gaming PC Desk
     if (this.sitBlend > 0.01) {
       const thighPitch = sitSign * 1.38 * this.sitBlend;
       const kneeBase = -sitSign * 1.42 * this.sitBlend;
-      const kickL = sitSign * Math.sin(elapsed * 2.1) * 0.09 * this.sitBlend;
-      const kickR = sitSign * Math.sin(elapsed * 2.1 + Math.PI) * 0.09 * this.sitBlend;
-      const armRest = sitSign * 0.32 * this.sitBlend;
+      const kickL = sitSign * Math.sin(elapsed * 2.1) * 0.08 * this.sitBlend * (1 - this.pcBlend * 0.6);
+      const kickR = sitSign * Math.sin(elapsed * 2.1 + Math.PI) * 0.08 * this.sitBlend * (1 - this.pcBlend * 0.6);
+      const typeL = Math.sin(elapsed * 11.5) * 0.08 * this.pcBlend;
+      const typeR = Math.sin(elapsed * 11.5 + 1.9) * 0.08 * this.pcBlend;
 
       this.applyBoundedBoneOffset("leftUpperLeg", { x: thighPitch, y: 0, z: 0.06 * this.sitBlend }, delta, {
         x: 1.7,
@@ -1571,20 +1851,42 @@ export class VrmCompanionController {
         y: 0.3,
         z: 0.3,
       });
-      this.applyBoundedBoneOffset("leftUpperArm", { x: armRest, y: 0, z: 0 }, delta, {
-        x: 1.5,
-        y: 1.2,
-        z: 1.6,
-      });
-      this.applyBoundedBoneOffset("rightUpperArm", { x: armRest, y: 0, z: 0 }, delta, {
-        x: 1.5,
-        y: 1.2,
-        z: 1.6,
-      });
+      this.applyBoundedBoneOffset(
+        "leftUpperArm",
+        {
+          x: 0,
+          y: armFwd * (0.28 * this.sitBlend + 0.72 * this.pcBlend),
+          z: armOut * (0.18 * this.sitBlend + 0.34 * this.pcBlend + typeL * 0.25),
+        },
+        delta,
+        { x: 1.6, y: 1.5, z: 1.6 },
+      );
+      this.applyBoundedBoneOffset(
+        "rightUpperArm",
+        {
+          x: 0,
+          y: -armFwd * (0.28 * this.sitBlend + 0.72 * this.pcBlend),
+          z: -armOut * (0.18 * this.sitBlend + 0.34 * this.pcBlend + typeR * 0.25),
+        },
+        delta,
+        { x: 1.6, y: 1.5, z: 1.6 },
+      );
+      this.applyBoundedBoneOffset(
+        "leftLowerArm",
+        { x: 0, y: elbowFwd * (0.24 * this.sitBlend + 0.62 * this.pcBlend + typeL), z: 0 },
+        delta,
+        { x: 1.2, y: 1.5, z: 0.8 },
+      );
+      this.applyBoundedBoneOffset(
+        "rightLowerArm",
+        { x: 0, y: -elbowFwd * (0.24 * this.sitBlend + 0.62 * this.pcBlend + typeR), z: 0 },
+        delta,
+        { x: 1.2, y: 1.5, z: 0.8 },
+      );
     } else if (this.bedBlend > 0.01) {
-      // Cozy relaxed sleeping pose on 3D bed (legs flat and tucked smoothly under blanket)
-      const cozyThigh = sitSign * 0.06 * this.bedBlend;
-      const cozyKnee = -sitSign * 0.1 * this.bedBlend;
+      // 2. Cozy horizontal sleeping pose on 3D bed (snuggled warmly under the duvet!)
+      const cozyThigh = sitSign * 0.05 * this.bedBlend;
+      const cozyKnee = -sitSign * 0.08 * this.bedBlend;
       this.applyBoundedBoneOffset("leftUpperLeg", { x: cozyThigh, y: 0, z: 0 }, delta, {
         x: 1.0,
         y: 0.3,
@@ -1605,42 +1907,90 @@ export class VrmCompanionController {
         y: 0.3,
         z: 0.3,
       });
-    } else if (this.walkSpeedNorm > 0.015) {
-      // Subtle procedural walking stride ONLY while moving so clapping/surprised VRMA arm clips play unclipped
-      const stride = Math.sin(this.walkPhase) * 0.3 * this.walkSpeedNorm;
-      const kneeL = Math.max(0, -Math.sin(this.walkPhase)) * 0.34 * this.walkSpeedNorm;
-      const kneeR = Math.max(0, Math.sin(this.walkPhase)) * 0.34 * this.walkSpeedNorm;
-      const armSwing = Math.sin(this.walkPhase) * 0.22 * this.walkSpeedNorm;
+      this.applyBoundedBoneOffset(
+        "leftUpperArm",
+        { x: 0, y: armFwd * 0.25 * this.bedBlend, z: armOut * 0.08 * this.bedBlend },
+        delta,
+        { x: 1.5, y: 1.2, z: 1.5 },
+      );
+      this.applyBoundedBoneOffset(
+        "rightUpperArm",
+        { x: 0, y: -armFwd * 0.22 * this.bedBlend, z: -armOut * 0.08 * this.bedBlend },
+        delta,
+        { x: 1.5, y: 1.2, z: 1.5 },
+      );
+    } else if (allowClearancePose) {
+      // 3. Standing / Walking / Sign / Glass Tap / Pouting — GUARANTEES arms NEVER clip into sleeves/dress!
+      const isWalk = this.walkSpeedNorm > 0.015;
+      const stride = isWalk ? Math.sin(this.walkPhase) * 0.28 * this.walkSpeedNorm : 0;
+      const kneeL = isWalk ? Math.max(0, -Math.sin(this.walkPhase)) * 0.32 * this.walkSpeedNorm : 0;
+      const kneeR = isWalk ? Math.max(0, Math.sin(this.walkPhase)) * 0.32 * this.walkSpeedNorm : 0;
+      const armSwing = isWalk ? Math.sin(this.walkPhase) * 0.2 * this.walkSpeedNorm : 0;
 
-      this.applyBoundedBoneOffset("leftUpperLeg", { x: stride, y: 0, z: 0 }, delta, {
-        x: 0.5,
-        y: 0.25,
-        z: 0.25,
-      });
-      this.applyBoundedBoneOffset("rightUpperLeg", { x: -stride, y: 0, z: 0 }, delta, {
-        x: 0.5,
-        y: 0.25,
-        z: 0.25,
-      });
-      this.applyBoundedBoneOffset("leftLowerLeg", { x: -kneeL, y: 0, z: 0 }, delta, {
-        x: 0.58,
-        y: 0.2,
-        z: 0.2,
-      });
-      this.applyBoundedBoneOffset("rightLowerLeg", { x: -kneeR, y: 0, z: 0 }, delta, {
-        x: 0.58,
-        y: 0.2,
-        z: 0.2,
-      });
-      this.applyBoundedBoneOffset("leftUpperArm", { x: -armSwing, y: 0, z: 0 }, delta, {
-        x: 1.5,
-        y: 1.2,
+      if (isWalk) {
+        this.applyBoundedBoneOffset("leftUpperLeg", { x: stride, y: 0, z: 0 }, delta, {
+          x: 0.5,
+          y: 0.25,
+          z: 0.25,
+        });
+        this.applyBoundedBoneOffset("rightUpperLeg", { x: -stride, y: 0, z: 0 }, delta, {
+          x: 0.5,
+          y: 0.25,
+          z: 0.25,
+        });
+        this.applyBoundedBoneOffset("leftLowerLeg", { x: -kneeL, y: 0, z: 0 }, delta, {
+          x: 0.58,
+          y: 0.2,
+          z: 0.2,
+        });
+        this.applyBoundedBoneOffset("rightLowerLeg", { x: -kneeR, y: 0, z: 0 }, delta, {
+          x: 0.58,
+          y: 0.2,
+          z: 0.2,
+        });
+      }
+
+      // Natural outward shoulder clearance + living micro-sway so hands NEVER sink inside her clothes!
+      const liveBreathArm = Math.sin(elapsed * 1.65) * 0.028;
+      const liveElbowSway = Math.sin(elapsed * 1.15 + 0.7) * 0.035;
+      const tapPulse = Math.max(0, Math.sin(elapsed * 7.2)) * 0.22 * this.tapBlend;
+      const signWave = Math.sin(elapsed * 3.8) * 0.08 * this.signBlend;
+      const poutFidget = Math.sin(elapsed * 2.8) * 0.04 * this.poutBlend;
+
+      const leftArmZ =
+        armOut * (0.28 + liveBreathArm + 0.14 * this.poutBlend);
+      const rightArmZ =
+        -armOut * (0.28 + liveBreathArm + 0.44 * this.signBlend + 0.56 * this.tapBlend + 0.14 * this.poutBlend);
+
+      const leftArmY =
+        armFwd * (0.1 + 0.42 * this.poutBlend + poutFidget) - armSwing * 0.5;
+      const rightArmY =
+        -armFwd * (0.1 + 0.55 * this.signBlend + 0.85 * this.tapBlend + 0.42 * this.poutBlend - poutFidget) + armSwing * 0.5;
+
+      const leftElbowY =
+        elbowFwd * (0.16 + liveElbowSway + 0.65 * this.poutBlend);
+      const rightElbowY =
+        -elbowFwd * (0.16 - liveElbowSway + 0.52 * this.signBlend + signWave + 0.35 * this.tapBlend + tapPulse + 0.65 * this.poutBlend);
+
+      this.applyBoundedBoneOffset("leftUpperArm", { x: 0, y: leftArmY, z: leftArmZ }, delta, {
+        x: 1.2,
+        y: 1.5,
         z: 1.6,
       });
-      this.applyBoundedBoneOffset("rightUpperArm", { x: armSwing, y: 0, z: 0 }, delta, {
-        x: 1.5,
-        y: 1.2,
+      this.applyBoundedBoneOffset("rightUpperArm", { x: 0, y: rightArmY, z: rightArmZ }, delta, {
+        x: 1.2,
+        y: 1.5,
         z: 1.6,
+      });
+      this.applyBoundedBoneOffset("leftLowerArm", { x: 0, y: leftElbowY, z: 0 }, delta, {
+        x: 1.2,
+        y: 1.5,
+        z: 0.8,
+      });
+      this.applyBoundedBoneOffset("rightLowerArm", { x: 0, y: rightElbowY, z: 0 }, delta, {
+        x: 1.2,
+        y: 1.5,
+        z: 0.8,
       });
     }
   }
@@ -1658,7 +2008,13 @@ export class VrmCompanionController {
     const effectiveEmotion: EmotionTag =
       this.idleActivity === "sleeping" || this.idleActivity === "napping"
         ? "relaxed"
-        : this.emotion;
+        : this.idleActivity === "pouting"
+          ? this.poutMood
+          : this.idleActivity === "tapping_glass"
+            ? "surprised"
+            : this.idleActivity === "sign_talk" || this.idleActivity === "gaming_pc"
+              ? "happy"
+              : this.emotion;
     const targetMap = EMOTION_TARGETS[effectiveEmotion] ?? {};
     const exprRate = 1 - Math.exp(-8 * delta);
 
@@ -1726,7 +2082,7 @@ export class VrmCompanionController {
     const elapsed = this.clock.elapsedTime;
 
     this.updateCameraTransition(delta);
-    this.updateIdleLifeAndTracking(delta);
+    this.updateIdleLifeAndTracking(delta, elapsed);
     this.clearPreviousProceduralOffsets();
     this.mixer?.update(delta);
     this.updateProceduralMotion(delta, elapsed);

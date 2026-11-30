@@ -7,7 +7,7 @@ import type {
 } from "@/types/companion";
 import { pickRandomCombination } from "./avatars";
 import { PERSONA_PRESETS } from "./personas";
-import { applyWardrobePreset } from "./wardrobe";
+import { applyOutfitStyle, applyWardrobePreset } from "./wardrobe";
 
 export interface AppliedControlResult {
   nextSettings: CompanionSettings;
@@ -211,7 +211,17 @@ export function applyCompanionControlCommand(
       },
     };
     appearanceChanged = true;
-    hudFeedback = `👗 Outfit: ${cmd.wardrobePreset}`;
+    hudFeedback = `👗 Look: ${cmd.wardrobePreset}`;
+  }
+
+  if (cmd.outfitStyle) {
+    const nextWardrobe = applyOutfitStyle(next.wardrobe, cmd.outfitStyle);
+    next = {
+      ...next,
+      wardrobe: nextWardrobe,
+    };
+    appearanceChanged = true;
+    hudFeedback = `👗 Roupa trocada: ${cmd.outfitStyle}`;
   }
 
   if (cmd.wardrobePatch) {
@@ -296,6 +306,18 @@ export function applyCompanionControlCommand(
     appearanceChanged = true;
   }
 
+  if (cmd.idlePersonality) {
+    next = {
+      ...next,
+      idleLife: { ...next.idleLife, idlePersonality: cmd.idlePersonality },
+    };
+    appearanceChanged = true;
+    hudFeedback =
+      cmd.idlePersonality === "proactive"
+        ? "💬 Modo Ativo: ela chama para conversar"
+        : "😌 Modo Ocioso: rotina silenciosa e calma";
+  }
+
   const idleAction: IdleActionCommand | undefined = cmd.idleAction;
   if (cmd.idleAction === "sleep") {
     hudFeedback = "🛏️ Puxando cama... Boa noite! (Zzz)";
@@ -303,6 +325,14 @@ export function applyCompanionControlCommand(
     hudFeedback = "💤 Cochilo rápido...";
   } else if (cmd.idleAction === "sit") {
     hudFeedback = "🪑 Puxando cadeira para sentar";
+  } else if (cmd.idleAction === "gaming_pc") {
+    hudFeedback = "🖥️ Puxando PC Gamer para jogar!";
+  } else if (cmd.idleAction === "sign") {
+    hudFeedback = "💬 Segurando plaquinha: Fale comigo!";
+  } else if (cmd.idleAction === "tap_glass") {
+    hudFeedback = "👆 Toc, toc na tela!";
+  } else if (cmd.idleAction === "pout") {
+    hudFeedback = "😤 Fazendo bico esperando você falar...";
   } else if (cmd.idleAction === "wake") {
     hudFeedback = "☀️ Acordada!";
   } else if (cmd.idleAction === "roam") {
@@ -315,6 +345,19 @@ export function applyCompanionControlCommand(
       alwaysOnVoice: cmd.alwaysOnVoice,
       continuousListening: cmd.alwaysOnVoice ? true : next.continuousListening,
     };
+  }
+
+  if (typeof cmd.wakeWordEnabled === "boolean") {
+    next = {
+      ...next,
+      wakeWordEnabled: cmd.wakeWordEnabled,
+      alwaysOnVoice: cmd.wakeWordEnabled ? true : next.alwaysOnVoice,
+      continuousListening: cmd.wakeWordEnabled ? true : next.continuousListening,
+    };
+    appearanceChanged = true;
+    hudFeedback = cmd.wakeWordEnabled
+      ? `🎙️ Comando de ativação ON: diga "Ei ${next.companionName}"`
+      : "🎙️ Escuta livre automática ativada";
   }
 
   return {

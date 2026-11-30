@@ -207,6 +207,26 @@ function formatToolSummary(
           ? "[emotion:happy] Puxando uma cadeira para sentar!"
           : "[emotion:happy] Pulling up a chair to sit down!";
       }
+      if (applied.idleAction === "gaming_pc") {
+        return lang === "pt-BR"
+          ? "[emotion:happy] Puxando meu PC gamer! Vou jogar um pouco enquanto conversamos!"
+          : "[emotion:happy] Pulling up my gaming PC desk!";
+      }
+      if (applied.idleAction === "sign") {
+        return lang === "pt-BR"
+          ? "[emotion:happy] Oi! Estou aqui, vamos conversar!"
+          : "[emotion:happy] Hey! I'm right here, let's talk!";
+      }
+      if (applied.idleAction === "tap_glass") {
+        return lang === "pt-BR"
+          ? "[emotion:surprised] Toc, toc! Ei, tô aqui na tela!"
+          : "[emotion:surprised] Knock knock! Hey, I'm right here!";
+      }
+      if (applied.idleAction === "pout") {
+        return lang === "pt-BR"
+          ? "[emotion:angry] Hmph! Não me deixa aqui falando sozinha não!"
+          : "[emotion:angry] Hmph! Don't leave me hanging!";
+      }
       if (applied.idleAction === "wake") {
         return lang === "pt-BR"
           ? "[emotion:happy] Acordei! Tô de olho em você de novo!"
@@ -629,7 +649,107 @@ export function decideDemoResponse(
     };
   }
 
-  // Autonomous Mini-Life (Chair sit, Quick Nap, 3D Bed Deep Sleep, Wake, Roam)
+  // Autonomous Mini-Life (Chair sit, Gaming PC, Sign, Glass Tap, Pout, Quick Nap, 3D Bed, Wake, Roam)
+  if (/(puxar pc|jogar no pc|mesa gamer|pc gamer|play pc|gaming desk)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { idleAction: "gaming_pc" },
+      },
+    };
+  }
+  if (/(plaquinha|placa fale comigo|fale comigo|hold sign|talk to me sign)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { idleAction: "sign" },
+      },
+    };
+  }
+  if (/(toquinho|bater na tela|toc toc|tap glass|knock)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { idleAction: "tap_glass" },
+      },
+    };
+  }
+  if (/(ficar brava|fazer bico|bravinha|pout)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { idleAction: "pout" },
+      },
+    };
+  }
+  if (/(modo ocioso|ficar ociosa|modo silencioso|chill mode|idle quiet)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { idlePersonality: "chill" },
+      },
+    };
+  }
+  if (/(pedir para conversar|modo proativo|me chamar|proactive mode)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { idlePersonality: "proactive" },
+      },
+    };
+  }
+  if (/(comando de ativa[çc][ãa]o|palavra de ativa[çc][ãa]o|wake word|chamar pelo nome)/i.test(lower)) {
+    const off = /(desativ|deslig|livre|sem comando|off|disable)/i.test(lower);
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { wakeWordEnabled: !off },
+      },
+    };
+  }
+  if (/(vestido sakura|roupa floral|sakura dress)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { outfitStyle: "sakura-dress" },
+      },
+    };
+  }
+  if (/(roupa jeans|casual jeans|denim)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { outfitStyle: "denim-casual" },
+      },
+    };
+  }
+  if (/(colegial|xadrez|plaid)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { outfitStyle: "academy-plaid" },
+      },
+    };
+  }
+  if (/(g[óo]tic|veludo|renda|gothic)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { outfitStyle: "gothic-lace" },
+      },
+    };
+  }
   if (/(puxar cama|deitar|vai dormir|dormir na cama|modo sono|go to sleep|pull.*bed|sleep mode)/i.test(lower)) {
     return {
       toolCall: {

@@ -264,6 +264,19 @@ export const COMPANION_TOOL_SCHEMAS = [
               "sunset-gold",
             ],
           },
+          outfitStyle: {
+            type: "string",
+            enum: [
+              "original",
+              "sakura-dress",
+              "denim-casual",
+              "academy-plaid",
+              "street-neon",
+              "gothic-lace",
+              "cyber-idol",
+              "cozy-knit",
+            ],
+          },
           hairStyle: {
             type: "string",
             enum: ["original", "twintails", "ponytail", "odango", "crown-braid"],
@@ -279,13 +292,30 @@ export const COMPANION_TOOL_SCHEMAS = [
           capsuleFrame: { type: "boolean" },
           idleAction: {
             type: "string",
-            enum: ["wake", "nap", "sleep", "sit", "roam", "stretch", "wave"],
+            enum: [
+              "wake",
+              "nap",
+              "sleep",
+              "sit",
+              "gaming_pc",
+              "sign",
+              "tap_glass",
+              "pout",
+              "roam",
+              "stretch",
+              "wave",
+            ],
+          },
+          idlePersonality: {
+            type: "string",
+            enum: ["proactive", "chill"],
           },
           trackingMode: {
             type: "string",
             enum: ["camera", "sensors", "off"],
           },
           alwaysOnVoice: { type: "boolean" },
+          wakeWordEnabled: { type: "boolean" },
           batterySaverMode: { type: "boolean" },
           fullscreen: { type: "boolean" },
           hideOverlay: { type: "boolean" },
@@ -719,6 +749,18 @@ export async function executeCompanionTool(
         ) {
           command.wardrobePreset = args.wardrobePreset as OutfitPresetId;
         }
+        if (
+          args.outfitStyle === "original" ||
+          args.outfitStyle === "sakura-dress" ||
+          args.outfitStyle === "denim-casual" ||
+          args.outfitStyle === "academy-plaid" ||
+          args.outfitStyle === "street-neon" ||
+          args.outfitStyle === "gothic-lace" ||
+          args.outfitStyle === "cyber-idol" ||
+          args.outfitStyle === "cozy-knit"
+        ) {
+          command.outfitStyle = args.outfitStyle;
+        }
         const wPatch: Partial<NonNullable<CompanionControlCommand["wardrobePatch"]>> = {};
         if (
           args.hairStyle === "original" ||
@@ -744,11 +786,18 @@ export async function executeCompanionTool(
           args.idleAction === "nap" ||
           args.idleAction === "sleep" ||
           args.idleAction === "sit" ||
+          args.idleAction === "gaming_pc" ||
+          args.idleAction === "sign" ||
+          args.idleAction === "tap_glass" ||
+          args.idleAction === "pout" ||
           args.idleAction === "roam" ||
           args.idleAction === "stretch" ||
           args.idleAction === "wave"
         ) {
           command.idleAction = args.idleAction as IdleActionCommand;
+        }
+        if (args.idlePersonality === "proactive" || args.idlePersonality === "chill") {
+          command.idlePersonality = args.idlePersonality;
         }
         if (
           args.trackingMode === "camera" ||
@@ -758,6 +807,7 @@ export async function executeCompanionTool(
           command.trackingMode = args.trackingMode as PresenceTrackingMode;
         }
         if (typeof args.alwaysOnVoice === "boolean") command.alwaysOnVoice = args.alwaysOnVoice;
+        if (typeof args.wakeWordEnabled === "boolean") command.wakeWordEnabled = args.wakeWordEnabled;
         if (typeof args.batterySaverMode === "boolean") command.batterySaverMode = args.batterySaverMode;
         if (typeof args.fullscreen === "boolean") command.fullscreen = args.fullscreen;
         if (typeof args.hideOverlay === "boolean") command.hideOverlay = args.hideOverlay;
