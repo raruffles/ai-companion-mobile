@@ -1,4 +1,4 @@
-const CACHE_NAME = "kora-companion-v1";
+const CACHE_NAME = "kora-companion-v2";
 const PRECACHE_ASSETS = [
   "/",
   "/manifest.json",

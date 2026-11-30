@@ -36,8 +36,10 @@ export interface SpeechInputCallbacks {
 }
 
 /**
- * Hybrid mobile Speech-to-Text controller:
- * - Native Web Speech API (Push-to-Talk & Continuous VAD mode)
+ * Hybrid always-on mobile Speech-to-Text controller:
+ * - Native Web Speech API (Always-On continuous loop + Push-to-Talk)
+ * - Echo-safe half-duplex pause/resume while TTS is speaking
+ * - Resilient auto-restart on transient drops
  * - Groq Whisper Free fallback via MediaRecorder + /api/stt
  */
 export class SpeechInputController {
@@ -48,12 +50,15 @@ export class SpeechInputController {
   private audioCtx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
   private vadRaf = 0;
+  private restartTimer: number | null = null;
 
   private active = false;
-  private continuous = false;
+  private pausedForTts = false;
+  private continuous = true;
   private language: LanguageCode = "pt-BR";
   private provider: STTProviderId = "webspeech";
   private groqApiKey = "";
+  private consecutiveErrors = 0;
 
   private recordedChunks: BlobPart[] = [];
   private speechDetectedInChunk = false;
@@ -67,6 +72,10 @@ export class SpeechInputController {
     if (typeof window === "undefined") return false;
     const w = window as unknown as Record<string, unknown>;
     return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
+  }
+
+  public isActive(): boolean {
+    return this.active;
   }
 
   public configure(opts: {
@@ -85,24 +94,93 @@ export class SpeechInputController {
     }
   }
 
-  public async start(): Promise<void> {
-    if (this.active) return;
+  public async start(options?: { silentError?: boolean }): Promise<boolean> {
+    if (this.active) return true;
     this.active = true;
-    this.callbacks.onStateChange?.(true);
+    this.pausedForTts = false;
+    this.consecutiveErrors = 0;
+    this.clearRestartTimer();
 
     const canWebSpeech = SpeechInputController.isWebSpeechSupported();
     const useWhisper = this.provider === "groq-whisper" || !canWebSpeech;
 
-    await this.startMicVadMonitor(useWhisper);
+    const micOk = await this.startMicVadMonitor(useWhisper, Boolean(options?.silentError));
+    if (!this.active) return false;
 
     if (!useWhisper && canWebSpeech) {
-      this.startWebSpeech();
+      this.callbacks.onStateChange?.(true);
+      this.startWebSpeech(Boolean(options?.silentError));
+      return true;
     }
+
+    if (useWhisper && micOk) {
+      this.callbacks.onStateChange?.(true);
+      return true;
+    }
+
+    if (!canWebSpeech && !micOk) {
+      this.active = false;
+      this.callbacks.onStateChange?.(false);
+      return false;
+    }
+
+    this.callbacks.onStateChange?.(true);
+    return true;
+  }
+
+  /**
+   * Temporarily suspends recognition while assistant TTS plays so smartphone
+   * speakers do not trigger self-echo loops, keeping always-on intent alive.
+   */
+  public pauseForTts(): void {
+    if (!this.active || this.pausedForTts) return;
+    this.pausedForTts = true;
+    this.clearRestartTimer();
+    if (this.recognition) {
+      try {
+        this.recognition.abort();
+      } catch {
+        // ignore
+      }
+      this.recognition = null;
+    }
+    if (this.mediaRecorder && this.mediaRecorder.state === "recording") {
+      try {
+        this.speechDetectedInChunk = false;
+        this.recordedChunks = [];
+        this.mediaRecorder.stop();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /**
+   * Resumes always-on listening right after TTS audio finishes playing.
+   */
+  public resumeAfterTts(): void {
+    if (!this.active || !this.pausedForTts) return;
+    this.pausedForTts = false;
+    this.clearRestartTimer();
+
+    this.restartTimer = window.setTimeout(() => {
+      if (!this.active || this.pausedForTts) return;
+      const canWebSpeech = SpeechInputController.isWebSpeechSupported();
+      const useWhisper = this.provider === "groq-whisper" || !canWebSpeech;
+      if (!useWhisper && canWebSpeech) {
+        this.startWebSpeech(true);
+      } else if (useWhisper && this.mediaStream) {
+        this.startMediaRecording(this.mediaStream);
+      }
+      this.callbacks.onStateChange?.(true);
+    }, 280);
   }
 
   public stop(): void {
     if (!this.active) return;
     this.active = false;
+    this.pausedForTts = false;
+    this.clearRestartTimer();
     this.callbacks.onStateChange?.(false);
     this.callbacks.onVoiceActivity?.(0);
 
@@ -116,12 +194,35 @@ export class SpeechInputController {
     }
 
     if (this.mediaRecorder && this.mediaRecorder.state !== "inactive") {
-      this.mediaRecorder.stop();
+      try {
+        this.mediaRecorder.stop();
+      } catch {
+        // ignore
+      }
     }
     this.stopMicVadMonitor();
   }
 
-  private startWebSpeech(): void {
+  private clearRestartTimer(): void {
+    if (this.restartTimer !== null) {
+      window.clearTimeout(this.restartTimer);
+      this.restartTimer = null;
+    }
+  }
+
+  private scheduleWebSpeechRestart(): void {
+    if (!this.active || !this.continuous || this.pausedForTts) return;
+    this.clearRestartTimer();
+    const delay = Math.min(2000, 260 + this.consecutiveErrors * 350);
+    this.restartTimer = window.setTimeout(() => {
+      if (this.active && this.continuous && !this.pausedForTts) {
+        this.startWebSpeech(true);
+      }
+    }, delay);
+  }
+
+  private startWebSpeech(silentError = false): void {
+    if (!this.active || this.pausedForTts) return;
     const w = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionLike;
       webkitSpeechRecognition?: new () => SpeechRecognitionLike;
@@ -135,6 +236,8 @@ export class SpeechInputController {
     rec.interimResults = true;
 
     rec.onresult = (event) => {
+      this.consecutiveErrors = 0;
+      if (this.pausedForTts) return;
       let interim = "";
       let finalText = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -159,11 +262,20 @@ export class SpeechInputController {
     };
 
     rec.onerror = (ev) => {
-      if (ev.error === "no-speech" && this.continuous && this.active) {
+      if (this.pausedForTts) return;
+      if (ev.error === "no-speech" || ev.error === "aborted") {
         return;
       }
-      if (ev.error !== "aborted") {
-        this.callbacks.onError?.(`STT error: ${ev.error}`);
+      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+        if (!silentError) {
+          this.callbacks.onError?.(`STT permission: ${ev.error}`);
+        }
+        this.stop();
+        return;
+      }
+      this.consecutiveErrors++;
+      if (!silentError && this.consecutiveErrors <= 1) {
+        this.callbacks.onError?.(`STT: ${ev.error}`);
       }
       if (!this.continuous) {
         this.stop();
@@ -171,12 +283,12 @@ export class SpeechInputController {
     };
 
     rec.onend = () => {
+      if (this.recognition === rec) {
+        this.recognition = null;
+      }
+      if (this.pausedForTts) return;
       if (this.active && this.continuous) {
-        try {
-          rec.start();
-        } catch {
-          this.stop();
-        }
+        this.scheduleWebSpeechRestart();
       } else if (this.active) {
         this.stop();
       }
@@ -186,20 +298,33 @@ export class SpeechInputController {
     try {
       rec.start();
     } catch (err) {
-      this.callbacks.onError?.(
-        err instanceof Error ? err.message : "Failed to start SpeechRecognition",
-      );
+      this.recognition = null;
+      if (this.continuous && this.active && !this.pausedForTts) {
+        this.consecutiveErrors++;
+        if (this.consecutiveErrors <= 4) {
+          this.scheduleWebSpeechRestart();
+          return;
+        }
+      }
+      if (!silentError) {
+        this.callbacks.onError?.(
+          err instanceof Error ? err.message : "Failed to start SpeechRecognition",
+        );
+      }
       this.stop();
     }
   }
 
-  private async startMicVadMonitor(recordForWhisper: boolean): Promise<void> {
+  private async startMicVadMonitor(
+    recordForWhisper: boolean,
+    silentError: boolean,
+  ): Promise<boolean> {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      if (recordForWhisper) {
+      if (recordForWhisper && !silentError) {
         this.callbacks.onError?.("Microphone API unavailable in this browser.");
         this.stop();
       }
-      return;
+      return false;
     }
 
     try {
@@ -213,7 +338,7 @@ export class SpeechInputController {
 
       if (!this.active) {
         stream.getTracks().forEach((t) => t.stop());
-        return;
+        return false;
       }
 
       this.mediaStream = stream;
@@ -237,15 +362,16 @@ export class SpeechInputController {
         let sq = 0;
         for (let i = 0; i < buf.length; i++) sq += buf[i] * buf[i];
         const rms = Math.sqrt(sq / buf.length);
-        const level = Math.min(1, rms * 8);
+        const level = this.pausedForTts ? 0 : Math.min(1, rms * 8);
         this.callbacks.onVoiceActivity?.(level);
 
         const now = performance.now();
-        if (level > 0.16) {
+        if (!this.pausedForTts && level > 0.16) {
           this.lastVoiceAt = now;
           this.speechDetectedInChunk = true;
           this.callbacks.onBargeIn?.();
         } else if (
+          !this.pausedForTts &&
           recordForWhisper &&
           this.speechDetectedInChunk &&
           this.lastVoiceAt > 0 &&
@@ -261,15 +387,20 @@ export class SpeechInputController {
         this.vadRaf = requestAnimationFrame(tick);
       };
       this.vadRaf = requestAnimationFrame(tick);
+      return true;
     } catch {
       if (recordForWhisper) {
-        this.callbacks.onError?.("Microphone permission denied.");
+        if (!silentError) {
+          this.callbacks.onError?.("Microphone permission denied.");
+        }
         this.stop();
       }
+      return false;
     }
   }
 
   private startMediaRecording(stream: MediaStream): void {
+    if (this.pausedForTts) return;
     this.recordedChunks = [];
     const mimeType = MediaRecorder.isTypeSupported("audio/webm")
       ? "audio/webm"
@@ -279,20 +410,20 @@ export class SpeechInputController {
       : new MediaRecorder(stream);
 
     recorder.ondataavailable = (ev) => {
-      if (ev.data.size > 0) {
+      if (ev.data.size > 0 && !this.pausedForTts) {
         this.recordedChunks.push(ev.data);
       }
     };
 
     recorder.onstop = () => {
       const chunks = this.recordedChunks.splice(0);
-      if (chunks.length > 0) {
+      if (chunks.length > 0 && !this.pausedForTts) {
         const blob = new Blob(chunks, { type: mimeType || "audio/webm" });
         if (blob.size > 1500) {
           void this.transcribeWhisper(blob);
         }
       }
-      if (this.active && this.continuous && this.mediaStream) {
+      if (this.active && this.continuous && !this.pausedForTts && this.mediaStream) {
         this.startMediaRecording(this.mediaStream);
       }
     };
@@ -304,15 +435,15 @@ export class SpeechInputController {
   private async transcribeWhisper(blob: Blob): Promise<void> {
     try {
       const form = new FormData();
-      form.append("audio", new File([blob], "speech.webm", { type: blob.type }));
-      form.append("language", this.language);
+      form.append("audio", blob, "speech.webm");
+      form.append("language", this.language.slice(0, 2));
       if (this.groqApiKey) {
         form.append("apiKey", this.groqApiKey);
       }
       const res = await fetch("/api/stt", { method: "POST", body: form });
       if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
-        this.callbacks.onError?.(err.error || "Groq Whisper failed");
+        const err = await res.json().catch(() => ({ error: "STT failed" }));
+        this.callbacks.onError?.(err.error ?? `STT HTTP ${res.status}`);
         return;
       }
       const data = (await res.json()) as { text?: string };
@@ -321,22 +452,23 @@ export class SpeechInputController {
       }
     } catch (err) {
       this.callbacks.onError?.(
-        err instanceof Error ? err.message : "Whisper upload failed",
+        err instanceof Error ? err.message : "Whisper transcription error",
       );
     }
   }
 
   private stopMicVadMonitor(): void {
     cancelAnimationFrame(this.vadRaf);
-    this.mediaRecorder = null;
+    this.vadRaf = 0;
+    this.analyser = null;
+    if (this.audioCtx) {
+      void this.audioCtx.close().catch(() => {});
+      this.audioCtx = null;
+    }
     if (this.mediaStream) {
       this.mediaStream.getTracks().forEach((t) => t.stop());
       this.mediaStream = null;
     }
-    if (this.audioCtx) {
-      void this.audioCtx.close().catch(() => {});
-      this.audioCtx = null;
-      this.analyser = null;
-    }
+    this.mediaRecorder = null;
   }
 }

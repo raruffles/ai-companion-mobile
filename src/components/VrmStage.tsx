@@ -1,7 +1,15 @@
 "use client";
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import type { CompanionState, EmotionTag, HologramConfig, VrmaClipId } from "@/types/companion";
+import type {
+  AvatarAppearanceConfig,
+  CameraFraming,
+  CompanionState,
+  EmotionTag,
+  HologramConfig,
+  VrmaClipId,
+} from "@/types/companion";
+import { STUDIO_THEMES } from "@/lib/avatars";
 import type { AudioLipSyncAnalyzer } from "@/lib/lip-sync";
 import { VrmCompanionController } from "@/lib/vrm-controller";
 
@@ -10,15 +18,19 @@ export interface VrmStageHandle {
   setEmotion: (emotion: EmotionTag) => void;
   triggerAction: (clip: VrmaClipId) => void;
   setUserMicEnergy: (energy: number) => void;
+  setFraming: (framing: CameraFraming, instant?: boolean) => void;
   resetCamera: () => void;
 }
 
 interface VrmStageProps {
   avatarUrl: string;
   analyzer: AudioLipSyncAnalyzer;
+  state: CompanionState;
+  appearance: AvatarAppearanceConfig;
   lowPowerGraphics: boolean;
   musicReactive: boolean;
   hologram: HologramConfig;
+  onSingleTap: () => void;
   onDoubleTap: () => void;
   onAvatarError: (message: string) => void;
   onAvatarReady: (meta: { title: string; vrmVersion: string; expressions: string[] }) => void;
@@ -28,9 +40,12 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
   {
     avatarUrl,
     analyzer,
+    state,
+    appearance,
     lowPowerGraphics,
     musicReactive,
     hologram,
+    onSingleTap,
     onDoubleTap,
     onAvatarError,
     onAvatarReady,
@@ -42,7 +57,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
   const controllerRef = useRef<VrmCompanionController | null>(null);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const lastTapAtRef = useRef(0);
-  const downPosRef = useRef<{ x: number; y: number } | null>(null);
+  const downPosRef = useRef<{ x: number; y: number; at: number } | null>(null);
   const callbacksRef = useRef({ onAvatarError, onAvatarReady });
   const activeUrlRef = useRef(avatarUrl);
 
@@ -59,6 +74,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
     setEmotion: (e) => controllerRef.current?.setEmotion(e),
     triggerAction: (c) => controllerRef.current?.triggerAction(c),
     setUserMicEnergy: (v) => controllerRef.current?.setUserMicEnergy(v),
+    setFraming: (f, instant) => controllerRef.current?.applyFraming(f, instant),
     resetCamera: () => controllerRef.current?.resetCamera(),
   }));
 
@@ -109,6 +125,10 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
   }, [musicReactive]);
 
   useEffect(() => {
+    controllerRef.current?.applyAppearance(appearance);
+  }, [appearance]);
+
+  useEffect(() => {
     controllerRef.current?.applyHologram(hologram);
   }, [hologram]);
 
@@ -118,42 +138,75 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
   }, [avatarUrl]);
 
   const loading = loadedUrl !== avatarUrl;
+  const theme = STUDIO_THEMES[appearance.studioTheme] ?? STUDIO_THEMES.obsidian;
 
   const hologramTransform = hologram.enabled
     ? `translate3d(${hologram.offsetX}px, ${hologram.offsetY}px, 0) scale(${hologram.scale}) rotate(${hologram.rotationDeg}deg) scaleX(${hologram.flipH ? -1 : 1}) scaleY(${hologram.flipV ? -1 : 1})`
     : "none";
 
+  // Subtle zero-chrome ambient edge aura only while actively listening / thinking / talking
+  const ambientEdgeShadow =
+    hologram.enabled || state === "idle"
+      ? "none"
+      : state === "listening"
+        ? "inset 0 0 34px rgba(52, 211, 153, 0.22)"
+        : state === "thinking"
+          ? "inset 0 0 34px rgba(251, 191, 36, 0.2)"
+          : "inset 0 0 38px rgba(34, 211, 238, 0.24)";
+
   return (
     <div
       ref={containerRef}
       data-testid="vrm-stage"
-      className={`relative h-[100dvh] w-full overflow-hidden select-none touch-none ${
-        hologram.enabled ? "bg-black" : "bg-[#06070A]"
-      }`}
+      data-companion-state={state}
+      data-framing={appearance.cameraFraming}
+      style={{
+        backgroundColor: hologram.enabled ? "#000000" : theme.cssBg,
+      }}
+      className="relative h-[100dvh] w-full overflow-hidden select-none touch-none"
       onPointerDown={(e) => {
-        downPosRef.current = { x: e.clientX, y: e.clientY };
+        downPosRef.current = { x: e.clientX, y: e.clientY, at: performance.now() };
       }}
       onPointerUp={(e) => {
         if (e.button !== 0 && e.pointerType === "mouse") return;
         const down = downPosRef.current;
-        if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) {
+        downPosRef.current = null;
+        if (!down) return;
+        const dist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+        const duration = performance.now() - down.at;
+        // Dragging orbits the 3D avatar without triggering overlay toggles
+        if (dist > 10 || duration > 450) {
           return;
         }
+
         const now = performance.now();
-        if (now - lastTapAtRef.current < 340) {
-          lastTapAtRef.current = 0;
-          onDoubleTap();
-        } else {
-          lastTapAtRef.current = now;
+        if (hologram.enabled) {
+          if (now - lastTapAtRef.current < 360) {
+            lastTapAtRef.current = 0;
+            onDoubleTap();
+          } else {
+            lastTapAtRef.current = now;
+          }
+          return;
         }
+
+        // Standard full-screen assistant mode: crisp single tap reveals/hides on-demand controls
+        onSingleTap();
       }}
     >
-      {!hologram.enabled && (
+      {!hologram.enabled && theme.glowGradient !== "none" && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_28%,rgba(34,211,238,0.11),transparent_58%)]"
+          className="pointer-events-none absolute inset-0 transition-opacity duration-500"
+          style={{ background: theme.glowGradient }}
         />
       )}
+
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-10 transition-shadow duration-300"
+        style={{ boxShadow: ambientEdgeShadow }}
+      />
 
       <div
         className="h-full w-full transition-transform duration-200 ease-out will-change-transform"
@@ -169,7 +222,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
       {loading && (
         <div
           aria-live="polite"
-          className="pointer-events-none absolute inset-0 flex items-center justify-center"
+          className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
         >
           <div className="glass-surface flex items-center gap-3 rounded-full px-5 py-2.5 text-xs font-mono tracking-wider text-zinc-200">
             <span className="h-2 w-2 rounded-full bg-cyan-400 pulse-ring" />

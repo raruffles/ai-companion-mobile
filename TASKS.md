@@ -41,3 +41,11 @@
 - [x] Executar suíte E2E / Visual QA em servidor real via Playwright em viewport Mobile (`390x844`) e Desktop (`1440x900`): carregamento dos VRMs sem erros console/CORS, estados `idle/listening/thinking/talking`, chat + tools + memória, pipeline de voz/lip-sync, modo holograma e manifesto/SW PWA.
 - [x] Escrever `README.md` claro com setup em 3 passos (Groq/OpenRouter/Gemini/Ollama e como adicionar novos `.vrm`).
 - [x] Inicializar repositório Git em `./ai-companion-mobile`, validar ausência de segredos e subir no GitHub (`raruffles/ai-companion-mobile`).
+
+## Fase 7 — Full-Screen Zero-Chrome, Estúdio Avatar, Open Bot Dia a Dia & Sync PC ↔ Celular
+- [x] Modo Full-Screen All-Time sem interface visível por padrão: controles e configurações só aparecem ao tocar na tela (com auto-ocultação) ou ao solicitar por voz/texto (`control_companion`).
+- [x] Enquadramento responsivo de câmera **Full Body**, **Medium** e **Close-up** com interpolação suave calculada pela bounding box do VRM.
+- [x] Estúdio de Avatar expandido: 6 avatares VRM embarcados (`Nova`, `Orion`, `Kael`, `Seed-san`, `Hikari`, `BotBunny`), upload `.vrm` + importação por URL `.vrm`, 6 temas de estúdio, cor de aura/rim light, escala, altura, ângulo, iluminação e preview de expressões/poses.
+- [x] Áudio sempre ligado (`alwaysOnVoice`) com pausa/retomada anti-eco sincronizada ao TTS e Screen Wake Lock ativo.
+- [x] Open Bot • Agente Total Dia a Dia: persona `KORA // Open Bot`, tarefas diárias (`manage_tasks`), resumo do dia (`daily_briefing`), calculadora segura + conversão de moedas/unidades (`calculate_and_convert`), ações rápidas mobile/PC (`open_device_action`) e Central Open Bot.
+- [x] Sincronização PC ↔ Celular criptografada ponta-a-ponta (AES-256-GCM) via `/api/sync` (Upstash Redis / Vercel Runtime Cache / fallback local) + `BroadcastChannel` + pareamento instantâneo por QR Code (`?pair=CODE`) e comandos remotos.

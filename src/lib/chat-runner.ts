@@ -1,5 +1,7 @@
 import type {
+  CompanionControlCommand,
   CompanionSettings,
+  DeviceActionRequest,
   EmotionTag,
   PersonaPreset,
   ToolInvocationRecord,
@@ -20,6 +22,8 @@ export interface RunChatPipelineParams {
   onEmotion: (emotion: EmotionTag) => void;
   onAction: (action: VrmaClipId) => void;
   onDataChanged: () => void;
+  onControlCommand?: (command: CompanionControlCommand) => void;
+  onDeviceAction?: (req: DeviceActionRequest) => Promise<{ ok: boolean; detail: string }>;
 }
 
 export interface RunChatPipelineResult {
@@ -28,6 +32,8 @@ export interface RunChatPipelineResult {
   action?: VrmaClipId;
   toolsUsed: ToolInvocationRecord[];
 }
+
+const MAX_TOOL_ROUNDS = 3;
 
 function getProviderApiKey(settings: CompanionSettings): string {
   if (settings.llmProvider === "groq") return settings.apiKeys.groq;
@@ -63,6 +69,8 @@ export async function runCompanionChatPipeline(
     onEmotion,
     onAction,
     onDataChanged,
+    onControlCommand,
+    onDeviceAction,
   } = params;
 
   const apiKey = getProviderApiKey(settings);
@@ -83,6 +91,7 @@ export async function runCompanionChatPipeline(
   const executeTurn = async (
     turnMessages: Array<Record<string, unknown>>,
     pendingToolResults?: ToolInvocationRecord[],
+    depth = 0,
   ): Promise<void> => {
     const res = await fetch("/api/chat", {
       method: "POST",
@@ -156,7 +165,7 @@ export async function runCompanionChatPipeline(
       }
     }
 
-    if (detectedTools.length > 0) {
+    if (detectedTools.length > 0 && depth < MAX_TOOL_ROUNDS) {
       const assistantToolTurn = {
         role: "assistant",
         content: turnRawText || null,
@@ -181,7 +190,11 @@ export async function runCompanionChatPipeline(
           tc.name,
           parsedArgs,
           settings.language,
-          { onDataChanged },
+          {
+            onDataChanged,
+            onControlCommand,
+            onDeviceAction,
+          },
         );
         const rec = { name: tc.name, args: parsedArgs, result };
         toolsUsed.push(rec);
@@ -197,6 +210,7 @@ export async function runCompanionChatPipeline(
       await executeTurn(
         [...turnMessages, assistantToolTurn, ...toolMessages],
         newRecords,
+        depth + 1,
       );
       return;
     }

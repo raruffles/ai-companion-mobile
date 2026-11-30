@@ -1,15 +1,30 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  ArrowCounterClockwise,
   Check,
+  LinkSimple,
   MusicNotes,
   Shuffle,
   Trash,
   UploadSimple,
   X,
 } from "@phosphor-icons/react";
-import type { AvatarEntry, LanguageCode, PersonaId } from "@/types/companion";
+import type {
+  AvatarAppearanceConfig,
+  AvatarEntry,
+  EmotionTag,
+  LanguageCode,
+  PersonaId,
+  VrmaClipId,
+} from "@/types/companion";
+import {
+  CAMERA_FRAMING_OPTIONS,
+  DEFAULT_APPEARANCE,
+  RIM_COLOR_PRESETS,
+  STUDIO_THEME_LIST,
+} from "@/lib/avatars";
 import { PERSONA_LIST } from "@/lib/personas";
 import { UI_COPY } from "@/lib/i18n";
 
@@ -19,16 +34,33 @@ interface AvatarPersonaSheetProps {
   avatars: AvatarEntry[];
   activeAvatarId: string;
   activePersonaId: PersonaId;
+  appearance: AvatarAppearanceConfig;
   musicReactive: boolean;
   onClose: () => void;
   onSelectAvatar: (avatarId: string) => void;
   onSelectPersona: (personaId: PersonaId) => void;
+  onUpdateAppearance: (next: AvatarAppearanceConfig) => void;
+  onPreviewEmotion: (emotion: EmotionTag) => void;
+  onPreviewAction: (clip: VrmaClipId) => void;
   onRandomize: () => void;
   onUploadVrm: (file: File) => void;
+  onAddRemoteVrmUrl: (name: string, url: string) => void;
   onDeleteCustomAvatar: (id: string) => void;
   onToggleMusicReactive: () => void;
   onTriggerDemoBeat: () => void;
 }
+
+const MOOD_PREVIEW_BUTTONS: Array<{
+  emotion: EmotionTag;
+  clip?: VrmaClipId;
+  label: { "pt-BR": string; "en-US": string };
+}> = [
+  { emotion: "happy", clip: "clapping", label: { "pt-BR": "Feliz", "en-US": "Happy" } },
+  { emotion: "sarcastic", clip: "talking", label: { "pt-BR": "Sarcástico", "en-US": "Witty" } },
+  { emotion: "relaxed", clip: "relax", label: { "pt-BR": "Zen", "en-US": "Relaxed" } },
+  { emotion: "surprised", clip: "surprised", label: { "pt-BR": "Surpreso", "en-US": "Surprised" } },
+  { emotion: "thinking", clip: "thinking", label: { "pt-BR": "Pensando", "en-US": "Thinking" } },
+];
 
 export function AvatarPersonaSheet({
   open,
@@ -36,18 +68,26 @@ export function AvatarPersonaSheet({
   avatars,
   activeAvatarId,
   activePersonaId,
+  appearance,
   musicReactive,
   onClose,
   onSelectAvatar,
   onSelectPersona,
+  onUpdateAppearance,
+  onPreviewEmotion,
+  onPreviewAction,
   onRandomize,
   onUploadVrm,
+  onAddRemoteVrmUrl,
   onDeleteCustomAvatar,
   onToggleMusicReactive,
   onTriggerDemoBeat,
 }: AvatarPersonaSheetProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [urlFormOpen, setUrlFormOpen] = useState(false);
+  const [remoteName, setRemoteName] = useState("");
+  const [remoteUrl, setRemoteUrl] = useState("");
   const t = UI_COPY[language];
 
   useEffect(() => {
@@ -73,7 +113,7 @@ export function AvatarPersonaSheet({
       }}
       className="m-auto w-[calc(100vw-1.5rem)] max-w-lg rounded-3xl border border-white/10 bg-[#0C0F16] p-0 text-zinc-100 shadow-2xl"
     >
-      <div className="max-h-[82dvh] overflow-y-auto p-5 thin-scroll">
+      <div className="max-h-[85dvh] overflow-y-auto p-5 thin-scroll">
         <div className="mb-4 flex items-center justify-between gap-2">
           <h1 id="avatar-sheet-title" className="text-sm font-semibold tracking-tight sm:text-base">
             {t.avatarAndPersona}
@@ -99,20 +139,62 @@ export function AvatarPersonaSheet({
           </div>
         </div>
 
-        {/* Avatars */}
+        {/* Camera Framing (Full Body / Medium / Close-up) */}
         <div className="mb-5">
-          <div className="mb-2 flex items-center justify-between">
+          <span className="mb-2 block text-xs font-mono uppercase tracking-wider text-zinc-400">
+            {t.labels.framing}
+          </span>
+          <div className="grid grid-cols-3 gap-2">
+            {CAMERA_FRAMING_OPTIONS.map((opt) => {
+              const selected = appearance.cameraFraming === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-testid={`sheet-framing-${opt.id}`}
+                  onClick={() =>
+                    onUpdateAppearance({ ...appearance, cameraFraming: opt.id })
+                  }
+                  className={`flex min-h-[52px] flex-col items-center justify-center rounded-2xl border px-2 py-2 text-center transition active:scale-[0.98] ${
+                    selected
+                      ? "border-cyan-400/70 bg-cyan-400/15 text-cyan-200"
+                      : "border-white/10 bg-white/[0.03] text-zinc-300"
+                  }`}
+                >
+                  <span className="text-xs font-semibold">{opt.label[language]}</span>
+                  <span className="mt-0.5 line-clamp-1 text-[10px] text-zinc-400">
+                    {opt.hint[language]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Avatars Grid + Upload + URL */}
+        <div className="mb-5">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
-              VRM Avatars
+              VRM Avatars ({avatars.length})
             </span>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-medium text-zinc-200 transition hover:bg-white/10 active:scale-[0.97]"
-            >
-              <UploadSimple size={16} />
-              <span>{t.uploadVrm}</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setUrlFormOpen((v) => !v)}
+                className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
+              >
+                <LinkSimple size={15} />
+                <span>{t.addVrmUrl}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10 active:scale-[0.97]"
+              >
+                <UploadSimple size={15} />
+                <span>{t.uploadVrm}</span>
+              </button>
+            </div>
             <input
               ref={fileInputRef}
               type="file"
@@ -125,6 +207,40 @@ export function AvatarPersonaSheet({
               }}
             />
           </div>
+
+          {urlFormOpen && (
+            <div className="mb-3 space-y-2 rounded-2xl border border-cyan-400/25 bg-cyan-400/5 p-3">
+              <input
+                type="text"
+                value={remoteName}
+                onChange={(e) => setRemoteName(e.target.value)}
+                placeholder={language === "pt-BR" ? "Nome do avatar" : "Avatar name"}
+                className="min-h-[40px] w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none focus:border-cyan-400"
+              />
+              <div className="flex gap-2">
+                <input
+                  type="url"
+                  value={remoteUrl}
+                  onChange={(e) => setRemoteUrl(e.target.value)}
+                  placeholder="https://.../avatar.vrm"
+                  className="min-h-[40px] flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none focus:border-cyan-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!remoteUrl.trim()) return;
+                    onAddRemoteVrmUrl(remoteName || "Custom URL", remoteUrl.trim());
+                    setRemoteName("");
+                    setRemoteUrl("");
+                    setUrlFormOpen(false);
+                  }}
+                  className="min-h-[40px] rounded-xl bg-cyan-400 px-3.5 text-xs font-semibold text-zinc-950"
+                >
+                  {t.labels.save}
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {avatars.map((avatar) => {
@@ -145,6 +261,10 @@ export function AvatarPersonaSheet({
                     className="flex min-h-[44px] flex-1 flex-col items-start justify-center text-left"
                   >
                     <div className="flex items-center gap-2">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: avatar.accentHint }}
+                      />
                       <span className="text-sm font-medium text-zinc-100">
                         {avatar.name}
                       </span>
@@ -152,7 +272,7 @@ export function AvatarPersonaSheet({
                         {avatar.sizeLabel}
                       </span>
                     </div>
-                    <span className="text-xs text-zinc-400">
+                    <span className="mt-0.5 text-xs text-zinc-400">
                       {avatar.subtitle[language]}
                     </span>
                   </button>
@@ -173,6 +293,193 @@ export function AvatarPersonaSheet({
                 </div>
               );
             })}
+          </div>
+        </div>
+
+        {/* Visual Customization Studio (Theme, Rim Light, Scale, Height, Angle, Moods) */}
+        <div className="mb-5 space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
+              {language === "pt-BR" ? "Personalização Visual 3D" : "3D Appearance Studio"}
+            </span>
+            <button
+              type="button"
+              onClick={() => onUpdateAppearance({ ...DEFAULT_APPEARANCE })}
+              className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-zinc-400 hover:text-cyan-300"
+            >
+              <ArrowCounterClockwise size={13} />
+              <span>Reset</span>
+            </button>
+          </div>
+
+          {/* Studio Themes */}
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+            {STUDIO_THEME_LIST.map((th) => {
+              const selected = appearance.studioTheme === th.id;
+              return (
+                <button
+                  key={th.id}
+                  type="button"
+                  data-testid={`studio-theme-${th.id}`}
+                  onClick={() =>
+                    onUpdateAppearance({
+                      ...appearance,
+                      studioTheme: th.id,
+                      rimColor: th.defaultRim,
+                    })
+                  }
+                  className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-medium transition ${
+                    selected
+                      ? "border-cyan-400/60 bg-cyan-400/15 text-cyan-200"
+                      : "border-white/10 bg-black/30 text-zinc-300"
+                  }`}
+                >
+                  <span
+                    className="h-2.5 w-2.5 rounded-full border border-white/30"
+                    style={{ backgroundColor: th.defaultRim }}
+                  />
+                  <span className="truncate">{th.label[language]}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Rim Light Colors */}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-zinc-400">
+              {language === "pt-BR" ? "Cor da Aura / Rim" : "Rim Glow Color"}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {RIM_COLOR_PRESETS.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  aria-label={c.label}
+                  onClick={() => onUpdateAppearance({ ...appearance, rimColor: c.hex })}
+                  className={`h-7 w-7 rounded-full border-2 transition ${
+                    appearance.rimColor.toLowerCase() === c.hex.toLowerCase()
+                      ? "scale-110 border-white"
+                      : "border-transparent opacity-75 hover:opacity-100"
+                  }`}
+                  style={{ backgroundColor: c.hex }}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Sliders */}
+          <div className="grid grid-cols-2 gap-3 pt-1">
+            <label className="block text-xs text-zinc-400">
+              <div className="mb-1 flex justify-between">
+                <span>{language === "pt-BR" ? "Escala" : "Scale"}</span>
+                <span className="font-mono text-zinc-200">
+                  {appearance.avatarScale.toFixed(2)}x
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.75}
+                max={1.3}
+                step={0.05}
+                value={appearance.avatarScale}
+                onChange={(e) =>
+                  onUpdateAppearance({
+                    ...appearance,
+                    avatarScale: Number(e.target.value),
+                  })
+                }
+                className="w-full accent-cyan-400"
+              />
+            </label>
+
+            <label className="block text-xs text-zinc-400">
+              <div className="mb-1 flex justify-between">
+                <span>{language === "pt-BR" ? "Altura" : "Height"}</span>
+                <span className="font-mono text-zinc-200">
+                  {appearance.verticalOffset.toFixed(2)}m
+                </span>
+              </div>
+              <input
+                type="range"
+                min={-0.35}
+                max={0.35}
+                step={0.05}
+                value={appearance.verticalOffset}
+                onChange={(e) =>
+                  onUpdateAppearance({
+                    ...appearance,
+                    verticalOffset: Number(e.target.value),
+                  })
+                }
+                className="w-full accent-cyan-400"
+              />
+            </label>
+
+            <label className="block text-xs text-zinc-400">
+              <div className="mb-1 flex justify-between">
+                <span>{language === "pt-BR" ? "Ângulo" : "Angle"}</span>
+                <span className="font-mono text-zinc-200">{appearance.rotationYDeg}°</span>
+              </div>
+              <input
+                type="range"
+                min={-45}
+                max={45}
+                step={5}
+                value={appearance.rotationYDeg}
+                onChange={(e) =>
+                  onUpdateAppearance({
+                    ...appearance,
+                    rotationYDeg: Number(e.target.value),
+                  })
+                }
+                className="w-full accent-cyan-400"
+              />
+            </label>
+
+            <label className="block text-xs text-zinc-400">
+              <div className="mb-1 flex justify-between">
+                <span>{language === "pt-BR" ? "Iluminação" : "Light"}</span>
+                <span className="font-mono text-zinc-200">
+                  {Math.round(appearance.lightIntensity * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.6}
+                max={1.5}
+                step={0.05}
+                value={appearance.lightIntensity}
+                onChange={(e) =>
+                  onUpdateAppearance({
+                    ...appearance,
+                    lightIntensity: Number(e.target.value),
+                  })
+                }
+                className="w-full accent-cyan-400"
+              />
+            </label>
+          </div>
+
+          {/* Mood & Pose Live Trigger */}
+          <div>
+            <span className="mb-1.5 block text-[11px] text-zinc-400">
+              {language === "pt-BR" ? "Testar Expressão & Pose" : "Preview Expression & Pose"}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {MOOD_PREVIEW_BUTTONS.map((m) => (
+                <button
+                  key={m.emotion}
+                  type="button"
+                  onClick={() => {
+                    onPreviewEmotion(m.emotion);
+                    if (m.clip) onPreviewAction(m.clip);
+                  }}
+                  className="min-h-[36px] rounded-xl border border-white/10 bg-black/40 px-2.5 text-xs text-zinc-200 transition hover:border-cyan-400/50 active:scale-[0.97]"
+                >
+                  {m.label[language]}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 

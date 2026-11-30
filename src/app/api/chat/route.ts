@@ -30,7 +30,7 @@ const ChatRequestSchema = z.object({
   apiKey: z.string().optional().default(""),
   ollamaBaseUrl: z.string().optional().default("http://127.0.0.1:11434/v1"),
   language: z.enum(["pt-BR", "en-US"]).default("pt-BR"),
-  personaId: z.enum(["sarcastic", "jarvis", "zen"]).default("sarcastic"),
+  personaId: z.enum(["openbot", "sarcastic", "jarvis", "zen"]).default("openbot"),
   memorySummary: z.string().optional().default(""),
   messages: z.array(ChatMessageInputSchema).min(1),
   pendingToolResults: z

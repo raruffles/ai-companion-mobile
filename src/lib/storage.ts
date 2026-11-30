@@ -4,12 +4,14 @@ import type {
   ChatMessage,
   CompanionNote,
   CompanionSettings,
+  CompanionTask,
   CompanionTimer,
   MemoryFact,
 } from "@/types/companion";
+import { DEFAULT_APPEARANCE } from "./avatars";
 
 const DB_NAME = "kora-companion-db";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const SETTINGS_KEY = "kora_companion_settings_v1";
 
 export interface StoredCustomAvatar {
@@ -17,7 +19,8 @@ export interface StoredCustomAvatar {
   name: string;
   sizeLabel: string;
   vrmVersion: "1.0" | "0.x" | "custom";
-  blob: Blob;
+  blob?: Blob;
+  remoteUrl?: string;
   createdAt: number;
 }
 
@@ -37,6 +40,11 @@ interface CompanionDBSchema extends DBSchema {
     value: CompanionNote;
     indexes: { "by-created": number };
   };
+  tasks: {
+    key: string;
+    value: CompanionTask;
+    indexes: { "by-created": number };
+  };
   timers: {
     key: string;
     value: CompanionTimer;
@@ -49,10 +57,31 @@ interface CompanionDBSchema extends DBSchema {
   };
 }
 
+export function detectDeviceType(): "mobile" | "pc" {
+  if (typeof navigator === "undefined") return "pc";
+  const ua = navigator.userAgent || "";
+  if (/Android|iPhone|iPad|iPod|Mobile|webOS/i.test(ua)) return "mobile";
+  if (typeof window !== "undefined" && window.innerWidth <= 820) return "mobile";
+  return "pc";
+}
+
+export function generateRoomCode(): string {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = new Uint8Array(8);
+  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  const part1 = Array.from(bytes.slice(0, 4), (b) => alphabet[b % alphabet.length]).join("");
+  const part2 = Array.from(bytes.slice(4, 8), (b) => alphabet[b % alphabet.length]).join("");
+  return `KORA-${part1}-${part2}`;
+}
+
 export const DEFAULT_SETTINGS: CompanionSettings = {
   language: "pt-BR",
   avatarId: "nova",
-  personaId: "sarcastic",
+  personaId: "openbot",
   llmProvider: "demo",
   llmModel: "",
   apiKeys: {
@@ -65,10 +94,23 @@ export const DEFAULT_SETTINGS: CompanionSettings = {
   ttsVoice: "pt-BR-ThalitaMultilingualNeural",
   kokoroUrl: "",
   sttProvider: "webspeech",
-  continuousListening: false,
+  alwaysOnVoice: true,
+  continuousListening: true,
   musicReactive: false,
   showSubtitles: true,
   lowPowerGraphics: false,
+  autoFullscreen: false,
+  appearance: { ...DEFAULT_APPEARANCE },
+  sync: {
+    enabled: false,
+    roomCode: "",
+    deviceId: "",
+    deviceLabel: "",
+    deviceType: "mobile",
+    customSyncUrl: "",
+    syncAppearance: true,
+    openBotWebhookUrl: "",
+  },
 };
 
 let dbPromise: Promise<IDBPDatabase<CompanionDBSchema>> | null = null;
@@ -92,6 +134,10 @@ function getDb(): Promise<IDBPDatabase<CompanionDBSchema>> {
           const store = db.createObjectStore("notes", { keyPath: "id" });
           store.createIndex("by-created", "createdAt");
         }
+        if (!db.objectStoreNames.contains("tasks")) {
+          const store = db.createObjectStore("tasks", { keyPath: "id" });
+          store.createIndex("by-created", "createdAt");
+        }
         if (!db.objectStoreNames.contains("timers")) {
           const store = db.createObjectStore("timers", { keyPath: "id" });
           store.createIndex("by-target", "targetAt");
@@ -108,18 +154,44 @@ function getDb(): Promise<IDBPDatabase<CompanionDBSchema>> {
 
 export function loadSettings(): CompanionSettings {
   if (typeof window === "undefined") return DEFAULT_SETTINGS;
+  const deviceType = detectDeviceType();
+  const defaultDeviceLabel = deviceType === "mobile" ? "Celular" : "PC";
   try {
     const raw = window.localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
+    if (!raw) {
+      const fresh: CompanionSettings = {
+        ...DEFAULT_SETTINGS,
+        sync: {
+          ...DEFAULT_SETTINGS.sync,
+          deviceId: crypto.randomUUID(),
+          deviceType,
+          deviceLabel: defaultDeviceLabel,
+        },
+      };
+      saveSettings(fresh);
+      return fresh;
+    }
     const parsed = JSON.parse(raw) as Partial<CompanionSettings>;
-    return {
+    const merged: CompanionSettings = {
       ...DEFAULT_SETTINGS,
       ...parsed,
       apiKeys: {
         ...DEFAULT_SETTINGS.apiKeys,
         ...(parsed.apiKeys ?? {}),
       },
+      appearance: {
+        ...DEFAULT_APPEARANCE,
+        ...(parsed.appearance ?? {}),
+      },
+      sync: {
+        ...DEFAULT_SETTINGS.sync,
+        ...(parsed.sync ?? {}),
+        deviceId: parsed.sync?.deviceId || crypto.randomUUID(),
+        deviceType: parsed.sync?.deviceType || deviceType,
+        deviceLabel: parsed.sync?.deviceLabel || defaultDeviceLabel,
+      },
     };
+    return merged;
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -134,7 +206,7 @@ export function saveSettings(next: CompanionSettings): void {
   }
 }
 
-export async function listMessages(limit = 60): Promise<ChatMessage[]> {
+export async function listMessages(limit = 80): Promise<ChatMessage[]> {
   const db = await getDb();
   const all = await db.getAllFromIndex("messages", "by-created");
   return all.slice(-limit);
@@ -143,6 +215,19 @@ export async function listMessages(limit = 60): Promise<ChatMessage[]> {
 export async function saveMessage(msg: ChatMessage): Promise<void> {
   const db = await getDb();
   await db.put("messages", msg);
+}
+
+export async function mergeMessages(incoming: ChatMessage[]): Promise<ChatMessage[]> {
+  const db = await getDb();
+  const tx = db.transaction("messages", "readwrite");
+  for (const msg of incoming) {
+    const existing = await tx.store.get(msg.id);
+    if (!existing) {
+      await tx.store.put(msg);
+    }
+  }
+  await tx.done;
+  return listMessages(80);
 }
 
 export async function clearMessages(): Promise<void> {
@@ -179,6 +264,19 @@ export async function upsertMemory(
   return item;
 }
 
+export async function mergeMemories(incoming: MemoryFact[]): Promise<MemoryFact[]> {
+  const db = await getDb();
+  const tx = db.transaction("memories", "readwrite");
+  for (const mem of incoming) {
+    const existing = await tx.store.get(mem.id);
+    if (!existing || mem.updatedAt > existing.updatedAt) {
+      await tx.store.put(mem);
+    }
+  }
+  await tx.done;
+  return listMemories();
+}
+
 export async function deleteMemory(id: string): Promise<void> {
   const db = await getDb();
   await db.delete("memories", id);
@@ -211,9 +309,81 @@ export async function toggleNote(id: string): Promise<CompanionNote | null> {
   return updated;
 }
 
+export async function mergeNotes(incoming: CompanionNote[]): Promise<CompanionNote[]> {
+  const db = await getDb();
+  const tx = db.transaction("notes", "readwrite");
+  for (const note of incoming) {
+    const existing = await tx.store.get(note.id);
+    if (!existing) {
+      await tx.store.put(note);
+    }
+  }
+  await tx.done;
+  return listNotes();
+}
+
 export async function deleteNote(id: string): Promise<void> {
   const db = await getDb();
   await db.delete("notes", id);
+}
+
+export async function listTasks(): Promise<CompanionTask[]> {
+  const db = await getDb();
+  const all = await db.getAllFromIndex("tasks", "by-created");
+  return all.reverse();
+}
+
+export async function addTask(input: {
+  title: string;
+  priority?: CompanionTask["priority"];
+  category?: CompanionTask["category"];
+  dueTime?: string;
+}): Promise<CompanionTask> {
+  const db = await getDb();
+  const now = Date.now();
+  const task: CompanionTask = {
+    id: crypto.randomUUID(),
+    title: input.title.trim(),
+    priority: input.priority ?? "medium",
+    category: input.category ?? "personal",
+    dueTime: input.dueTime?.trim() || undefined,
+    done: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await db.put("tasks", task);
+  return task;
+}
+
+export async function toggleTask(id: string): Promise<CompanionTask | null> {
+  const db = await getDb();
+  const existing = await db.get("tasks", id);
+  if (!existing) return null;
+  const updated: CompanionTask = {
+    ...existing,
+    done: !existing.done,
+    updatedAt: Date.now(),
+  };
+  await db.put("tasks", updated);
+  return updated;
+}
+
+export async function mergeTasks(incoming: CompanionTask[]): Promise<CompanionTask[]> {
+  const db = await getDb();
+  const tx = db.transaction("tasks", "readwrite");
+  for (const task of incoming) {
+    const existing = await tx.store.get(task.id);
+    if (!existing || task.updatedAt > existing.updatedAt) {
+      await tx.store.put(task);
+    }
+  }
+  await tx.done;
+  return listTasks();
+}
+
+export async function deleteTask(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete("tasks", id);
 }
 
 export async function listTimers(): Promise<CompanionTimer[]> {
@@ -241,6 +411,19 @@ export async function markTimerTriggered(id: string): Promise<void> {
   const existing = await db.get("timers", id);
   if (!existing) return;
   await db.put("timers", { ...existing, triggered: true });
+}
+
+export async function mergeTimers(incoming: CompanionTimer[]): Promise<CompanionTimer[]> {
+  const db = await getDb();
+  const tx = db.transaction("timers", "readwrite");
+  for (const tm of incoming) {
+    const existing = await tx.store.get(tm.id);
+    if (!existing) {
+      await tx.store.put(tm);
+    }
+  }
+  await tx.done;
+  return listTimers();
 }
 
 export async function deleteTimer(id: string): Promise<void> {
@@ -281,25 +464,90 @@ export async function saveCustomAvatar(file: File): Promise<AvatarEntry> {
   };
 }
 
+export async function saveRemoteAvatarUrl(name: string, remoteUrl: string): Promise<AvatarEntry> {
+  const parsed = new URL(remoteUrl.trim());
+  const isAllowed =
+    parsed.protocol === "https:" ||
+    (parsed.protocol === "http:" &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1"));
+  if (!isAllowed) {
+    throw new Error("Only https:// or local localhost VRM URLs are allowed.");
+  }
+
+  const db = await getDb();
+  const id = `custom-url-${crypto.randomUUID()}`;
+  const cleanName = name.trim().slice(0, 28) || "Remote VRM";
+  const record: StoredCustomAvatar = {
+    id,
+    name: cleanName,
+    sizeLabel: "URL",
+    vrmVersion: "custom",
+    remoteUrl: parsed.toString(),
+    createdAt: Date.now(),
+  };
+  await db.put("customAvatars", record);
+  return {
+    id,
+    name: cleanName,
+    subtitle: {
+      "pt-BR": "Avatar remoto via URL (.vrm)",
+      "en-US": "Remote VRM via URL",
+    },
+    url: parsed.toString(),
+    license: "External URL",
+    vrmVersion: "custom",
+    sizeLabel: "URL",
+    defaultVoicePt: "pt-BR-ThalitaMultilingualNeural",
+    defaultVoiceEn: "en-US-AvaNeural",
+    accentHint: "#A855F7",
+    isCustom: true,
+    isRemoteUrl: true,
+  };
+}
+
 export async function listCustomAvatars(): Promise<AvatarEntry[]> {
   const db = await getDb();
   const items = await db.getAllFromIndex("customAvatars", "by-created");
-  return items.map((item) => ({
-    id: item.id,
-    name: item.name,
-    subtitle: {
-      "pt-BR": "Avatar customizado local (.vrm)",
-      "en-US": "Local custom avatar (.vrm)",
-    },
-    url: URL.createObjectURL(item.blob),
-    license: "User Uploaded",
-    vrmVersion: item.vrmVersion,
-    sizeLabel: item.sizeLabel,
-    defaultVoicePt: "pt-BR-FranciscaNeural",
-    defaultVoiceEn: "en-US-AvaNeural",
-    accentHint: "#38BDF8",
-    isCustom: true,
-  }));
+  const entries: AvatarEntry[] = [];
+  for (const item of items) {
+    if (item.remoteUrl) {
+      entries.push({
+        id: item.id,
+        name: item.name,
+        subtitle: {
+          "pt-BR": "Avatar remoto via URL (.vrm)",
+          "en-US": "Remote VRM via URL",
+        },
+        url: item.remoteUrl,
+        license: "External URL",
+        vrmVersion: item.vrmVersion,
+        sizeLabel: item.sizeLabel,
+        defaultVoicePt: "pt-BR-ThalitaMultilingualNeural",
+        defaultVoiceEn: "en-US-AvaNeural",
+        accentHint: "#A855F7",
+        isCustom: true,
+        isRemoteUrl: true,
+      });
+    } else if (item.blob) {
+      entries.push({
+        id: item.id,
+        name: item.name,
+        subtitle: {
+          "pt-BR": "Avatar customizado local (.vrm)",
+          "en-US": "Local custom avatar (.vrm)",
+        },
+        url: URL.createObjectURL(item.blob),
+        license: "User Uploaded",
+        vrmVersion: item.vrmVersion,
+        sizeLabel: item.sizeLabel,
+        defaultVoicePt: "pt-BR-FranciscaNeural",
+        defaultVoiceEn: "en-US-AvaNeural",
+        accentHint: "#38BDF8",
+        isCustom: true,
+      });
+    }
+  }
+  return entries;
 }
 
 export async function deleteCustomAvatar(id: string): Promise<void> {

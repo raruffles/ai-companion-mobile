@@ -2,66 +2,70 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import {
-  ChatCircleText,
-  CubeFocus,
-  DownloadSimple,
-  Microphone,
-  MicrophoneSlash,
-  MusicNotes,
-  PaperPlaneTilt,
-  Shuffle,
-  Sliders,
-  Sparkle,
-  Translate,
-} from "@phosphor-icons/react";
 import type {
+  AvatarAppearanceConfig,
   AvatarEntry,
+  CameraFraming,
   ChatMessage,
+  CompanionControlCommand,
   CompanionNote,
   CompanionSettings,
   CompanionState,
+  CompanionTask,
   CompanionTimer,
+  DeviceActionRequest,
   EmotionTag,
   HologramConfig,
   MemoryFact,
   PersonaId,
+  SyncConfig,
 } from "@/types/companion";
 import { BUILTIN_AVATARS, pickRandomCombination } from "@/lib/avatars";
 import { runCompanionChatPipeline } from "@/lib/chat-runner";
+import { applyCompanionControlCommand } from "@/lib/companion-controls";
+import { runSafeDeviceAction } from "@/lib/device-actions";
 import { UI_COPY } from "@/lib/i18n";
 import { AudioLipSyncAnalyzer } from "@/lib/lip-sync";
 import { buildPromptContext, extractLocalMemories } from "@/lib/memory-summarizer";
-import { EDGE_VOICES, PERSONA_PRESETS } from "@/lib/personas";
+import { PERSONA_PRESETS } from "@/lib/personas";
 import { SpeechInputController } from "@/lib/speech-input";
 import {
   addNote,
+  addTask,
   addTimer,
   clearMessages,
   DEFAULT_SETTINGS,
   deleteCustomAvatar,
   deleteMemory,
   deleteNote,
+  deleteTask,
   deleteTimer,
   listCustomAvatars,
   listMemories,
   listMessages,
   listNotes,
+  listTasks,
   listTimers,
   loadSettings,
   markTimerTriggered,
   saveCustomAvatar,
   saveMessage,
+  saveRemoteAvatarUrl,
   saveSettings,
   toggleNote,
+  toggleTask,
   upsertMemory,
 } from "@/lib/storage";
 import { TTSQueueManager } from "@/lib/tts-queue";
+import { useCompanionSync } from "@/hooks/useCompanionSync";
 import { useWakeLock } from "@/hooks/useWakeLock";
+import { AssistantOverlay } from "./AssistantOverlay";
 import { AvatarPersonaSheet } from "./AvatarPersonaSheet";
 import { ChatDrawer } from "./ChatDrawer";
 import { HologramControls } from "./HologramControls";
+import { OpenBotHubSheet } from "./OpenBotHubSheet";
 import { SettingsDrawer } from "./SettingsDrawer";
+import { SyncBridgeSheet } from "./SyncBridgeSheet";
 import { VrmStage, type VrmStageHandle } from "./VrmStage";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -80,12 +84,21 @@ const DEFAULT_HOLOGRAM: HologramConfig = {
   offsetY: 0,
 };
 
+const OVERLAY_AUTO_HIDE_MS = 9500;
+
 export function CompanionClient() {
   const stageRef = useRef<VrmStageHandle>(null);
   const analyzer = useMemo(() => new AudioLipSyncAnalyzer(), []);
   const ttsRef = useRef<TTSQueueManager | null>(null);
   const sttRef = useRef<SpeechInputController | null>(null);
   const musicStreamRef = useRef<MediaStream | null>(null);
+  const overlayTimerRef = useRef<number | null>(null);
+  const subtitleTimerRef = useRef<number | null>(null);
+  const voiceUnlockedRef = useRef(false);
+  const syncPushRef = useRef<() => void>(() => {});
+  const syncSendPromptRef = useRef<(text: string) => Promise<boolean>>(() =>
+    Promise.resolve(false),
+  );
 
   const [settings, setSettings] = useState<CompanionSettings>(DEFAULT_SETTINGS);
   const [hydrated, setHydrated] = useState(false);
@@ -93,6 +106,7 @@ export function CompanionClient() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [memories, setMemories] = useState<MemoryFact[]>([]);
   const [notes, setNotes] = useState<CompanionNote[]>([]);
+  const [tasks, setTasks] = useState<CompanionTask[]>([]);
   const [timers, setTimers] = useState<CompanionTimer[]>([]);
 
   const [state, setState] = useState<CompanionState>("idle");
@@ -101,67 +115,143 @@ export function CompanionClient() {
   const [interimText, setInterimText] = useState("");
   const [inputText, setInputText] = useState("");
   const [isListening, setIsListening] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  // Zero-chrome full-screen default: nothing visible until user taps or requests by voice
+  const [overlayVisible, setOverlayVisible] = useState(false);
   const [hologram, setHologram] = useState<HologramConfig>(DEFAULT_HOLOGRAM);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   const settingsRef = useRef(settings);
   const messagesRef = useRef(messages);
   const memoriesRef = useRef(memories);
+  const avatarsRef = useRef(avatars);
   const isListeningRef = useRef(isListening);
+  const anyModalOpen = sheetOpen || settingsOpen || chatOpen || agentOpen || syncOpen;
 
   useEffect(() => {
     settingsRef.current = settings;
     messagesRef.current = messages;
     memoriesRef.current = memories;
+    avatarsRef.current = avatars;
     isListeningRef.current = isListening;
-  }, [settings, messages, memories, isListening]);
+  }, [settings, messages, memories, avatars, isListening]);
 
   const { active: wakeLockActive } = useWakeLock(true);
   const t = UI_COPY[settings.language];
-
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-  }, []);
+  const showToast = useCallback((msg: string) => setToast(msg), []);
 
   useEffect(() => {
     if (!toast) return;
-    const id = window.setTimeout(() => setToast(null), 2800);
+    const id = window.setTimeout(() => setToast(null), 2600);
     return () => window.clearTimeout(id);
   }, [toast]);
 
-  const refreshLocalData = useCallback(async () => {
-    const [mems, nts, tms] = await Promise.all([
+  const scheduleOverlayAutoHide = useCallback(() => {
+    if (overlayTimerRef.current !== null) {
+      window.clearTimeout(overlayTimerRef.current);
+      overlayTimerRef.current = null;
+    }
+    if (!overlayVisible || anyModalOpen || inputText.trim().length > 0) return;
+    overlayTimerRef.current = window.setTimeout(() => {
+      setOverlayVisible(false);
+    }, OVERLAY_AUTO_HIDE_MS);
+  }, [overlayVisible, anyModalOpen, inputText]);
+
+  useEffect(() => {
+    scheduleOverlayAutoHide();
+    return () => {
+      if (overlayTimerRef.current !== null) window.clearTimeout(overlayTimerRef.current);
+    };
+  }, [scheduleOverlayAutoHide]);
+
+  useEffect(() => {
+    if (subtitleTimerRef.current !== null) {
+      window.clearTimeout(subtitleTimerRef.current);
+      subtitleTimerRef.current = null;
+    }
+    if (!subtitle || state === "talking" || state === "thinking") return;
+    subtitleTimerRef.current = window.setTimeout(() => setSubtitle(""), 3500);
+    return () => {
+      if (subtitleTimerRef.current !== null) window.clearTimeout(subtitleTimerRef.current);
+    };
+  }, [subtitle, state]);
+
+  const updateSettings = useCallback((next: CompanionSettings) => {
+    setSettings(next);
+    saveSettings(next);
+  }, []);
+
+  const refreshLocalData = useCallback(async (pushToSync = true) => {
+    const [mems, nts, tks, tms] = await Promise.all([
       listMemories(),
       listNotes(),
+      listTasks(),
       listTimers(),
     ]);
     setMemories(mems);
     setNotes(nts);
+    setTasks(tks);
     setTimers(tms);
+    if (pushToSync) syncPushRef.current();
   }, []);
 
-  // Hydrate persisted settings, IndexedDB memory/chat/custom avatars, and register SW
+  const toggleFullscreen = useCallback(async (force?: boolean) => {
+    if (typeof document === "undefined") return;
+    try {
+      const active = Boolean(document.fullscreenElement);
+      const want = force !== undefined ? force : !active;
+      if (want && !active && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      } else if (!want && active && document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // ignore fullscreen gesture restriction
+    }
+  }, []);
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && overlayVisible && !anyModalOpen) {
+        setOverlayVisible(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFsChange);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [overlayVisible, anyModalOpen]);
+
   useEffect(() => {
     void (async () => {
       try {
-        const loaded = loadSettings();
+        let loaded = loadSettings();
+        if (typeof window !== "undefined") {
+          const params = new URLSearchParams(window.location.search);
+          const pairCode = params.get("pair")?.trim().toUpperCase();
+          if (pairCode && /^[A-Z0-9-]{6,32}$/.test(pairCode)) {
+            loaded = { ...loaded, sync: { ...loaded.sync, enabled: true, roomCode: pairCode } };
+            saveSettings(loaded);
+            window.history.replaceState({}, "", window.location.pathname);
+          }
+        }
         setSettings(loaded);
         setHydrated(true);
 
-        const [msgs, customAvs] = await Promise.all([
-          listMessages(60),
-          listCustomAvatars(),
-        ]);
+        const [msgs, customAvs] = await Promise.all([listMessages(80), listCustomAvatars()]);
         setMessages(msgs);
-        if (customAvs.length > 0) {
-          setAvatars([...BUILTIN_AVATARS, ...customAvs]);
-        }
-        await refreshLocalData();
+        if (customAvs.length > 0) setAvatars([...BUILTIN_AVATARS, ...customAvs]);
+        await refreshLocalData(false);
       } catch (err) {
         setHydrated(true);
         console.warn("IndexedDB hydration warning:", err);
@@ -181,9 +271,7 @@ export function CompanionClient() {
       setInstallPrompt(e as BeforeInstallPromptEvent);
     };
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
-    return () => {
-      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
-    };
+    return () => window.removeEventListener("beforeinstallprompt", onBeforeInstall);
   }, [refreshLocalData]);
 
   useEffect(() => {
@@ -197,10 +285,16 @@ export function CompanionClient() {
   useEffect(() => {
     const manager = new TTSQueueManager(analyzer, (speaking) => {
       if (speaking) {
+        sttRef.current?.pauseForTts();
         setState("talking");
       } else {
+        sttRef.current?.resumeAfterTts();
         setState((prev) =>
-          prev === "talking" ? (isListeningRef.current ? "listening" : "idle") : prev,
+          prev === "talking"
+            ? isListeningRef.current || settingsRef.current.alwaysOnVoice
+              ? "listening"
+              : "idle"
+            : prev,
         );
       }
     });
@@ -211,7 +305,6 @@ export function CompanionClient() {
     };
   }, [analyzer]);
 
-  // Countdown timer monitor + Web Audio chime when due
   useEffect(() => {
     if (timers.length === 0) return;
     const interval = window.setInterval(() => {
@@ -243,10 +336,50 @@ export function CompanionClient() {
     return () => window.clearInterval(interval);
   }, [timers, analyzer, refreshLocalData, showToast]);
 
-  const updateSettings = useCallback((next: CompanionSettings) => {
-    setSettings(next);
-    saveSettings(next);
-  }, []);
+  const handleControlCommand = useCallback(
+    (cmd: CompanionControlCommand) => {
+      const applied = applyCompanionControlCommand(
+        settingsRef.current,
+        cmd,
+        avatarsRef.current,
+      );
+      if (applied.changed) {
+        updateSettings(applied.nextSettings);
+        if (applied.appearanceChanged) syncPushRef.current();
+      }
+      if (applied.nextEmotion) setEmotion(applied.nextEmotion);
+      if (typeof cmd.alwaysOnVoice === "boolean") {
+        if (cmd.alwaysOnVoice) void sttRef.current?.start({ silentError: true });
+        else sttRef.current?.stop();
+      }
+      if (cmd.triggerAction) stageRef.current?.triggerAction(cmd.triggerAction);
+      if (typeof cmd.fullscreen === "boolean") void toggleFullscreen(cmd.fullscreen);
+      if (cmd.hideOverlay) setOverlayVisible(false);
+      if (cmd.openPanel) {
+        setSheetOpen(cmd.openPanel === "avatars");
+        setSettingsOpen(cmd.openPanel === "settings");
+        setChatOpen(cmd.openPanel === "chat");
+        setAgentOpen(cmd.openPanel === "agent");
+        setSyncOpen(cmd.openPanel === "sync");
+        if (cmd.openPanel === "hologram") {
+          setOverlayVisible(false);
+          setHologram((prev) => ({ ...prev, enabled: true, hudHidden: true }));
+        } else if (cmd.openPanel === "none") {
+          setOverlayVisible(false);
+        }
+      }
+    },
+    [toggleFullscreen, updateSettings],
+  );
+
+  const handleDeviceAction = useCallback(
+    async (req: DeviceActionRequest) =>
+      runSafeDeviceAction(req, {
+        sendToPc: (text) => syncSendPromptRef.current(text),
+        openBotWebhookUrl: settingsRef.current.sync.openBotWebhookUrl,
+      }),
+    [],
+  );
 
   const handleSendMessage = useCallback(
     async (rawText: string) => {
@@ -258,18 +391,20 @@ export function CompanionClient() {
       setInterimText("");
 
       const activeSettings = settingsRef.current;
-      const persona = PERSONA_PRESETS[activeSettings.personaId];
+      const persona = PERSONA_PRESETS[activeSettings.personaId] ?? PERSONA_PRESETS.openbot;
 
       const userMsg: ChatMessage = {
         id: crypto.randomUUID(),
         role: "user",
         content: text,
+        originDevice: activeSettings.sync.deviceLabel,
         createdAt: Date.now(),
       };
 
       const nextHistory = [...messagesRef.current, userMsg];
       setMessages(nextHistory);
       void saveMessage(userMsg);
+      syncPushRef.current();
 
       void extractLocalMemories(text, activeSettings.language).then((saved) => {
         if (saved.length > 0) void refreshLocalData();
@@ -296,6 +431,8 @@ export function CompanionClient() {
           onEmotion: setEmotion,
           onAction: (act) => stageRef.current?.triggerAction(act),
           onDataChanged: () => void refreshLocalData(),
+          onControlCommand: handleControlCommand,
+          onDeviceAction: handleDeviceAction,
         });
 
         if (result.text) {
@@ -306,23 +443,53 @@ export function CompanionClient() {
             emotion: result.emotion,
             action: result.action,
             toolsUsed: result.toolsUsed.length > 0 ? result.toolsUsed : undefined,
+            originDevice: activeSettings.sync.deviceLabel,
             createdAt: Date.now(),
           };
           setMessages((prev) => [...prev, assistantMsg]);
           void saveMessage(assistantMsg);
+          syncPushRef.current();
         }
 
         await ttsRef.current?.waitUntilIdle();
-        setState((prev) => (prev === "talking" || prev === "thinking" ? "idle" : prev));
+        setState((prev) =>
+          prev === "talking" || prev === "thinking"
+            ? isListeningRef.current
+              ? "listening"
+              : "idle"
+            : prev,
+        );
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "Erro ao processar resposta";
-        showToast(msg);
-        setState("idle");
+        showToast(err instanceof Error ? err.message : "Erro ao processar resposta");
+        setState(isListeningRef.current ? "listening" : "idle");
         setEmotion("sad");
       }
     },
-    [analyzer, refreshLocalData, showToast],
+    [analyzer, handleControlCommand, handleDeviceAction, refreshLocalData, showToast],
   );
+
+  const { syncStatus, pushNow, syncNow, sendRemotePrompt } = useCompanionSync({
+    hydrated,
+    settings,
+    settingsRef,
+    avatarsRef,
+    ttsRef,
+    updateSettings,
+    setMessages,
+    setMemories,
+    setNotes,
+    setTasks,
+    setTimers,
+    setSubtitle,
+    showToast,
+    onControlCommand: handleControlCommand,
+    onRemotePrompt: (text) => void handleSendMessage(text),
+  });
+
+  useEffect(() => {
+    syncPushRef.current = pushNow;
+    syncSendPromptRef.current = sendRemotePrompt;
+  }, [pushNow, sendRemotePrompt]);
 
   useEffect(() => {
     const stt = new SpeechInputController({
@@ -331,15 +498,13 @@ export function CompanionClient() {
         setInterimText("");
         void handleSendMessage(text);
       },
-      onVoiceActivity: (level) => {
-        stageRef.current?.setUserMicEnergy(level);
-      },
-      onBargeIn: () => {
-        ttsRef.current?.stop();
-      },
+      onVoiceActivity: (level) => stageRef.current?.setUserMicEnergy(level),
+      onBargeIn: () => ttsRef.current?.stop(),
       onStateChange: (listening) => {
         setIsListening(listening);
-        setState(listening ? "listening" : "idle");
+        setState((prev) =>
+          prev === "talking" || prev === "thinking" ? prev : listening ? "listening" : "idle",
+        );
       },
       onError: (msg) => showToast(msg),
     });
@@ -351,22 +516,51 @@ export function CompanionClient() {
     sttRef.current?.configure({
       language: settings.language,
       provider: settings.sttProvider,
-      continuous: settings.continuousListening,
+      continuous: settings.alwaysOnVoice || settings.continuousListening,
       groqApiKey: settings.apiKeys.groq,
     });
   }, [
     settings.language,
     settings.sttProvider,
+    settings.alwaysOnVoice,
     settings.continuousListening,
     settings.apiKeys.groq,
   ]);
 
+  // Silent Always-On Voice auto-unlock on first user gesture (zero blocking banner)
+  useEffect(() => {
+    if (!hydrated || !settings.alwaysOnVoice) return;
+    const unlockAlwaysOn = () => {
+      if (voiceUnlockedRef.current || !settingsRef.current.alwaysOnVoice) return;
+      voiceUnlockedRef.current = true;
+      try {
+        analyzer.ensureContext();
+      } catch {
+        // ignore
+      }
+      if (!sttRef.current?.isActive()) {
+        void sttRef.current?.start({ silentError: true });
+      }
+    };
+    window.addEventListener("pointerdown", unlockAlwaysOn, { once: true, passive: true });
+    window.addEventListener("keydown", unlockAlwaysOn, { once: true, passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlockAlwaysOn);
+      window.removeEventListener("keydown", unlockAlwaysOn);
+    };
+  }, [hydrated, settings.alwaysOnVoice, analyzer]);
+
   const toggleVoiceInput = () => {
     analyzer.ensureContext();
+    voiceUnlockedRef.current = true;
     if (isListening) {
       sttRef.current?.stop();
+      if (settings.alwaysOnVoice) updateSettings({ ...settings, alwaysOnVoice: false });
     } else {
       ttsRef.current?.stop();
+      if (!settings.alwaysOnVoice) {
+        updateSettings({ ...settings, alwaysOnVoice: true, continuousListening: true });
+      }
       void sttRef.current?.start();
     }
   };
@@ -395,9 +589,7 @@ export function CompanionClient() {
 
   const playDemoBeat = () => {
     const ctx = analyzer.ensureContext();
-    if (!settings.musicReactive) {
-      updateSettings({ ...settings, musicReactive: true });
-    }
+    if (!settings.musicReactive) updateSettings({ ...settings, musicReactive: true });
     for (let i = 0; i < 4; i++) {
       const start = ctx.currentTime + i * 0.48;
       const osc = ctx.createOscillator();
@@ -416,6 +608,19 @@ export function CompanionClient() {
     stageRef.current?.triggerAction("clapping");
   };
 
+  const handleSelectFraming = (framing: CameraFraming) => {
+    updateSettings({
+      ...settings,
+      appearance: { ...settings.appearance, cameraFraming: framing },
+    });
+    pushNow();
+  };
+
+  const handleUpdateAppearance = (appearance: AvatarAppearanceConfig) => {
+    updateSettings({ ...settings, appearance });
+    pushNow();
+  };
+
   const handleRandomize = () => {
     const pick = pickRandomCombination(avatars, settings.language, {
       avatarId: settings.avatarId,
@@ -427,6 +632,7 @@ export function CompanionClient() {
       avatarId: pick.avatarId,
       personaId: pick.personaId,
       ttsVoice: pick.ttsVoice,
+      appearance: { ...settings.appearance, studioTheme: pick.studioTheme },
     });
     const av = avatars.find((a) => a.id === pick.avatarId);
     const per = PERSONA_PRESETS[pick.personaId];
@@ -434,23 +640,9 @@ export function CompanionClient() {
     showToast(`${av?.name ?? "VRM"} • ${per.name}`);
   };
 
-  const handleToggleHologram = () => {
-    if (!hologram.enabled) {
-      setHologram((prev) => ({ ...prev, enabled: true, hudHidden: true }));
-      showToast(t.hologramHint);
-    } else {
-      setHologram((prev) => ({ ...prev, enabled: false, hudHidden: false }));
-    }
-  };
-
-  const handleDoubleTapStage = () => {
-    if (!hologram.enabled) return;
-    setHologram((prev) => ({ ...prev, hudHidden: !prev.hudHidden }));
-  };
-
   const activeAvatar = avatars.find((a) => a.id === settings.avatarId) ?? avatars[0];
-  const activePersona = PERSONA_PRESETS[settings.personaId];
-  const hideStandardHud = hologram.enabled;
+  const activePersona = PERSONA_PRESETS[settings.personaId] ?? PERSONA_PRESETS.openbot;
+  const pendingTasksCount = tasks.filter((tk) => !tk.done).length;
 
   return (
     <main className="relative h-[100dvh] w-full overflow-hidden bg-[#06070A]">
@@ -458,10 +650,21 @@ export function CompanionClient() {
         ref={stageRef}
         avatarUrl={activeAvatar.url}
         analyzer={analyzer}
+        state={state}
+        appearance={settings.appearance}
         lowPowerGraphics={settings.lowPowerGraphics}
         musicReactive={settings.musicReactive}
         hologram={hologram}
-        onDoubleTap={handleDoubleTapStage}
+        onSingleTap={() => {
+          if (hologram.enabled) return;
+          if (settings.autoFullscreen && !isFullscreen) void toggleFullscreen(true);
+          setOverlayVisible((prev) => !prev);
+        }}
+        onDoubleTap={() => {
+          if (hologram.enabled) {
+            setHologram((prev) => ({ ...prev, hudHidden: !prev.hudHidden }));
+          }
+        }}
         onAvatarError={(msg) => showToast(msg)}
         onAvatarReady={() => setEmotion(activePersona.defaultEmotion)}
       />
@@ -482,241 +685,80 @@ export function CompanionClient() {
         )}
       </AnimatePresence>
 
-      {!hideStandardHud && (
-        <header className="pointer-events-none fixed inset-x-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-20 mx-auto flex max-w-2xl items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setSheetOpen(true)}
-            className="glass-surface pointer-events-auto flex min-h-[44px] items-center gap-2.5 rounded-full px-3.5 py-1.5 text-left transition active:scale-[0.98]"
+      <AnimatePresence>
+        {!hologram.enabled && settings.showSubtitles && (subtitle || interimText) && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            transition={{ duration: 0.2 }}
+            className={`pointer-events-none fixed inset-x-4 z-20 mx-auto max-w-lg ${
+              overlayVisible
+                ? "bottom-[calc(env(safe-area-inset-bottom)+12.5rem)]"
+                : "bottom-[calc(env(safe-area-inset-bottom)+1.5rem)]"
+            }`}
           >
-            <span
-              className={`h-2.5 w-2.5 rounded-full ${
-                state === "talking"
-                  ? "bg-cyan-400 pulse-ring"
-                  : state === "listening"
-                    ? "bg-emerald-400 pulse-ring"
-                    : state === "thinking"
-                      ? "bg-amber-400 pulse-ring"
-                      : "bg-cyan-400/75"
-              }`}
-            />
-            <div className="min-w-0 leading-tight">
-              <div className="flex items-center gap-1.5 whitespace-nowrap">
-                <span className="text-xs font-semibold text-zinc-100">
-                  {activeAvatar.name}
-                </span>
-                <span data-testid="state-badge" className="font-mono text-[10px] text-cyan-300">
-                  {t.states[state]}
-                </span>
-              </div>
-              <p
-                title={wakeLockActive ? t.wakeLockActive : undefined}
-                className="truncate whitespace-nowrap text-[11px] text-zinc-400"
-              >
-                {activePersona.archetype[settings.language]}
-              </p>
-            </div>
-          </button>
-
-          <div className="pointer-events-auto flex items-center gap-1.5">
-            <button
-              type="button"
-              data-testid="lang-toggle"
-              aria-label={t.labels.language}
-              onClick={() => {
-                const nextLang = settings.language === "pt-BR" ? "en-US" : "pt-BR";
-                updateSettings({
-                  ...settings,
-                  language: nextLang,
-                  ttsVoice: EDGE_VOICES[nextLang][0].id,
-                });
-              }}
-              className="glass-surface flex min-h-[44px] items-center gap-1 rounded-full px-3 text-xs font-mono font-medium text-zinc-200 transition active:scale-[0.97]"
-            >
-              <Translate size={15} className="text-cyan-400" />
-              <span>{settings.language === "pt-BR" ? "PT" : "EN"}</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="hologram-toggle"
-              aria-label={t.hologramOn}
-              title={t.hologramOn}
-              onClick={handleToggleHologram}
-              className="glass-surface flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-cyan-300 transition active:scale-[0.97]"
-            >
-              <CubeFocus size={20} weight="duotone" />
-            </button>
-
-            <button
-              type="button"
-              data-testid="settings-toggle"
-              aria-label={t.settings}
-              title={t.settings}
-              onClick={() => setSettingsOpen(true)}
-              className="glass-surface flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-zinc-200 transition active:scale-[0.97]"
-            >
-              <Sliders size={20} />
-            </button>
-          </div>
-        </header>
-      )}
-
-      {!hideStandardHud && hydrated && settings.llmProvider === "demo" && (
-        <div className="pointer-events-none fixed inset-x-4 top-[calc(env(safe-area-inset-top)+4.1rem)] z-10 flex justify-center">
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            className="pointer-events-auto rounded-full border border-white/10 bg-black/55 px-3 py-1 font-mono text-[10px] text-zinc-400 backdrop-blur-md transition hover:text-cyan-300"
-          >
-            {t.providerDemoBanner}
-          </button>
-        </div>
-      )}
-
-      {!hideStandardHud && settings.showSubtitles && (subtitle || interimText) && (
-        <div className="pointer-events-none fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+9.5rem)] z-20 mx-auto max-w-lg">
-          <div className="glass-surface rounded-2xl px-4 py-2.5 text-sm leading-relaxed text-zinc-100 shadow-xl">
-            {interimText ? (
-              <span className="italic text-cyan-300">{interimText}</span>
-            ) : (
-              <p className="line-clamp-4">{subtitle}</p>
-            )}
-          </div>
-        </div>
-      )}
-
-      {!hideStandardHud && (
-        <section
-          aria-label="Companion controls"
-          className="pointer-events-none fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-20 mx-auto flex max-w-xl flex-col gap-2"
-        >
-          <div className="pointer-events-auto flex items-center justify-between gap-1.5 overflow-x-auto pb-0.5">
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                data-testid="open-avatar-sheet"
-                onClick={() => setSheetOpen(true)}
-                className="glass-surface flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium text-zinc-200 transition active:scale-[0.97]"
-              >
-                <Sparkle size={16} className="text-cyan-400" weight="duotone" />
-                <span>{activeAvatar.name}</span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="quick-randomize"
-                aria-label={t.randomMode}
-                title={t.randomMode}
-                onClick={handleRandomize}
-                className="glass-surface flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-zinc-200 transition active:scale-[0.97]"
-              >
-                <Shuffle size={18} />
-              </button>
-
-              <button
-                type="button"
-                data-testid="music-toggle"
-                aria-label={t.musicMode}
-                aria-pressed={settings.musicReactive}
-                onClick={() => void toggleMusicReactive()}
-                className={`glass-surface flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full transition active:scale-[0.97] ${
-                  settings.musicReactive ? "border-cyan-400/50 text-cyan-300" : "text-zinc-300"
-                }`}
-              >
-                <MusicNotes size={18} weight={settings.musicReactive ? "duotone" : "regular"} />
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              {installPrompt && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    void installPrompt.prompt();
-                    setInstallPrompt(null);
-                  }}
-                  className="glass-surface flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border-cyan-400/40 px-3 text-xs font-medium text-cyan-200"
-                >
-                  <DownloadSimple size={15} />
-                  <span>PWA</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                data-testid="open-chat-drawer"
-                onClick={() => setChatOpen(true)}
-                className="glass-surface flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium text-zinc-200 transition active:scale-[0.97]"
-              >
-                <ChatCircleText size={17} className="text-cyan-400" />
-                <span>{t.chatHistory}</span>
-                {messages.length > 0 && (
-                  <span className="rounded-full bg-cyan-400/20 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200">
-                    {messages.length}
-                  </span>
-                )}
-              </button>
-            </div>
-          </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!inputText.trim()) return;
-              const toSend = inputText;
-              setInputText("");
-              void handleSendMessage(toSend);
-            }}
-            className="glass-surface pointer-events-auto flex items-center gap-2 rounded-3xl p-1.5 pl-4"
-          >
-            <input
-              type="text"
-              data-testid="chat-input"
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              placeholder={
-                isListening
-                  ? t.listeningHint
-                  : state === "thinking"
-                    ? t.thinkingHint
-                    : t.inputPlaceholder
-              }
-              className="min-h-[44px] flex-1 bg-transparent text-base text-zinc-100 placeholder:text-zinc-500 outline-none"
-            />
-
-            {inputText.trim().length > 0 && (
-              <button
-                type="submit"
-                data-testid="send-btn"
-                aria-label="Send message"
-                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl bg-zinc-800 text-cyan-300 transition hover:bg-zinc-700 active:scale-[0.96]"
-              >
-                <PaperPlaneTilt size={20} weight="fill" />
-              </button>
-            )}
-
-            <button
-              type="button"
-              data-testid="mic-btn"
-              aria-label={isListening ? t.holdToTalk : t.tapToTalk}
-              aria-pressed={isListening}
-              onClick={toggleVoiceInput}
-              className={`relative flex min-h-[48px] min-w-[48px] items-center justify-center rounded-2xl font-medium transition active:scale-[0.96] ${
-                isListening
-                  ? "bg-emerald-400 text-zinc-950 shadow-[0_0_24px_rgba(52,211,153,0.45)]"
-                  : "bg-cyan-400 text-zinc-950 shadow-[0_0_20px_rgba(34,211,238,0.3)]"
-              }`}
-            >
-              {isListening ? (
-                <MicrophoneSlash size={22} weight="bold" />
+            <div className="glass-surface rounded-2xl px-4 py-2.5 text-sm leading-relaxed text-zinc-100 shadow-xl">
+              {interimText ? (
+                <span className="italic text-cyan-300">{interimText}</span>
               ) : (
-                <Microphone size={22} weight="bold" />
+                <p className="line-clamp-4">{subtitle}</p>
               )}
-            </button>
-          </form>
-        </section>
-      )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AssistantOverlay
+        visible={overlayVisible && !hologram.enabled}
+        hydrated={hydrated}
+        settings={settings}
+        activeAvatar={activeAvatar}
+        activePersona={activePersona}
+        state={state}
+        isListening={isListening}
+        isFullscreen={isFullscreen}
+        wakeLockActive={wakeLockActive}
+        messagesCount={messages.length}
+        pendingTasksCount={pendingTasksCount}
+        syncStatus={syncStatus}
+        inputText={inputText}
+        hasInstallPrompt={Boolean(installPrompt)}
+        onInputChange={setInputText}
+        onSubmitInput={() => {
+          if (!inputText.trim()) return;
+          const toSend = inputText;
+          setInputText("");
+          void handleSendMessage(toSend);
+        }}
+        onHideOverlay={() => setOverlayVisible(false)}
+        onResetActivity={scheduleOverlayAutoHide}
+        onUpdateSettings={updateSettings}
+        onSelectFraming={handleSelectFraming}
+        onToggleMic={toggleVoiceInput}
+        onToggleFullscreen={() => void toggleFullscreen()}
+        onToggleHologram={() => {
+          if (!hologram.enabled) {
+            setOverlayVisible(false);
+            setHologram((prev) => ({ ...prev, enabled: true, hudHidden: true }));
+            showToast(t.hologramHint);
+          } else {
+            setHologram((prev) => ({ ...prev, enabled: false, hudHidden: false }));
+          }
+        }}
+        onToggleMusic={() => void toggleMusicReactive()}
+        onRandomize={handleRandomize}
+        onOpenAvatars={() => setSheetOpen(true)}
+        onOpenAgent={() => setAgentOpen(true)}
+        onOpenSync={() => setSyncOpen(true)}
+        onOpenChat={() => setChatOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onTriggerInstall={() => {
+          if (!installPrompt) return;
+          void installPrompt.prompt();
+          setInstallPrompt(null);
+        }}
+      />
 
       <HologramControls
         config={hologram}
@@ -731,6 +773,7 @@ export function CompanionClient() {
         avatars={avatars}
         activeAvatarId={settings.avatarId}
         activePersonaId={settings.personaId}
+        appearance={settings.appearance}
         musicReactive={settings.musicReactive}
         onClose={() => setSheetOpen(false)}
         onSelectAvatar={(avatarId) => {
@@ -744,7 +787,7 @@ export function CompanionClient() {
                 : av.defaultVoiceEn
               : settings.ttsVoice,
           });
-          setSheetOpen(false);
+          pushNow();
         }}
         onSelectPersona={(personaId: PersonaId) => {
           const p = PERSONA_PRESETS[personaId];
@@ -755,6 +798,9 @@ export function CompanionClient() {
           });
           setEmotion(p.defaultEmotion);
         }}
+        onUpdateAppearance={handleUpdateAppearance}
+        onPreviewEmotion={setEmotion}
+        onPreviewAction={(clip) => stageRef.current?.triggerAction(clip)}
         onRandomize={handleRandomize}
         onUploadVrm={(file) => {
           void saveCustomAvatar(file).then((entry) => {
@@ -762,6 +808,17 @@ export function CompanionClient() {
             updateSettings({ ...settings, avatarId: entry.id });
             showToast(`${entry.name} loaded`);
           });
+        }}
+        onAddRemoteVrmUrl={(name, url) => {
+          void saveRemoteAvatarUrl(name, url)
+            .then((entry) => {
+              setAvatars((prev) => [...prev, entry]);
+              updateSettings({ ...settings, avatarId: entry.id });
+              showToast(`${entry.name} loaded`);
+            })
+            .catch((err) => {
+              showToast(err instanceof Error ? err.message : "Invalid VRM URL");
+            });
         }}
         onDeleteCustomAvatar={(id) => {
           void deleteCustomAvatar(id).then(() => {
@@ -775,6 +832,44 @@ export function CompanionClient() {
         onTriggerDemoBeat={playDemoBeat}
       />
 
+      <OpenBotHubSheet
+        open={agentOpen}
+        language={settings.language}
+        tasks={tasks}
+        onClose={() => setAgentOpen(false)}
+        onAddTask={(input) => void addTask(input).then(() => refreshLocalData())}
+        onToggleTask={(id) => void toggleTask(id).then(() => refreshLocalData())}
+        onDeleteTask={(id) => void deleteTask(id).then(() => refreshLocalData())}
+        onRunAgentPrompt={(prompt) => void handleSendMessage(prompt)}
+        onOpenSync={() => setSyncOpen(true)}
+      />
+
+      <SyncBridgeSheet
+        open={syncOpen}
+        language={settings.language}
+        sync={settings.sync}
+        status={syncStatus}
+        onClose={() => setSyncOpen(false)}
+        onUpdateSync={(nextSync: SyncConfig) => updateSettings({ ...settings, sync: nextSync })}
+        onSyncNow={() => {
+          syncNow();
+          showToast(settings.language === "pt-BR" ? "Sincronizando..." : "Syncing...");
+        }}
+        onSendRemoteSpeak={(text) => {
+          void sendRemotePrompt(text).then((ok) => {
+            showToast(
+              ok
+                ? settings.language === "pt-BR"
+                  ? "Enviado ao dispositivo pareado!"
+                  : "Sent to paired device!"
+                : settings.language === "pt-BR"
+                  ? "Falha ao enviar — verifique a sala Sync"
+                  : "Send failed — check Sync room",
+            );
+          });
+        }}
+      />
+
       <SettingsDrawer
         open={settingsOpen}
         settings={settings}
@@ -783,27 +878,18 @@ export function CompanionClient() {
         timers={timers}
         onClose={() => setSettingsOpen(false)}
         onUpdateSettings={updateSettings}
-        onAddMemory={(fact) => {
-          void upsertMemory(fact, "profile").then(() => refreshLocalData());
-        }}
-        onDeleteMemory={(id) => {
-          void deleteMemory(id).then(() => refreshLocalData());
-        }}
-        onAddNote={(txt) => {
-          void addNote(txt).then(() => refreshLocalData());
-        }}
-        onToggleNote={(id) => {
-          void toggleNote(id).then(() => refreshLocalData());
-        }}
-        onDeleteNote={(id) => {
-          void deleteNote(id).then(() => refreshLocalData());
-        }}
-        onStartQuickTimer={(seconds, label) => {
-          void addTimer(label, seconds).then(() => refreshLocalData());
-        }}
-        onDeleteTimer={(id) => {
-          void deleteTimer(id).then(() => refreshLocalData());
-        }}
+        onSelectFraming={handleSelectFraming}
+        onOpenSync={() => setSyncOpen(true)}
+        onOpenAgent={() => setAgentOpen(true)}
+        onAddMemory={(fact) => void upsertMemory(fact, "profile").then(() => refreshLocalData())}
+        onDeleteMemory={(id) => void deleteMemory(id).then(() => refreshLocalData())}
+        onAddNote={(txt) => void addNote(txt).then(() => refreshLocalData())}
+        onToggleNote={(id) => void toggleNote(id).then(() => refreshLocalData())}
+        onDeleteNote={(id) => void deleteNote(id).then(() => refreshLocalData())}
+        onStartQuickTimer={(seconds, label) =>
+          void addTimer(label, seconds).then(() => refreshLocalData())
+        }
+        onDeleteTimer={(id) => void deleteTimer(id).then(() => refreshLocalData())}
       />
 
       <ChatDrawer

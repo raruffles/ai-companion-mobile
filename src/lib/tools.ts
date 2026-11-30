@@ -1,12 +1,28 @@
-import type { LanguageCode } from "@/types/companion";
+import type {
+  CameraFraming,
+  CompanionControlCommand,
+  CompanionPanelId,
+  CompanionTask,
+  DeviceActionRequest,
+  LanguageCode,
+  PersonaId,
+  StudioThemeId,
+  VrmaClipId,
+} from "@/types/companion";
+import { convertUnit, evaluateSafeMath } from "./math-eval";
 import {
   addNote,
+  addTask,
   addTimer,
   deleteNote,
+  deleteTask,
   deleteTimer,
+  listMemories,
   listNotes,
+  listTasks,
   listTimers,
   toggleNote,
+  toggleTask,
   upsertMemory,
 } from "./storage";
 
@@ -34,6 +50,56 @@ export const COMPANION_TOOL_SCHEMAS = [
     function: {
       name: "get_datetime",
       description: "Returns the user's exact local date, time, day of week, and timezone.",
+      parameters: {
+        type: "object",
+        properties: {},
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "manage_tasks",
+      description:
+        "Creates, lists, toggles completion, or deletes daily-life tasks and routines (synced between mobile & PC).",
+      parameters: {
+        type: "object",
+        properties: {
+          action: {
+            type: "string",
+            enum: ["add", "list", "toggle", "delete"],
+          },
+          title: {
+            type: "string",
+            description: "Task title when adding.",
+          },
+          priority: {
+            type: "string",
+            enum: ["low", "medium", "high"],
+          },
+          category: {
+            type: "string",
+            enum: ["work", "personal", "health", "errand"],
+          },
+          dueTime: {
+            type: "string",
+            description: "Optional time label, e.g. '09:00' or '18:30'.",
+          },
+          taskId: {
+            type: "string",
+            description: "Task ID when toggling or deleting.",
+          },
+        },
+        required: ["action"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "daily_briefing",
+      description:
+        "Compiles an instant daily summary of local date/time, pending daily tasks, notes, active timers, and user memories.",
       parameters: {
         type: "object",
         properties: {},
@@ -91,6 +157,126 @@ export const COMPANION_TOOL_SCHEMAS = [
           },
         },
         required: ["action"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "calculate_and_convert",
+      description:
+        "Evaluates math expressions safely or converts units (km/mi, kg/lb, C/F) or live currencies (BRL, USD, EUR, GBP, JPY) via free Frankfurter API.",
+      parameters: {
+        type: "object",
+        properties: {
+          mode: {
+            type: "string",
+            enum: ["math", "unit", "currency"],
+          },
+          expression: {
+            type: "string",
+            description: "Math expression for mode='math', e.g. '(120 * 1.15) / 3'.",
+          },
+          amount: {
+            type: "number",
+            description: "Numeric value for mode='unit' or mode='currency'.",
+          },
+          from: {
+            type: "string",
+            description: "Source unit or ISO currency code (e.g. 'USD', 'km', 'c').",
+          },
+          to: {
+            type: "string",
+            description: "Target unit or ISO currency code (e.g. 'BRL', 'mi', 'f').",
+          },
+        },
+        required: ["mode"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "open_device_action",
+      description:
+        "Triggers a real mobile/PC Open Bot action: WhatsApp draft, Google Maps search, YouTube/Spotify search, clipboard copy, share sheet, or send text/command to paired PC.",
+      parameters: {
+        type: "object",
+        properties: {
+          action: {
+            type: "string",
+            enum: [
+              "whatsapp",
+              "maps",
+              "youtube",
+              "spotify",
+              "email",
+              "phone",
+              "clipboard",
+              "share",
+              "send_to_pc",
+            ],
+          },
+          query: {
+            type: "string",
+            description: "Search query, address, or message text.",
+          },
+          target: {
+            type: "string",
+            description: "Optional phone number or email address.",
+          },
+          text: {
+            type: "string",
+            description: "Message body or clipboard/PC text.",
+          },
+        },
+        required: ["action"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "control_companion",
+      description:
+        "Controls the 3D avatar framing (full-body, medium, closeup), changes avatar/persona/studio theme, toggles always-on voice or fullscreen, or opens/hides panels (settings, avatars, sync, agent, chat, hologram) when the user asks.",
+      parameters: {
+        type: "object",
+        properties: {
+          cameraFraming: {
+            type: "string",
+            enum: ["full-body", "medium", "closeup"],
+          },
+          avatarId: {
+            type: "string",
+            description: "Avatar ID ('nova', 'orion', 'kael', 'seedsan', 'hikari', 'botbunny', or 'random').",
+          },
+          personaId: {
+            type: "string",
+            enum: ["openbot", "sarcastic", "jarvis", "zen"],
+          },
+          studioTheme: {
+            type: "string",
+            enum: ["obsidian", "void", "cyber", "sunset", "emerald", "studio"],
+          },
+          openPanel: {
+            type: "string",
+            enum: ["none", "avatars", "settings", "chat", "agent", "sync", "hologram"],
+          },
+          alwaysOnVoice: {
+            type: "boolean",
+          },
+          fullscreen: {
+            type: "boolean",
+          },
+          hideOverlay: {
+            type: "boolean",
+          },
+          triggerAction: {
+            type: "string",
+            enum: ["idle", "talking", "thinking", "relax", "surprised", "clapping"],
+          },
+        },
       },
     },
   },
@@ -232,8 +418,68 @@ async function executeWebSearch(query: string, lang: LanguageCode): Promise<stri
   return res.text();
 }
 
+async function executeCalculateAndConvert(args: Record<string, unknown>): Promise<string> {
+  const mode = String(args.mode ?? "math");
+  if (mode === "math") {
+    const expr = String(args.expression ?? "");
+    const value = evaluateSafeMath(expr);
+    return JSON.stringify({ ok: true, mode: "math", expression: expr, result: value });
+  }
+
+  const amount = Number(args.amount);
+  const from = String(args.from ?? "").trim();
+  const to = String(args.to ?? "").trim();
+  if (!Number.isFinite(amount) || !from || !to) {
+    return JSON.stringify({ ok: false, error: "Invalid conversion arguments" });
+  }
+
+  if (mode === "unit") {
+    const converted = convertUnit(amount, from, to);
+    if (!converted.ok) {
+      return JSON.stringify({ ok: false, error: `Unsupported unit conversion ${from} -> ${to}` });
+    }
+    return JSON.stringify({
+      ok: true,
+      mode: "unit",
+      amount,
+      from,
+      to: converted.unit,
+      result: converted.result,
+    });
+  }
+
+  // Free live currency via Frankfurter API (ECB rates, zero API key)
+  const fromCur = from.toUpperCase().slice(0, 3);
+  const toCur = to.toUpperCase().slice(0, 3);
+  if (fromCur === toCur) {
+    return JSON.stringify({ ok: true, mode: "currency", amount, from: fromCur, to: toCur, result: amount });
+  }
+  const res = await fetch(
+    `https://api.frankfurter.app/latest?amount=${encodeURIComponent(String(amount))}&from=${encodeURIComponent(fromCur)}&to=${encodeURIComponent(toCur)}`,
+  );
+  if (!res.ok) {
+    return JSON.stringify({ ok: false, error: `Currency API HTTP ${res.status}` });
+  }
+  const data = (await res.json()) as { rates?: Record<string, number>; date?: string };
+  const converted = data.rates?.[toCur];
+  if (typeof converted !== "number") {
+    return JSON.stringify({ ok: false, error: `Rate not available for ${fromCur} -> ${toCur}` });
+  }
+  return JSON.stringify({
+    ok: true,
+    mode: "currency",
+    amount,
+    from: fromCur,
+    to: toCur,
+    result: Number(converted.toFixed(2)),
+    date: data.date ?? "",
+  });
+}
+
 export interface ToolExecutionCallbacks {
   onDataChanged?: () => void;
+  onControlCommand?: (command: CompanionControlCommand) => void;
+  onDeviceAction?: (req: DeviceActionRequest) => Promise<{ ok: boolean; detail: string }>;
 }
 
 export async function executeCompanionTool(
@@ -250,6 +496,65 @@ export async function executeCompanionTool(
       }
       case "get_datetime": {
         return executeDateTime(lang);
+      }
+      case "manage_tasks": {
+        const action = String(args.action ?? "list");
+        if (action === "add" && typeof args.title === "string" && args.title.trim()) {
+          const priority: CompanionTask["priority"] =
+            args.priority === "high" || args.priority === "low" ? args.priority : "medium";
+          const category: CompanionTask["category"] =
+            args.category === "work" ||
+            args.category === "health" ||
+            args.category === "errand"
+              ? args.category
+              : "personal";
+          const task = await addTask({
+            title: args.title,
+            priority,
+            category,
+            dueTime: typeof args.dueTime === "string" ? args.dueTime : undefined,
+          });
+          callbacks?.onDataChanged?.();
+          return JSON.stringify({ ok: true, added: task });
+        }
+        if (action === "toggle" && typeof args.taskId === "string") {
+          const updated = await toggleTask(args.taskId);
+          callbacks?.onDataChanged?.();
+          return JSON.stringify({ ok: Boolean(updated), task: updated });
+        }
+        if (action === "delete" && typeof args.taskId === "string") {
+          await deleteTask(args.taskId);
+          callbacks?.onDataChanged?.();
+          return JSON.stringify({ ok: true, deletedId: args.taskId });
+        }
+        const tasks = await listTasks();
+        return JSON.stringify({ ok: true, tasks: tasks.slice(0, 20) });
+      }
+      case "daily_briefing": {
+        const nowInfo = JSON.parse(executeDateTime(lang)) as Record<string, string>;
+        const [tasks, notes, timers, memories] = await Promise.all([
+          listTasks(),
+          listNotes(),
+          listTimers(),
+          listMemories(),
+        ]);
+        const pendingTasks = tasks.filter((t) => !t.done);
+        const pendingNotes = notes.filter((n) => !n.done);
+        const activeTimers = timers.filter((tm) => !tm.triggered && tm.targetAt > Date.now());
+        return JSON.stringify({
+          ok: true,
+          date: nowInfo.formattedDate,
+          time: nowInfo.formattedTime,
+          pendingTasksCount: pendingTasks.length,
+          pendingTasks: pendingTasks.slice(0, 5).map((t) => ({
+            title: t.title,
+            priority: t.priority,
+            dueTime: t.dueTime,
+          })),
+          pendingNotesCount: pendingNotes.length,
+          activeTimersCount: activeTimers.length,
+          memoriesCount: memories.length,
+        });
       }
       case "manage_notes": {
         const action = String(args.action ?? "list");
@@ -288,6 +593,100 @@ export async function executeCompanionTool(
         const timers = await listTimers();
         return JSON.stringify({ ok: true, timers });
       }
+      case "calculate_and_convert": {
+        return await executeCalculateAndConvert(args);
+      }
+      case "open_device_action": {
+        const allowedActions: DeviceActionRequest["action"][] = [
+          "whatsapp",
+          "maps",
+          "youtube",
+          "spotify",
+          "email",
+          "phone",
+          "clipboard",
+          "share",
+          "send_to_pc",
+        ];
+        const rawAction = String(args.action ?? "") as DeviceActionRequest["action"];
+        if (!allowedActions.includes(rawAction)) {
+          return JSON.stringify({ ok: false, error: "Unsupported device action" });
+        }
+        const req: DeviceActionRequest = {
+          action: rawAction,
+          query: typeof args.query === "string" ? args.query : undefined,
+          target: typeof args.target === "string" ? args.target : undefined,
+          text: typeof args.text === "string" ? args.text : undefined,
+        };
+        if (callbacks?.onDeviceAction) {
+          const res = await callbacks.onDeviceAction(req);
+          return JSON.stringify({ ...res, action: rawAction });
+        }
+        return JSON.stringify({ ok: true, action: rawAction, detail: "Action queued" });
+      }
+      case "control_companion": {
+        const command: CompanionControlCommand = {};
+        if (
+          args.cameraFraming === "full-body" ||
+          args.cameraFraming === "medium" ||
+          args.cameraFraming === "closeup"
+        ) {
+          command.cameraFraming = args.cameraFraming as CameraFraming;
+        }
+        if (typeof args.avatarId === "string" && args.avatarId.trim()) {
+          command.avatarId = args.avatarId.trim().toLowerCase();
+        }
+        if (
+          args.personaId === "openbot" ||
+          args.personaId === "sarcastic" ||
+          args.personaId === "jarvis" ||
+          args.personaId === "zen"
+        ) {
+          command.personaId = args.personaId as PersonaId;
+        }
+        if (
+          args.studioTheme === "obsidian" ||
+          args.studioTheme === "void" ||
+          args.studioTheme === "cyber" ||
+          args.studioTheme === "sunset" ||
+          args.studioTheme === "emerald" ||
+          args.studioTheme === "studio"
+        ) {
+          command.studioTheme = args.studioTheme as StudioThemeId;
+        }
+        if (
+          args.openPanel === "none" ||
+          args.openPanel === "avatars" ||
+          args.openPanel === "settings" ||
+          args.openPanel === "chat" ||
+          args.openPanel === "agent" ||
+          args.openPanel === "sync" ||
+          args.openPanel === "hologram"
+        ) {
+          command.openPanel = args.openPanel as CompanionPanelId;
+        }
+        if (typeof args.alwaysOnVoice === "boolean") {
+          command.alwaysOnVoice = args.alwaysOnVoice;
+        }
+        if (typeof args.fullscreen === "boolean") {
+          command.fullscreen = args.fullscreen;
+        }
+        if (typeof args.hideOverlay === "boolean") {
+          command.hideOverlay = args.hideOverlay;
+        }
+        if (
+          args.triggerAction === "idle" ||
+          args.triggerAction === "talking" ||
+          args.triggerAction === "thinking" ||
+          args.triggerAction === "relax" ||
+          args.triggerAction === "surprised" ||
+          args.triggerAction === "clapping"
+        ) {
+          command.triggerAction = args.triggerAction as VrmaClipId;
+        }
+        callbacks?.onControlCommand?.(command);
+        return JSON.stringify({ ok: true, applied: command });
+      }
       case "save_memory": {
         const fact = typeof args.fact === "string" ? args.fact : "";
         const category =
@@ -306,6 +705,9 @@ export async function executeCompanionTool(
       }
       case "web_search": {
         const query = typeof args.query === "string" ? args.query : "";
+        if (!query.trim()) {
+          return JSON.stringify({ ok: false, error: "Empty search query" });
+        }
         return await executeWebSearch(query, lang);
       }
       default:

@@ -1,20 +1,23 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import {
-  VRM,
-  VRMLoaderPlugin,
-  VRMUtils,
-} from "@pixiv/three-vrm";
+import { VRM, VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import {
   createVRMAnimationClip,
   VRMAnimation,
   VRMAnimationLoaderPlugin,
   VRMLookAtQuaternionProxy,
 } from "@pixiv/three-vrm-animation";
-import type { CompanionState, EmotionTag, HologramConfig, VrmaClipId } from "@/types/companion";
+import type {
+  AvatarAppearanceConfig,
+  CameraFraming,
+  CompanionState,
+  EmotionTag,
+  HologramConfig,
+  VrmaClipId,
+} from "@/types/companion";
 import type { AudioLipSyncAnalyzer, VisemeVowel } from "./lip-sync";
-import { VRMA_CLIPS } from "./avatars";
+import { DEFAULT_APPEARANCE, STUDIO_THEMES, VRMA_CLIPS } from "./avatars";
 
 const EMOTION_TARGETS: Record<EmotionTag, Partial<Record<string, number>>> = {
   neutral: {},
@@ -75,6 +78,8 @@ export class VrmCompanionController {
 
   private state: CompanionState = "idle";
   private emotion: EmotionTag = "neutral";
+  private appearance: AvatarAppearanceConfig = { ...DEFAULT_APPEARANCE };
+  private hologramEnabled = false;
   private currentExprValues = new Map<string, number>();
   private musicReactive = false;
   private userMicEnergy = 0;
@@ -83,13 +88,19 @@ export class VrmCompanionController {
   private disposed = false;
   private loadToken = 0;
 
+  // Measured VRM bounds for responsive full-body / medium / closeup framing
+  private modelBounds = { minY: 0, maxY: 1.62, headY: 1.46, hipsY: 0.88 };
+  private baseCameraPos = new THREE.Vector3(0, 1.32, 2.05);
+  private baseTargetPos = new THREE.Vector3(0, 1.25, 0);
+  private desiredCameraPos = new THREE.Vector3(0, 1.32, 2.05);
+  private desiredTargetPos = new THREE.Vector3(0, 1.25, 0);
+  private cameraAnimating = false;
+
   private clock = new THREE.Clock();
   private rafId = 0;
   private resizeObserver: ResizeObserver | null = null;
   private analyzer: AudioLipSyncAnalyzer;
   private callbacks: VrmEngineCallbacks;
-  private baseCameraPos = new THREE.Vector3(0, 1.32, 2.05);
-  private baseTargetPos = new THREE.Vector3(0, 1.25, 0);
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -119,19 +130,23 @@ export class VrmCompanionController {
     this.scene.add(this.vrmRootGroup);
     this.scene.add(this.lookAtTarget);
 
-    this.camera = new THREE.PerspectiveCamera(32, 1, 0.1, 30);
+    this.camera = new THREE.PerspectiveCamera(32, 1, 0.1, 40);
     this.camera.position.copy(this.baseCameraPos);
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.enablePan = true;
-    this.controls.minDistance = 0.7;
-    this.controls.maxDistance = 4.6;
-    this.controls.maxPolarAngle = Math.PI * 0.62;
-    this.controls.minPolarAngle = Math.PI * 0.22;
+    this.controls.minDistance = 0.6;
+    this.controls.maxDistance = 6.5;
+    this.controls.maxPolarAngle = Math.PI * 0.65;
+    this.controls.minPolarAngle = Math.PI * 0.18;
     this.controls.target.copy(this.baseTargetPos);
     this.controls.update();
+
+    this.controls.addEventListener("start", () => {
+      this.cameraAnimating = false;
+    });
 
     this.fillLight = new THREE.HemisphereLight(0xdbeafe, 0x0b0f19, 1.05);
     this.scene.add(this.fillLight);
@@ -151,7 +166,12 @@ export class VrmCompanionController {
 
     this.updateViewportSize();
     if (typeof ResizeObserver !== "undefined" && canvas.parentElement) {
-      this.resizeObserver = new ResizeObserver(() => this.updateViewportSize());
+      this.resizeObserver = new ResizeObserver(() => {
+        this.updateViewportSize();
+        if (this.vrm) {
+          this.applyFraming(this.appearance.cameraFraming, false);
+        }
+      });
       this.resizeObserver.observe(canvas.parentElement);
     }
 
@@ -212,24 +232,114 @@ export class VrmCompanionController {
     this.playClip(clipId, 0.25, true);
   }
 
-  public applyHologram(config: HologramConfig): void {
-    if (config.enabled) {
-      this.scene.background = new THREE.Color(0x000000);
-      this.keyLight.intensity = 2.65;
-      this.rimLight.intensity = 1.65;
-      this.fillLight.intensity = 0.85;
-    } else {
-      this.scene.background = new THREE.Color(0x06070a);
-      this.keyLight.intensity = 2.2;
-      this.rimLight.intensity = 1.25;
-      this.fillLight.intensity = 1.05;
+  public applyAppearance(next: AvatarAppearanceConfig): void {
+    const framingChanged = next.cameraFraming !== this.appearance.cameraFraming;
+    const scaleChanged = next.avatarScale !== this.appearance.avatarScale;
+    this.appearance = { ...next };
+
+    this.vrmRootGroup.scale.setScalar(
+      Math.min(1.4, Math.max(0.65, next.avatarScale || 1)),
+    );
+    this.vrmRootGroup.position.y = Math.min(0.45, Math.max(-0.45, next.verticalOffset || 0));
+    this.vrmRootGroup.rotation.y = THREE.MathUtils.degToRad(
+      Math.min(60, Math.max(-60, next.rotationYDeg || 0)),
+    );
+
+    this.applyLightingAndBackdrop();
+
+    if (this.vrm && (framingChanged || scaleChanged)) {
+      this.applyFraming(next.cameraFraming, false);
     }
   }
 
+  private applyLightingAndBackdrop(): void {
+    const theme = STUDIO_THEMES[this.appearance.studioTheme] ?? STUDIO_THEMES.obsidian;
+    const mult = Math.min(1.6, Math.max(0.55, this.appearance.lightIntensity || 1));
+
+    if (this.hologramEnabled) {
+      this.scene.background = new THREE.Color(0x000000);
+      this.keyLight.color.setHex(0xffffff);
+      this.keyLight.intensity = 2.65 * mult;
+      this.rimLight.color.set(this.appearance.rimColor || theme.defaultRim);
+      this.rimLight.intensity = 1.65 * mult;
+      this.fillLight.intensity = 0.85 * mult;
+      return;
+    }
+
+    this.scene.background = new THREE.Color(theme.bgHex);
+    this.keyLight.color.setHex(theme.keyColor);
+    this.keyLight.intensity = 2.2 * mult;
+    this.fillLight.color.setHex(theme.fillSky);
+    this.fillLight.groundColor.setHex(theme.fillGround);
+    this.fillLight.intensity = 1.05 * mult;
+    this.rimLight.color.set(this.appearance.rimColor || theme.defaultRim);
+    this.rimLight.intensity = 1.3 * mult;
+  }
+
+  public applyHologram(config: HologramConfig): void {
+    this.hologramEnabled = config.enabled;
+    this.applyLightingAndBackdrop();
+  }
+
+  public applyFraming(framing: CameraFraming, instant = false): void {
+    const scale = Math.min(1.4, Math.max(0.65, this.appearance.avatarScale || 1));
+    const offsetY = Math.min(0.45, Math.max(-0.45, this.appearance.verticalOffset || 0));
+    const minY = this.modelBounds.minY * scale + offsetY;
+    const maxY = this.modelBounds.maxY * scale + offsetY;
+    const height = Math.max(0.85, maxY - minY);
+    const headY = this.modelBounds.headY * scale + offsetY;
+    const hipsY = this.modelBounds.hipsY * scale + offsetY;
+
+    const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
+    const aspect = Math.max(0.38, this.camera.aspect || 0.5);
+    const portraitBoost = aspect < 0.72 ? 1.06 : 1.0;
+
+    let targetY = headY * 0.88;
+    let cameraY = headY * 0.94;
+    let distance = 2.0;
+
+    if (framing === "full-body") {
+      // Fit full head-to-toe model height with generous top/bottom margin
+      const desiredSpanY = height * 1.18 * portraitBoost;
+      distance = Math.max(2.3, desiredSpanY / (2 * Math.tan(vFovRad / 2)));
+      targetY = minY + height * 0.5;
+      cameraY = minY + height * 0.54;
+    } else if (framing === "medium") {
+      // Classic waist-up companion framing
+      const upperSpan = Math.max(0.62, maxY - hipsY * 0.86);
+      const desiredSpanY = upperSpan * 1.24 * portraitBoost;
+      distance = Math.max(1.42, desiredSpanY / (2 * Math.tan(vFovRad / 2)));
+      targetY = hipsY + (headY - hipsY) * 0.62;
+      cameraY = targetY + 0.07;
+    } else {
+      // Intimate closeup on head & shoulders
+      const headSpan = Math.max(0.36, height * 0.28);
+      const desiredSpanY = headSpan * 1.38 * portraitBoost;
+      distance = Math.max(0.95, desiredSpanY / (2 * Math.tan(vFovRad / 2)));
+      targetY = headY - 0.03;
+      cameraY = headY + 0.02;
+    }
+
+    this.baseTargetPos.set(0, targetY, 0);
+    this.baseCameraPos.set(0, cameraY, distance);
+    this.desiredTargetPos.copy(this.baseTargetPos);
+    this.desiredCameraPos.copy(this.baseCameraPos);
+
+    if (instant) {
+      this.cameraAnimating = false;
+      this.camera.position.copy(this.baseCameraPos);
+      this.controls.target.copy(this.baseTargetPos);
+      this.controls.update();
+    } else {
+      this.cameraAnimating = true;
+    }
+
+    this.smoothLookPos.set(0, headY, distance);
+    this.lookAtTarget.position.copy(this.smoothLookPos);
+  }
+
   public resetCamera(): void {
-    this.camera.position.copy(this.baseCameraPos);
-    this.controls.target.copy(this.baseTargetPos);
-    this.controls.update();
+    this.applyFraming(this.appearance.cameraFraming, false);
   }
 
   public async loadAvatar(url: string): Promise<void> {
@@ -250,7 +360,7 @@ export class VrmCompanionController {
         VRMUtils.combineSkeletons(nextVrm.scene);
         VRMUtils.combineMorphs(nextVrm);
       } catch {
-        // Some custom community VRMs don't support combineSkeletons; safe to skip
+        // Some community VRMs do not support combineSkeletons; safe to skip
       }
 
       VRMUtils.rotateVRM0(nextVrm);
@@ -265,13 +375,17 @@ export class VrmCompanionController {
         nextVrm.lookAt.target = this.lookAtTarget;
       }
 
-      // Relax default arms slightly in case VRMA clip is still loading
       const isVrm0 = nextVrm.meta?.metaVersion === "0";
       const armAngle = isVrm0 ? -1.25 : 1.25;
       const leftArm = nextVrm.humanoid?.getNormalizedBoneNode("leftUpperArm");
       const rightArm = nextVrm.humanoid?.getNormalizedBoneNode("rightUpperArm");
       if (leftArm) leftArm.rotation.z = -armAngle;
       if (rightArm) rightArm.rotation.z = armAngle;
+
+      // Temporarily reset root transform to measure canonical bounds
+      this.vrmRootGroup.scale.setScalar(1);
+      this.vrmRootGroup.position.set(0, 0, 0);
+      this.vrmRootGroup.rotation.set(0, 0, 0);
 
       this.vrmRootGroup.add(nextVrm.scene);
       nextVrm.scene.updateMatrixWorld(true);
@@ -282,7 +396,10 @@ export class VrmCompanionController {
       this.actions.clear();
       this.activeClipId = null;
 
-      this.frameCameraToHead(nextVrm);
+      this.measureVrmBounds(nextVrm);
+      this.applyAppearance(this.appearance);
+      this.applyFraming(this.appearance.cameraFraming, true);
+
       await this.preloadCoreAnimations(token);
       if (this.disposed || token !== this.loadToken) return;
 
@@ -312,31 +429,33 @@ export class VrmCompanionController {
     }
   }
 
-  private frameCameraToHead(vrm: VRM): void {
-    const headNode = vrm.humanoid?.getNormalizedBoneNode("head");
-    const chestNode = vrm.humanoid?.getNormalizedBoneNode("chest");
-    const pos = new THREE.Vector3();
+  private measureVrmBounds(vrm: VRM): void {
+    const box = new THREE.Box3().setFromObject(vrm.scene);
+    const minY = Number.isFinite(box.min.y) ? Math.max(-0.5, box.min.y) : 0;
+    const maxY = Number.isFinite(box.max.y) ? Math.max(minY + 0.9, box.max.y) : 1.62;
 
+    const headNode = vrm.humanoid?.getNormalizedBoneNode("head");
+    const hipsNode = vrm.humanoid?.getNormalizedBoneNode("hips");
+    const headPos = new THREE.Vector3();
+    const hipsPos = new THREE.Vector3();
+
+    let headY = maxY * 0.89;
     if (headNode) {
-      headNode.getWorldPosition(pos);
-    } else if (chestNode) {
-      chestNode.getWorldPosition(pos);
-      pos.y += 0.25;
-    } else {
-      pos.set(0, 1.4, 0);
+      headNode.getWorldPosition(headPos);
+      if (Number.isFinite(headPos.y) && headPos.y > 0.4) {
+        headY = headPos.y;
+      }
     }
 
-    const headY = Math.max(0.8, pos.y);
-    const targetY = headY * 0.84;
-    const dist = Math.max(1.72, headY * 1.64);
+    let hipsY = minY + (maxY - minY) * 0.54;
+    if (hipsNode) {
+      hipsNode.getWorldPosition(hipsPos);
+      if (Number.isFinite(hipsPos.y) && hipsPos.y > 0.2) {
+        hipsY = hipsPos.y;
+      }
+    }
 
-    this.baseTargetPos.set(0, targetY, 0);
-    this.baseCameraPos.set(0, headY * 0.92, dist);
-    this.camera.position.copy(this.baseCameraPos);
-    this.controls.target.copy(this.baseTargetPos);
-    this.controls.update();
-    this.smoothLookPos.set(0, headY, dist);
-    this.lookAtTarget.position.copy(this.smoothLookPos);
+    this.modelBounds = { minY, maxY, headY, hipsY };
   }
 
   private reAnchorClipHips(clip: THREE.AnimationClip, vrm: VRM): void {
@@ -366,7 +485,14 @@ export class VrmCompanionController {
   }
 
   private async preloadCoreAnimations(token: number): Promise<void> {
-    const coreClips: VrmaClipId[] = ["idle", "talking", "thinking", "relax", "surprised", "clapping"];
+    const coreClips: VrmaClipId[] = [
+      "idle",
+      "talking",
+      "thinking",
+      "relax",
+      "surprised",
+      "clapping",
+    ];
     await Promise.allSettled(
       coreClips.map(async (clipId) => {
         if (this.disposed || token !== this.loadToken || !this.vrm || !this.mixer) return;
@@ -435,6 +561,22 @@ export class VrmCompanionController {
     this.activeClipId = clipId;
   }
 
+  private updateCameraTransition(delta: number): void {
+    if (!this.cameraAnimating) return;
+    const k = 1 - Math.exp(-7 * delta);
+    this.camera.position.lerp(this.desiredCameraPos, k);
+    this.controls.target.lerp(this.desiredTargetPos, k);
+
+    if (
+      this.camera.position.distanceToSquared(this.desiredCameraPos) < 0.0002 &&
+      this.controls.target.distanceToSquared(this.desiredTargetPos) < 0.0002
+    ) {
+      this.camera.position.copy(this.desiredCameraPos);
+      this.controls.target.copy(this.desiredTargetPos);
+      this.cameraAnimating = false;
+    }
+  }
+
   private updateBlink(delta: number): void {
     const mgr = this.vrm?.expressionManager;
     if (!mgr) return;
@@ -476,17 +618,14 @@ export class VrmCompanionController {
       this.saccadeTimer = 0;
       this.nextSaccadeAt = 0.8 + Math.random() * 2.4;
       if (this.state === "listening") {
-        // Locked onto user during listening
         this.saccadeOffset.set(0, 0, 0);
       } else if (this.state === "thinking") {
-        // Glance upwards / corner when thinking
         this.saccadeOffset.set(
           (Math.random() > 0.5 ? 1 : -1) * (0.35 + Math.random() * 0.25),
           0.4 + Math.random() * 0.2,
           0,
         );
       } else {
-        // Subtle organic saccade around camera
         const glanceAway = Math.random() < 0.35;
         this.saccadeOffset.set(
           glanceAway ? (Math.random() - 0.5) * 0.45 : (Math.random() - 0.5) * 0.08,
@@ -496,9 +635,12 @@ export class VrmCompanionController {
       }
     }
 
+    const headWorldY =
+      this.modelBounds.headY * (this.appearance.avatarScale || 1) +
+      (this.appearance.verticalOffset || 0);
     const desired = new THREE.Vector3(
       this.camera.position.x + this.saccadeOffset.x,
-      this.baseTargetPos.y + 0.18 + this.saccadeOffset.y + Math.sin(elapsed * 0.9) * 0.015,
+      headWorldY + this.saccadeOffset.y + Math.sin(elapsed * 0.9) * 0.015,
       Math.max(1.2, this.camera.position.z),
     );
     const k = 1 - Math.exp(-6.5 * delta);
@@ -526,7 +668,6 @@ export class VrmCompanionController {
       this.beatPulse = 0;
     }
 
-    // Continuous subtle chest breathing & anti-NPC sway
     const breath = Math.sin(elapsed * 1.75) * 0.022;
     const sway = Math.sin(elapsed * 0.65) * 0.018;
 
@@ -540,7 +681,6 @@ export class VrmCompanionController {
 
     if (head) {
       if (this.state === "listening") {
-        // Attentive tilt + micro-nods when user voice detected
         const nod =
           this.userMicEnergy > 0.12
             ? Math.sin(elapsed * 6.5) * 0.045 * this.userMicEnergy
@@ -598,6 +738,7 @@ export class VrmCompanionController {
     const delta = Math.min(0.05, this.clock.getDelta());
     const elapsed = this.clock.elapsedTime;
 
+    this.updateCameraTransition(delta);
     this.mixer?.update(delta);
     this.updateProceduralMotion(delta, elapsed);
     this.updateBlink(delta);

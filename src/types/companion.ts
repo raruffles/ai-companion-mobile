@@ -20,13 +20,53 @@ export type VrmaClipId =
 
 export type LanguageCode = "pt-BR" | "en-US";
 
-export type PersonaId = "sarcastic" | "jarvis" | "zen";
+export type PersonaId = "openbot" | "sarcastic" | "jarvis" | "zen";
 
 export type LLMProviderId = "demo" | "groq" | "openrouter" | "gemini" | "ollama";
 
 export type TTSProviderId = "edge" | "webspeech" | "kokoro";
 
 export type STTProviderId = "webspeech" | "groq-whisper";
+
+export type CameraFraming = "full-body" | "medium" | "closeup";
+
+export type StudioThemeId =
+  | "obsidian"
+  | "void"
+  | "cyber"
+  | "sunset"
+  | "emerald"
+  | "studio";
+
+export type CompanionPanelId =
+  | "none"
+  | "avatars"
+  | "settings"
+  | "chat"
+  | "agent"
+  | "sync"
+  | "hologram";
+
+export interface AvatarAppearanceConfig {
+  cameraFraming: CameraFraming;
+  studioTheme: StudioThemeId;
+  rimColor: string;
+  lightIntensity: number;
+  avatarScale: number;
+  verticalOffset: number;
+  rotationYDeg: number;
+}
+
+export interface SyncConfig {
+  enabled: boolean;
+  roomCode: string;
+  deviceId: string;
+  deviceLabel: string;
+  deviceType: "mobile" | "pc";
+  customSyncUrl: string;
+  syncAppearance: boolean;
+  openBotWebhookUrl: string;
+}
 
 export interface AvatarEntry {
   id: string;
@@ -43,6 +83,7 @@ export interface AvatarEntry {
   defaultVoiceEn: string;
   accentHint: string;
   isCustom?: boolean;
+  isRemoteUrl?: boolean;
 }
 
 export interface PersonaPreset {
@@ -94,10 +135,14 @@ export interface CompanionSettings {
   ttsVoice: string;
   kokoroUrl: string;
   sttProvider: STTProviderId;
+  alwaysOnVoice: boolean;
   continuousListening: boolean;
   musicReactive: boolean;
   showSubtitles: boolean;
   lowPowerGraphics: boolean;
+  autoFullscreen: boolean;
+  appearance: AvatarAppearanceConfig;
+  sync: SyncConfig;
 }
 
 export interface ToolInvocationRecord {
@@ -113,6 +158,7 @@ export interface ChatMessage {
   emotion?: EmotionTag;
   action?: VrmaClipId;
   toolsUsed?: ToolInvocationRecord[];
+  originDevice?: string;
   createdAt: number;
 }
 
@@ -138,4 +184,65 @@ export interface CompanionTimer {
   durationSeconds: number;
   triggered: boolean;
   createdAt: number;
+}
+
+export interface CompanionTask {
+  id: string;
+  title: string;
+  priority: "low" | "medium" | "high";
+  category: "work" | "personal" | "health" | "errand";
+  dueTime?: string;
+  done: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CompanionControlCommand {
+  cameraFraming?: CameraFraming;
+  avatarId?: string;
+  personaId?: PersonaId;
+  studioTheme?: StudioThemeId;
+  rimColor?: string;
+  openPanel?: CompanionPanelId;
+  alwaysOnVoice?: boolean;
+  fullscreen?: boolean;
+  hideOverlay?: boolean;
+  triggerAction?: VrmaClipId;
+}
+
+export interface DeviceActionRequest {
+  action: "whatsapp" | "maps" | "youtube" | "spotify" | "email" | "phone" | "clipboard" | "share" | "send_to_pc";
+  query?: string;
+  target?: string;
+  text?: string;
+}
+
+export interface SyncDevicePresence {
+  deviceId: string;
+  label: string;
+  deviceType: "mobile" | "pc";
+  lastSeenAt: number;
+}
+
+export interface SyncRemoteCommand {
+  id: string;
+  fromDeviceId: string;
+  fromLabel: string;
+  kind: "speak" | "prompt" | "set-framing" | "set-avatar" | "open-url" | "clipboard";
+  payload: string;
+  createdAt: number;
+}
+
+export interface SyncSnapshotPayload {
+  messages: ChatMessage[];
+  memories: MemoryFact[];
+  notes: CompanionNote[];
+  tasks: CompanionTask[];
+  timers: CompanionTimer[];
+  appearance?: {
+    avatarId: string;
+    personaId: PersonaId;
+    appearance: AvatarAppearanceConfig;
+  };
+  updatedAt: number;
 }

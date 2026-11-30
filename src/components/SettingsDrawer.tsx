@@ -4,9 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import {
   Brain,
   Check,
+  Desktop,
   Eye,
   EyeSlash,
   Plus,
+  Robot,
   Sliders,
   SpeakerHigh,
   Timer,
@@ -14,6 +16,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 import type {
+  CameraFraming,
   CompanionNote,
   CompanionSettings,
   CompanionTimer,
@@ -22,6 +25,7 @@ import type {
   STTProviderId,
   TTSProviderId,
 } from "@/types/companion";
+import { CAMERA_FRAMING_OPTIONS } from "@/lib/avatars";
 import { EDGE_VOICES } from "@/lib/personas";
 import { UI_COPY } from "@/lib/i18n";
 
@@ -33,6 +37,9 @@ interface SettingsDrawerProps {
   timers: CompanionTimer[];
   onClose: () => void;
   onUpdateSettings: (next: CompanionSettings) => void;
+  onSelectFraming: (framing: CameraFraming) => void;
+  onOpenSync: () => void;
+  onOpenAgent: () => void;
   onAddMemory: (fact: string) => void;
   onDeleteMemory: (id: string) => void;
   onAddNote: (text: string) => void;
@@ -50,6 +57,9 @@ export function SettingsDrawer({
   timers,
   onClose,
   onUpdateSettings,
+  onSelectFraming,
+  onOpenSync,
+  onOpenAgent,
   onAddMemory,
   onDeleteMemory,
   onAddNote,
@@ -122,7 +132,7 @@ export function SettingsDrawer({
       }}
       className="m-auto w-[calc(100vw-1.5rem)] max-w-lg rounded-3xl border border-white/10 bg-[#0C0F16] p-0 text-zinc-100 shadow-2xl"
     >
-      <div className="flex max-h-[84dvh] flex-col">
+      <div className="flex max-h-[85dvh] flex-col">
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
           <div className="flex items-center gap-2">
             <Sliders size={18} className="text-cyan-400" />
@@ -147,7 +157,7 @@ export function SettingsDrawer({
             onClick={() => setTab("brain")}
             className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-xs font-medium transition ${
               tab === "brain"
-                ? "bg-cyan-400/15 text-cyan-200 border border-cyan-400/40"
+                ? "border border-cyan-400/40 bg-cyan-400/15 text-cyan-200"
                 : "text-zinc-400 hover:bg-white/5"
             }`}
           >
@@ -159,7 +169,7 @@ export function SettingsDrawer({
             onClick={() => setTab("voice")}
             className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-xs font-medium transition ${
               tab === "voice"
-                ? "bg-cyan-400/15 text-cyan-200 border border-cyan-400/40"
+                ? "border border-cyan-400/40 bg-cyan-400/15 text-cyan-200"
                 : "text-zinc-400 hover:bg-white/5"
             }`}
           >
@@ -171,7 +181,7 @@ export function SettingsDrawer({
             onClick={() => setTab("memory")}
             className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-xs font-medium transition ${
               tab === "memory"
-                ? "bg-cyan-400/15 text-cyan-200 border border-cyan-400/40"
+                ? "border border-cyan-400/40 bg-cyan-400/15 text-cyan-200"
                 : "text-zinc-400 hover:bg-white/5"
             }`}
           >
@@ -182,6 +192,32 @@ export function SettingsDrawer({
 
         {/* Body */}
         <div className="flex-1 space-y-4 overflow-y-auto p-5 thin-scroll">
+          {/* Quick Links to PC Sync & Open Bot */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenSync();
+              }}
+              className="flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-cyan-400/30 bg-cyan-400/10 text-xs font-medium text-cyan-200"
+            >
+              <Desktop size={16} />
+              <span>{t.syncTitle}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenAgent();
+              }}
+              className="flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-emerald-400/30 bg-emerald-400/10 text-xs font-medium text-emerald-200"
+            >
+              <Robot size={16} />
+              <span>Open Bot Hub</span>
+            </button>
+          </div>
+
           {tab === "brain" && (
             <>
               <div>
@@ -213,7 +249,10 @@ export function SettingsDrawer({
               </div>
 
               <div>
-                <label htmlFor="llm-provider-select" className="mb-1.5 block text-xs font-medium text-zinc-300">
+                <label
+                  htmlFor="llm-provider-select"
+                  className="mb-1.5 block text-xs font-medium text-zinc-300"
+                >
                   {t.labels.provider}
                 </label>
                 <select
@@ -239,7 +278,10 @@ export function SettingsDrawer({
                 settings.llmProvider === "openrouter" ||
                 settings.llmProvider === "gemini") && (
                 <div>
-                  <label htmlFor="llm-apikey-input" className="mb-1.5 block text-xs font-medium text-zinc-300">
+                  <label
+                    htmlFor="llm-apikey-input"
+                    className="mb-1.5 block text-xs font-medium text-zinc-300"
+                  >
                     {t.labels.apiKey}
                   </label>
                   <div className="flex items-center gap-2">
@@ -265,7 +307,10 @@ export function SettingsDrawer({
 
               {settings.llmProvider === "ollama" && (
                 <div>
-                  <label htmlFor="ollama-url-input" className="mb-1.5 block text-xs font-medium text-zinc-300">
+                  <label
+                    htmlFor="ollama-url-input"
+                    className="mb-1.5 block text-xs font-medium text-zinc-300"
+                  >
                     {t.labels.ollamaUrl}
                   </label>
                   <input
@@ -281,7 +326,10 @@ export function SettingsDrawer({
               )}
 
               <div>
-                <label htmlFor="llm-model-input" className="mb-1.5 block text-xs font-medium text-zinc-300">
+                <label
+                  htmlFor="llm-model-input"
+                  className="mb-1.5 block text-xs font-medium text-zinc-300"
+                >
                   {t.labels.model}
                 </label>
                 <input
@@ -315,8 +363,53 @@ export function SettingsDrawer({
 
           {tab === "voice" && (
             <>
+              {/* Camera Framing */}
               <div>
-                <label htmlFor="tts-provider-select" className="mb-1.5 block text-xs font-medium text-zinc-300">
+                <label className="mb-1.5 block text-xs font-medium text-zinc-300">
+                  {t.labels.framing}
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {CAMERA_FRAMING_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onSelectFraming(opt.id)}
+                      className={`min-h-[44px] rounded-xl border text-xs font-medium transition ${
+                        settings.appearance.cameraFraming === opt.id
+                          ? "border-cyan-400/60 bg-cyan-400/15 text-cyan-200"
+                          : "border-white/10 bg-white/[0.03] text-zinc-300"
+                      }`}
+                    >
+                      {opt.label[settings.language]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className="flex min-h-[44px] cursor-pointer items-center justify-between rounded-2xl border border-emerald-400/30 bg-emerald-400/10 px-3.5 py-2">
+                <span className="text-sm text-emerald-100">{t.labels.alwaysOnVoice}</span>
+                <input
+                  type="checkbox"
+                  data-testid="always-on-voice-toggle"
+                  checked={settings.alwaysOnVoice}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      alwaysOnVoice: e.target.checked,
+                      continuousListening: e.target.checked
+                        ? true
+                        : settings.continuousListening,
+                    })
+                  }
+                  className="h-5 w-5 accent-emerald-400"
+                />
+              </label>
+
+              <div>
+                <label
+                  htmlFor="tts-provider-select"
+                  className="mb-1.5 block text-xs font-medium text-zinc-300"
+                >
                   {t.labels.ttsProvider}
                 </label>
                 <select
@@ -337,7 +430,10 @@ export function SettingsDrawer({
               </div>
 
               <div>
-                <label htmlFor="tts-voice-select" className="mb-1.5 block text-xs font-medium text-zinc-300">
+                <label
+                  htmlFor="tts-voice-select"
+                  className="mb-1.5 block text-xs font-medium text-zinc-300"
+                >
                   {t.labels.ttsVoice}
                 </label>
                 <select
@@ -358,7 +454,10 @@ export function SettingsDrawer({
 
               {settings.ttsProvider === "kokoro" && (
                 <div>
-                  <label htmlFor="kokoro-url-input" className="mb-1.5 block text-xs font-medium text-zinc-300">
+                  <label
+                    htmlFor="kokoro-url-input"
+                    className="mb-1.5 block text-xs font-medium text-zinc-300"
+                  >
                     {t.labels.kokoroUrl}
                   </label>
                   <input
@@ -375,7 +474,10 @@ export function SettingsDrawer({
               )}
 
               <div>
-                <label htmlFor="stt-provider-select" className="mb-1.5 block text-xs font-medium text-zinc-300">
+                <label
+                  htmlFor="stt-provider-select"
+                  className="mb-1.5 block text-xs font-medium text-zinc-300"
+                >
                   {t.labels.sttProvider}
                 </label>
                 <select
@@ -418,6 +520,21 @@ export function SettingsDrawer({
                     onUpdateSettings({
                       ...settings,
                       showSubtitles: e.target.checked,
+                    })
+                  }
+                  className="h-5 w-5 accent-cyan-400"
+                />
+              </label>
+
+              <label className="flex min-h-[44px] cursor-pointer items-center justify-between rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-2">
+                <span className="text-sm text-zinc-200">{t.labels.autoFullscreen}</span>
+                <input
+                  type="checkbox"
+                  checked={settings.autoFullscreen}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      autoFullscreen: e.target.checked,
                     })
                   }
                   className="h-5 w-5 accent-cyan-400"
@@ -555,9 +672,10 @@ export function SettingsDrawer({
                 </div>
                 <div className="space-y-1.5">
                   {timers.map((tm) => {
-                    const remainingSec = nowMs > 0
-                      ? Math.max(0, Math.ceil((tm.targetAt - nowMs) / 1000))
-                      : tm.durationSeconds;
+                    const remainingSec =
+                      nowMs > 0
+                        ? Math.max(0, Math.ceil((tm.targetAt - nowMs) / 1000))
+                        : tm.durationSeconds;
                     return (
                       <div
                         key={tm.id}

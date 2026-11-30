@@ -9,6 +9,8 @@ export const UI_COPY: Record<
     thinkingHint: string;
     tapToTalk: string;
     holdToTalk: string;
+    alwaysOnActive: string;
+    alwaysOnPaused: string;
     continuousVad: string;
     hologramOn: string;
     hologramHint: string;
@@ -17,6 +19,7 @@ export const UI_COPY: Record<
     avatarAndPersona: string;
     randomMode: string;
     uploadVrm: string;
+    addVrmUrl: string;
     musicMode: string;
     musicDemo: string;
     settings: string;
@@ -25,6 +28,9 @@ export const UI_COPY: Record<
     installApp: string;
     wakeLockActive: string;
     providerDemoBanner: string;
+    syncTitle: string;
+    openBotTitle: string;
+    fullscreenLabel: string;
     tabs: {
       brain: string;
       voice: string;
@@ -41,8 +47,11 @@ export const UI_COPY: Record<
       ttsVoice: string;
       kokoroUrl: string;
       sttProvider: string;
+      alwaysOnVoice: string;
       continuousMode: string;
       subtitles: string;
+      autoFullscreen: string;
+      framing: string;
       memories: string;
       notes: string;
       timers: string;
@@ -63,18 +72,21 @@ export const UI_COPY: Record<
       talking: "Falando",
     },
     inputPlaceholder: "Fale ou digite um comando...",
-    listeningHint: "Pode falar agora...",
-    thinkingHint: "Processando resposta...",
-    tapToTalk: "Falar",
-    holdToTalk: "Ouvindo",
+    listeningHint: "Sempre ouvindo — pode falar...",
+    thinkingHint: "Processando...",
+    tapToTalk: "Ligar voz contínua",
+    holdToTalk: "Voz sempre ligada",
+    alwaysOnActive: "Voz sempre ligada",
+    alwaysOnPaused: "Microfone pausado",
     continuousVad: "VAD Contínuo",
     hologramOn: "Modo Holograma",
     hologramHint: "Toque duplo na tela para mostrar/ocultar controles",
     hideHud: "Ocultar HUD",
     resetView: "Centralizar",
-    avatarAndPersona: "Avatar & Persona",
+    avatarAndPersona: "Estúdio Avatar & Persona",
     randomMode: "Aleatório",
-    uploadVrm: "Importar .VRM",
+    uploadVrm: "Subir .VRM",
+    addVrmUrl: "URL .VRM",
     musicMode: "Reação Musical",
     musicDemo: "Testar Batida",
     settings: "Ajustes",
@@ -82,15 +94,18 @@ export const UI_COPY: Record<
     clearChat: "Limpar",
     installApp: "Instalar PWA",
     wakeLockActive: "Tela ativa",
-    providerDemoBanner: "Demo Local • Configurar LLM grátis",
+    providerDemoBanner: "Demo Local • Conectar Groq/Gemini grátis",
+    syncTitle: "Sync PC ↔ Celular",
+    openBotTitle: "Open Bot • Dia a Dia",
+    fullscreenLabel: "Tela cheia",
     tabs: {
       brain: "Cérebro & LLM",
-      voice: "Voz & Áudio",
+      voice: "Voz & Tela",
       memory: "Memória & Notas",
     },
     labels: {
       provider: "Provedor gratuito",
-      apiKey: "Chave de API (salva só no seu celular)",
+      apiKey: "Chave de API (salva só no dispositivo)",
       model: "Modelo (opcional — usa padrão gratuito se vazio)",
       ollamaUrl: "URL do Ollama local",
       language: "Idioma padrão",
@@ -99,8 +114,11 @@ export const UI_COPY: Record<
       ttsVoice: "Voz neural",
       kokoroUrl: "Endpoint Kokoro / Piper (opcional)",
       sttProvider: "Reconhecimento de voz (STT)",
-      continuousMode: "Conversa contínua com VAD (hands-free)",
-      subtitles: "Mostrar legendas na tela",
+      alwaysOnVoice: "Áudio ligado sempre (conversa contínua automática)",
+      continuousMode: "Reconhecimento contínuo (VAD hands-free)",
+      subtitles: "Mostrar legendas temporárias ao falar",
+      autoFullscreen: "Entrar em tela cheia ao tocar",
+      framing: "Enquadramento da câmera",
       memories: "Memória de longo prazo",
       notes: "Notas e lembretes locais",
       timers: "Cronômetros ativos",
@@ -108,13 +126,13 @@ export const UI_COPY: Record<
       addNotePlaceholder: "Ex.: Comprar café amanhã cedo",
       save: "Salvar",
       close: "Fechar",
-      emptyChat: "Diga oi ou pergunte o clima, horário, notas ou cronômetro.",
+      emptyChat: "Fale naturalmente ou teste um comando Open Bot abaixo.",
     },
     quickPrompts: [
-      "Como está o clima em São Paulo?",
-      "Anota que preciso revisar o projeto às 18h",
-      "Inicia um timer de 10 segundos para foco",
-      "Que horas são agora?",
+      "Resumo do meu dia",
+      "Mudar câmera para Full Body",
+      "Criar tarefa revisar projeto às 18:00",
+      "Quanto é 100 dólares em reais?",
     ],
   },
   "en-US": {
@@ -124,19 +142,22 @@ export const UI_COPY: Record<
       thinking: "Thinking",
       talking: "Speaking",
     },
-    inputPlaceholder: "Ask anything or run a tool...",
-    listeningHint: "Listening to your voice...",
-    thinkingHint: "Synthesizing response...",
-    tapToTalk: "Speak",
-    holdToTalk: "Listening",
+    inputPlaceholder: "Speak or type a command...",
+    listeningHint: "Always listening — speak anytime...",
+    thinkingHint: "Synthesizing...",
+    tapToTalk: "Enable Always-On Voice",
+    holdToTalk: "Always-On Voice Active",
+    alwaysOnActive: "Always-On Voice",
+    alwaysOnPaused: "Mic paused",
     continuousVad: "Continuous VAD",
     hologramOn: "Hologram Mode",
     hologramHint: "Double-tap anywhere to show or hide HUD",
     hideHud: "Hide HUD",
     resetView: "Recenter",
-    avatarAndPersona: "Avatar & Persona",
+    avatarAndPersona: "Avatar Studio & Persona",
     randomMode: "Randomize",
-    uploadVrm: "Import .VRM",
+    uploadVrm: "Upload .VRM",
+    addVrmUrl: "VRM URL",
     musicMode: "Beat Reactive",
     musicDemo: "Test Beat",
     settings: "Settings",
@@ -144,10 +165,13 @@ export const UI_COPY: Record<
     clearChat: "Clear",
     installApp: "Install PWA",
     wakeLockActive: "Wake Lock",
-    providerDemoBanner: "Local Demo • Configure free LLM",
+    providerDemoBanner: "Local Demo • Connect free Groq/Gemini",
+    syncTitle: "PC ↔ Mobile Sync",
+    openBotTitle: "Open Bot • Daily Hub",
+    fullscreenLabel: "Fullscreen",
     tabs: {
       brain: "Brain & LLM",
-      voice: "Voice & Audio",
+      voice: "Voice & Screen",
       memory: "Memory & Notes",
     },
     labels: {
@@ -161,8 +185,11 @@ export const UI_COPY: Record<
       ttsVoice: "Neural Voice",
       kokoroUrl: "Kokoro / Piper Endpoint (optional)",
       sttProvider: "Speech Recognition (STT)",
-      continuousMode: "Continuous hands-free VAD mode",
-      subtitles: "Show live subtitles",
+      alwaysOnVoice: "Always-on hands-free voice conversation",
+      continuousMode: "Continuous VAD listening",
+      subtitles: "Show temporary captions while speaking",
+      autoFullscreen: "Auto-enter fullscreen on tap",
+      framing: "Camera Framing",
       memories: "Long-term user memories",
       notes: "Local notes & reminders",
       timers: "Active timers",
@@ -170,13 +197,13 @@ export const UI_COPY: Record<
       addNotePlaceholder: "e.g., Push git repo tonight",
       save: "Save",
       close: "Close",
-      emptyChat: "Say hello or ask for weather, time, notes, or a timer.",
+      emptyChat: "Speak freely or test a daily Open Bot command below.",
     },
     quickPrompts: [
-      "What's the weather in London?",
-      "Save a note to ship the release today",
-      "Start a 10 second focus timer",
-      "What time is it right now?",
+      "Give me my daily briefing",
+      "Switch camera to Full Body",
+      "Create task review deployment at 18:00",
+      "Convert 100 USD to BRL",
     ],
   },
 };
