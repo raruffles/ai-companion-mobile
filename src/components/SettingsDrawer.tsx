@@ -567,9 +567,10 @@ export function SettingsDrawer({
                   }
                   className="min-h-[44px] w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-base text-zinc-100 outline-none focus:border-cyan-400"
                 >
-                  <option value="edge">Edge-TTS Neural (Free Online)</option>
-                  <option value="webspeech">Web Speech API (Offline Fallback)</option>
-                  <option value="kokoro">Kokoro / Piper Local</option>
+                  <option value="edge">Neural HD 96kbps (Grátis Online)</option>
+                  <option value="gemini">Gemini 2.5 Studio HD (Ultra-Humana • Chave Grátis)</option>
+                  <option value="kokoro">OmniVoice / Kokoro Local (PC :8880)</option>
+                  <option value="webspeech">Voz do Navegador (Offline)</option>
                 </select>
               </div>
 

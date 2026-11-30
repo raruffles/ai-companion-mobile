@@ -80,7 +80,7 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     expect(nova?.defaultVoicePt).not.toBe(orion?.defaultVoicePt);
   });
 
-  it("routes Alexa / Google / Razer voice commands (volume, mute, brightness, robot voice, gaming mode, ambient, agenda)", () => {
+  it("routes voice controls (volume, mute, brightness, robot voice, gaming mode, ambient, agenda)", () => {
     const volUp = decideDemoResponse("Aumentar o som", "openbot", "pt-BR");
     expect(volUp.toolCall?.name).toBe("control_companion");
     expect(Number(volUp.toolCall?.arguments.volumeDelta)).toBeGreaterThan(0);
@@ -105,7 +105,7 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     expect(robotFx.toolCall?.name).toBe("control_companion");
     expect(robotFx.toolCall?.arguments.voiceFx).toBe("robot");
 
-    const gamer = decideDemoResponse("Ativar modo gamer razer", "openbot", "pt-BR");
+    const gamer = decideDemoResponse("Ativar modo gamer", "openbot", "pt-BR");
     expect(gamer.toolCall?.name).toBe("control_companion");
     expect(gamer.toolCall?.arguments.gamingMode).toBe(true);
 
@@ -124,7 +124,7 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     expect(listAgenda.toolCall?.arguments.action).toBe("list");
   });
 
-  it("applies Alexa/Razer control commands immutably with safe clamping", () => {
+  it("applies companion control commands immutably with safe clamping", () => {
     const base = { ...DEFAULT_SETTINGS, masterVolume: 0.9, screenBrightness: 1 };
     const up = applyCompanionControlCommand(base, { volumeDelta: 0.5 }, BUILTIN_AVATARS);
     expect(up.nextSettings.masterVolume).toBe(1);
@@ -136,30 +136,34 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     const dimmed = applyCompanionControlCommand(base, { brightnessSet: 0.1 }, BUILTIN_AVATARS);
     expect(dimmed.nextSettings.screenBrightness).toBe(0.35);
 
-    const razer = applyCompanionControlCommand(base, { gamingMode: true }, BUILTIN_AVATARS);
-    expect(razer.nextSettings.gamingMode).toBe(true);
-    expect(razer.nextSettings.personaId).toBe("razer");
-    expect(razer.nextSettings.appearance.studioTheme).toBe("emerald");
+    const gamer = applyCompanionControlCommand(base, { gamingMode: true }, BUILTIN_AVATARS);
+    expect(gamer.nextSettings.gamingMode).toBe(true);
+    expect(gamer.nextSettings.personaId).toBe("gamer");
+    expect(gamer.nextSettings.appearance.studioTheme).toBe("emerald");
 
-    // Full Apply & Sync payload from /pc must preserve explicit theme/rim/voice without clobbering
+    // Full Apply & Sync payload from /pc must preserve explicit theme/rim/voice/name without clobbering
     const fullSync = applyCompanionControlCommand(
       base,
       {
+        companionName: "Luna",
         avatarId: base.avatarId,
         personaId: base.personaId,
         studioTheme: "cyber",
         rimColor: "#F43F5E",
         ttsVoice: "en-US-AvaMultilingualNeural",
-        ttsProvider: "kokoro",
+        ttsProvider: "gemini",
+        geminiVoice: "Leda",
         gamingMode: false,
       },
       BUILTIN_AVATARS,
     );
     expect(fullSync.avatarChanged).toBeUndefined();
+    expect(fullSync.nextSettings.companionName).toBe("Luna");
     expect(fullSync.nextSettings.appearance.studioTheme).toBe("cyber");
     expect(fullSync.nextSettings.appearance.rimColor).toBe("#F43F5E");
     expect(fullSync.nextSettings.ttsVoice).toBe("en-US-AvaMultilingualNeural");
-    expect(fullSync.nextSettings.ttsProvider).toBe("kokoro");
+    expect(fullSync.nextSettings.ttsProvider).toBe("gemini");
+    expect(fullSync.nextSettings.geminiVoice).toBe("Leda");
   });
 
   it("exports agenda events to valid escaped iCalendar (.ics) format and rejects SSRF URLs", () => {
@@ -210,7 +214,7 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     expect(nanResult.nextSettings.screenBrightness).toBe(DEFAULT_SETTINGS.screenBrightness);
   });
 
-  it("classifies VRM wardrobe materials protecting skin/face/eyes and applies Razer/Gatebox outfits & idle commands", () => {
+  it("classifies VRM wardrobe materials protecting skin/face/eyes and applies Dress-Up outfits & modest basewear", () => {
     // Strictly protect skin, face, eyes across all bundled VRMs
     expect(classifyVrmMaterial("Face_00_SKIN")).toBe("protected");
     expect(classifyVrmMaterial("Body_00_SKIN")).toBe("protected");
@@ -226,29 +230,35 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     expect(classifyVrmMaterial("huku_bake")).toBe("top");
     expect(classifyVrmMaterial("backpack_metal")).toBe("accessory");
 
-    // Outfit preset applies immutably
-    const razerOutfit = applyWardrobePreset(DEFAULT_WARDROBE, "razer-cyber");
-    expect(razerOutfit.preset).toBe("razer-cyber");
-    expect(razerOutfit.catHeadset).toBe(true);
-    expect(razerOutfit.accentColor).toBe("#10B981");
-    expect(DEFAULT_WARDROBE.catHeadset).toBe(false);
+    // Dress-Up presets apply immutably (Plaid Academy & Modest Basewear)
+    const plaidOutfit = applyWardrobePreset(DEFAULT_WARDROBE, "colegial-xadrez");
+    expect(plaidOutfit.preset).toBe("colegial-xadrez");
+    expect(plaidOutfit.bottomStyle).toBe("pleated-skirt");
+    expect(plaidOutfit.socksStyle).toBe("knee");
+    expect(plaidOutfit.pattern).toBe("plaid");
+    expect(DEFAULT_WARDROBE.bottomStyle).toBe("original");
+
+    const basewearOutfit = applyWardrobePreset(DEFAULT_WARDROBE, "intimo-casa");
+    expect(basewearOutfit.topStyle).toBe("underwear");
+    expect(basewearOutfit.bottomStyle).toBe("underwear");
+    expect(basewearOutfit.underwearColor).toBeTruthy();
 
     // Demo voice commands for sleep Zzz, wake, walk, outfit, headset, orb, camera tracking
     expect(decideDemoResponse("Vai dormir um pouco", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("sleep");
     expect(decideDemoResponse("Acorda!", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("wake");
     expect(decideDemoResponse("Anda aí na cápsula", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("roam");
-    expect(decideDemoResponse("Coloca roupa razer", "openbot", "pt-BR").toolCall?.arguments.wardrobePreset).toBe("razer-cyber");
+    expect(decideDemoResponse("Coloca roupa colegial xadrez", "openbot", "pt-BR").toolCall?.arguments.wardrobePreset).toBe("colegial-xadrez");
     expect(decideDemoResponse("Colocar fone de gato", "openbot", "pt-BR").toolCall?.arguments.catHeadset).toBe(true);
-    expect(decideDemoResponse("Ativar modo orbe razer", "openbot", "pt-BR").toolCall?.arguments.orbMode).toBe(true);
+    expect(decideDemoResponse("Ativar modo orbe", "openbot", "pt-BR").toolCall?.arguments.orbMode).toBe(true);
     expect(decideDemoResponse("Ativar rastreamento de rosto", "openbot", "pt-BR").toolCall?.arguments.trackingMode).toBe("camera");
 
     // Control reducer handles wardrobePreset, trackingMode, and idleAction immutably
     const applied = applyCompanionControlCommand(
       DEFAULT_SETTINGS,
-      { wardrobePreset: "razer-cyber", trackingMode: "camera", idleAction: "sleep" },
+      { wardrobePreset: "cyber-neon", trackingMode: "camera", idleAction: "sleep" },
       BUILTIN_AVATARS,
     );
-    expect(applied.nextSettings.wardrobe.preset).toBe("razer-cyber");
+    expect(applied.nextSettings.wardrobe.preset).toBe("cyber-neon");
     expect(applied.nextSettings.wardrobe.catHeadset).toBe(true);
     expect(applied.nextSettings.idleLife.trackingMode).toBe("camera");
     expect(applied.idleAction).toBe("sleep");

@@ -5,6 +5,8 @@ import { sanitizeTextForSpeech } from "./sentence-splitter";
 export interface TTSRequestOptions {
   provider: TTSProviderId;
   voice: string;
+  geminiVoice?: string;
+  geminiApiKey?: string;
   language: LanguageCode;
   rate: number;
   pitch: string;
@@ -15,16 +17,30 @@ export interface TTSRequestOptions {
   kokoroUrl?: string;
 }
 
+interface FetchedSpeechAudio {
+  arrayBuffer?: ArrayBuffer;
+  mimeType?: string;
+  engine?: string;
+  fallbackBrowserSpeech: boolean;
+}
+
 interface QueuedSpeechItem {
   sequence: number;
   text: string;
   options: TTSRequestOptions;
-  audioPromise: Promise<{ blobUrl?: string; fallbackBrowserSpeech: boolean }>;
+  audioPromise: Promise<FetchedSpeechAudio>;
 }
 
+/**
+ * Low-latency sentence-queued neural TTS player.
+ * Uses Web Audio API (decodeAudioData + AudioBufferSourceNode) as primary playback
+ * so mobile browsers (Poco M3 / Android Chrome) NEVER fail with HTMLAudioElement
+ * autoplay NotAllowedError and silently degrade to robotic Android WebSpeech.
+ */
 export class TTSQueueManager {
   private analyzer: AudioLipSyncAnalyzer;
   private audioEl: HTMLAudioElement | null = null;
+  private activeBufferSource: AudioBufferSourceNode | null = null;
   private queue = new Map<number, QueuedSpeechItem>();
   private nextExpectedSequence = 0;
   private nextSubmitSequence = 0;
@@ -35,6 +51,7 @@ export class TTSQueueManager {
   private activeObjectUrls: string[] = [];
   private onSpeakingChange?: (speaking: boolean) => void;
   private idleResolvers: Array<() => void> = [];
+  public lastEngine = "";
 
   constructor(
     analyzer: AudioLipSyncAnalyzer,
@@ -75,9 +92,9 @@ export class TTSQueueManager {
   private async fetchSpeechAudio(
     text: string,
     options: TTSRequestOptions,
-  ): Promise<{ blobUrl?: string; fallbackBrowserSpeech: boolean }> {
+  ): Promise<FetchedSpeechAudio> {
     if (options.provider === "webspeech") {
-      return { fallbackBrowserSpeech: true };
+      return { fallbackBrowserSpeech: true, engine: "webspeech" };
     }
 
     try {
@@ -87,6 +104,8 @@ export class TTSQueueManager {
         body: JSON.stringify({
           text,
           voice: options.voice,
+          geminiVoice: options.geminiVoice,
+          geminiApiKey: options.geminiApiKey,
           provider: options.provider,
           language: options.language,
           rate: options.rate,
@@ -96,19 +115,22 @@ export class TTSQueueManager {
       });
 
       if (!res.ok) {
-        return { fallbackBrowserSpeech: true };
+        return { fallbackBrowserSpeech: true, engine: "webspeech" };
       }
 
-      const blob = await res.blob();
-      if (blob.size < 128) {
-        return { fallbackBrowserSpeech: true };
+      const arrayBuffer = await res.arrayBuffer();
+      if (arrayBuffer.byteLength < 128) {
+        return { fallbackBrowserSpeech: true, engine: "webspeech" };
       }
 
-      const blobUrl = URL.createObjectURL(blob);
-      this.activeObjectUrls.push(blobUrl);
-      return { blobUrl, fallbackBrowserSpeech: false };
+      return {
+        arrayBuffer,
+        mimeType: res.headers.get("Content-Type") || "audio/mpeg",
+        engine: res.headers.get("X-TTS-Engine") || "edge-neural-96k",
+        fallbackBrowserSpeech: false,
+      };
     } catch {
-      return { fallbackBrowserSpeech: true };
+      return { fallbackBrowserSpeech: true, engine: "webspeech" };
     }
   }
 
@@ -118,26 +140,40 @@ export class TTSQueueManager {
     this.onSpeakingChange?.(true);
 
     try {
-      while (!this.aborted && gen === this.drainGeneration && this.queue.has(this.nextExpectedSequence)) {
+      while (
+        !this.aborted &&
+        gen === this.drainGeneration &&
+        this.queue.has(this.nextExpectedSequence)
+      ) {
         const item = this.queue.get(this.nextExpectedSequence)!;
         this.queue.delete(this.nextExpectedSequence);
         this.nextExpectedSequence++;
 
         const result = await item.audioPromise;
         if (this.aborted || gen !== this.drainGeneration) break;
+        if (this.analyzer.isMuted()) continue;
 
-        // Respect live user mute / volume state instead of overwriting with stale queued snapshots
-        if (this.analyzer.isMuted()) {
-          continue;
-        }
+        if (result.arrayBuffer) {
+          this.lastEngine = result.engine || "neural";
+          const playedWebAudio = await this.playAudioBuffer(result.arrayBuffer)
+            .then(() => true)
+            .catch(() => false);
 
-        if (result.blobUrl) {
-          await this.playAudioUrl(result.blobUrl).catch(async () => {
-            if (!this.aborted && gen === this.drainGeneration && !this.analyzer.isMuted()) {
-              await this.speakWithBrowserSynthesis(item.text, item.options);
-            }
-          });
+          if (!playedWebAudio && !this.aborted && gen === this.drainGeneration) {
+            const blob = new Blob([result.arrayBuffer], {
+              type: result.mimeType || "audio/mpeg",
+            });
+            const blobUrl = URL.createObjectURL(blob);
+            this.activeObjectUrls.push(blobUrl);
+            await this.playAudioUrl(blobUrl).catch(async () => {
+              if (!this.aborted && gen === this.drainGeneration && !this.analyzer.isMuted()) {
+                this.lastEngine = "webspeech";
+                await this.speakWithBrowserSynthesis(item.text, item.options);
+              }
+            });
+          }
         } else {
+          this.lastEngine = "webspeech";
           await this.speakWithBrowserSynthesis(item.text, item.options);
         }
       }
@@ -153,6 +189,58 @@ export class TTSQueueManager {
         }
       }
     }
+  }
+
+  private async playAudioBuffer(rawBuffer: ArrayBuffer): Promise<void> {
+    const ctx = this.analyzer.ensureContext();
+    if (ctx.state === "suspended") {
+      await ctx.resume().catch(() => {});
+    }
+    // Clone buffer because decodeAudioData detaches the passed ArrayBuffer
+    const copy = rawBuffer.slice(0);
+    const decoded = await ctx.decodeAudioData(copy);
+
+    return new Promise((resolve, reject) => {
+      try {
+        const source = ctx.createBufferSource();
+        source.buffer = decoded;
+        this.analyzer.setSyntheticSpeech(false);
+        this.analyzer.connectNode(source);
+        this.activeBufferSource = source;
+
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          try {
+            source.disconnect();
+          } catch {
+            // ignore
+          }
+          if (this.activeBufferSource === source) {
+            this.activeBufferSource = null;
+          }
+          if (this.abortActivePlayback === onAbort) {
+            this.abortActivePlayback = null;
+          }
+          resolve();
+        };
+        const onAbort = () => {
+          try {
+            source.stop();
+          } catch {
+            // ignore
+          }
+          finish();
+        };
+
+        this.abortActivePlayback = onAbort;
+        source.onended = finish;
+        source.start(0);
+      } catch (err) {
+        reject(err);
+      }
+    });
   }
 
   private playAudioUrl(url: string): Promise<void> {
@@ -222,8 +310,8 @@ export class TTSQueueManager {
       const synth = window.speechSynthesis;
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = options.language;
-      utterance.rate = Math.min(1.25, Math.max(0.85, options.rate));
-      utterance.pitch = Math.min(1.3, Math.max(0.85, options.webSpeechPitch ?? 1.06));
+      utterance.rate = Math.min(1.2, Math.max(0.88, options.rate));
+      utterance.pitch = Math.min(1.18, Math.max(0.9, options.webSpeechPitch ?? 1.04));
       utterance.volume = Math.min(1, Math.max(0, this.analyzer.getVolume()));
 
       const voices = synth.getVoices();
@@ -236,7 +324,6 @@ export class TTSQueueManager {
       );
       const pool = femaleVoices.length > 0 ? femaleVoices : langVoices;
       if (pool.length > 0) {
-        // Map selected neural voice name deterministically across distinct available voices
         let hash = 0;
         for (let i = 0; i < options.voice.length; i++) {
           hash = (hash * 31 + options.voice.charCodeAt(i)) >>> 0;
@@ -291,6 +378,16 @@ export class TTSQueueManager {
     const abortPlayback = this.abortActivePlayback;
     this.abortActivePlayback = null;
     abortPlayback?.();
+
+    if (this.activeBufferSource) {
+      try {
+        this.activeBufferSource.stop();
+        this.activeBufferSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.activeBufferSource = null;
+    }
 
     this.analyzer.setSyntheticSpeech(false);
 

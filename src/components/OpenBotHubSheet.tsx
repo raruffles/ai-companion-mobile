@@ -123,7 +123,7 @@ export function OpenBotHubSheet({
           <div className="flex items-center gap-2">
             <Robot size={20} className="text-emerald-400" weight="duotone" />
             <h1 id="openbot-hub-title" className="text-base font-semibold">
-              {language === "pt-BR" ? "Central Alexa & Razer • Agenda" : "Alexa & Razer • Agenda"}
+              {language === "pt-BR" ? "Central Lyra • Controles & Agenda" : "Lyra Hub • Controls & Agenda"}
             </h1>
           </div>
           <button
@@ -136,15 +136,15 @@ export function OpenBotHubSheet({
           </button>
         </div>
 
-        {/* Alexa / Google / Razer Quick Hardware & Audio Controls */}
+        {/* Quick Hardware & Audio Controls */}
         <div className="mb-5 space-y-3 rounded-2xl border border-emerald-400/25 bg-emerald-400/[0.04] p-3.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-mono uppercase tracking-wider text-emerald-300">
-              {language === "pt-BR" ? "Controles Alexa & Razer" : "Alexa & Razer Controls"}
+              {language === "pt-BR" ? "Controles Rápidos & Som" : "Quick Audio & Controls"}
             </span>
             <button
               type="button"
-              data-testid="hub-razer-toggle"
+              data-testid="hub-gamer-toggle"
               onClick={onToggleGamingMode}
               className={`flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition ${
                 settings.gamingMode
@@ -153,7 +153,7 @@ export function OpenBotHubSheet({
               }`}
             >
               <GameController size={15} weight="bold" />
-              <span>{settings.gamingMode ? "Razer ON" : "Modo Gamer"}</span>
+              <span>{settings.gamingMode ? "Gamer ON" : "Modo Gamer"}</span>
             </button>
           </div>
 

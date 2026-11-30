@@ -24,7 +24,7 @@ function clamp(v: number, min: number, max: number): number {
 }
 
 /**
- * Pure immutable reducer applying Alexa/Google/Razer voice & LLM control_companion commands.
+ * Pure immutable reducer applying voice, PC Studio, and LLM control_companion commands.
  */
 export function applyCompanionControlCommand(
   cur: CompanionSettings,
@@ -36,6 +36,11 @@ export function applyCompanionControlCommand(
   let avatarChanged: AvatarEntry | undefined;
   let nextEmotion: EmotionTag | undefined;
   let hudFeedback: string | undefined;
+
+  if (typeof cmd.companionName === "string" && cmd.companionName.trim()) {
+    next = { ...next, companionName: cmd.companionName.trim().slice(0, 28) };
+    appearanceChanged = true;
+  }
 
   if (cmd.cameraFraming) {
     next = {
@@ -155,6 +160,11 @@ export function applyCompanionControlCommand(
     appearanceChanged = true;
   }
 
+  if (cmd.geminiVoice) {
+    next = { ...next, geminiVoice: cmd.geminiVoice };
+    appearanceChanged = true;
+  }
+
   if (cmd.ambientSound) {
     next = { ...next, ambientSound: cmd.ambientSound };
     hudFeedback =
@@ -167,8 +177,8 @@ export function applyCompanionControlCommand(
             ? "🌧️ Som de chuva ativo"
             : "🌧️ Rain soundscape on"
           : next.language === "pt-BR"
-            ? "🎧 Som Cyber Focus ativo"
-            : "🎧 Cyber Focus pad on";
+            ? "🎧 Som Foco ativo"
+            : "🎧 Focus pad on";
   }
 
   if (typeof cmd.gamingMode === "boolean" && cmd.gamingMode !== cur.gamingMode) {
@@ -177,19 +187,17 @@ export function applyCompanionControlCommand(
       gamingMode: cmd.gamingMode,
       personaId:
         cmd.personaId ??
-        (cmd.gamingMode ? "razer" : next.personaId === "razer" ? "openbot" : next.personaId),
+        (cmd.gamingMode ? "gamer" : next.personaId === "gamer" ? "openbot" : next.personaId),
       alwaysOnVoice: cmd.gamingMode ? true : next.alwaysOnVoice,
       continuousListening: cmd.gamingMode ? true : next.continuousListening,
       appearance: {
         ...next.appearance,
         studioTheme: cmd.studioTheme ?? (cmd.gamingMode ? "emerald" : "obsidian"),
-        rimColor: cmd.rimColor ?? (cmd.gamingMode ? "#10B981" : "#22D3EE"),
+        rimColor: cmd.rimColor ?? (cmd.gamingMode ? "#10B981" : "#EC4899"),
       },
     };
     appearanceChanged = true;
-    hudFeedback = cmd.gamingMode
-      ? "🎮 Razer Gamer Mode ON"
-      : "🎮 Razer Gamer Mode OFF";
+    hudFeedback = cmd.gamingMode ? "🎮 Modo Gamer Pro ON" : "🎮 Modo Gamer Pro OFF";
   }
 
   if (cmd.wardrobePreset) {
@@ -221,11 +229,11 @@ export function applyCompanionControlCommand(
     };
     appearanceChanged = true;
     if (typeof cmd.wardrobePatch.orbMode === "boolean") {
-      hudFeedback = cmd.wardrobePatch.orbMode ? "🟢 Razer Orb ON" : "✨ Avatar 3D ON";
+      hudFeedback = cmd.wardrobePatch.orbMode ? "✨ Orbe de Energia ON" : "✨ Avatar 3D ON";
     } else if (typeof cmd.wardrobePatch.catHeadset === "boolean") {
-      hudFeedback = cmd.wardrobePatch.catHeadset ? "🎧 Cat-Ear Headset ON" : "🎧 Headset OFF";
+      hudFeedback = cmd.wardrobePatch.catHeadset ? "🎧 Headset Gato ON" : "🎧 Headset OFF";
     } else if (typeof cmd.wardrobePatch.capsuleFrame === "boolean") {
-      hudFeedback = cmd.wardrobePatch.capsuleFrame ? "💎 Cápsula Razer ON" : "Cápsula OFF";
+      hudFeedback = cmd.wardrobePatch.capsuleFrame ? "💎 Cápsula Luminosa ON" : "Cápsula OFF";
     }
   }
 
@@ -266,7 +274,7 @@ export function applyCompanionControlCommand(
   if (cmd.idleAction === "orb-on") {
     next = { ...next, wardrobe: { ...next.wardrobe, orbMode: true } };
     appearanceChanged = true;
-    hudFeedback = "🟢 Modo Orbe Razer ON";
+    hudFeedback = "✨ Modo Orbe ON";
     idleAction = undefined;
   } else if (cmd.idleAction === "orb-off") {
     next = { ...next, wardrobe: { ...next.wardrobe, orbMode: false } };

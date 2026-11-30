@@ -3,6 +3,7 @@ import { z } from "zod";
 import { validateLocalServiceUrl } from "@/lib/safe-url";
 
 const VOICE_NAME_REGEX = /^[a-z]{2,3}-[A-Z]{2}-[A-Za-z0-9-]+$/;
+const GEMINI_VOICE_REGEX = /^(Aoede|Leda|Zephyr|Kore|Puck|Charon|Fenrir|Orus)$/;
 const MAX_LOCAL_AUDIO_BYTES = 5 * 1024 * 1024; // 5 MB safety cap
 
 const TTSRequestSchema = z.object({
@@ -13,7 +14,13 @@ const TTSRequestSchema = z.object({
     .max(80)
     .regex(VOICE_NAME_REGEX, "Invalid neural voice identifier")
     .default("pt-BR-ThalitaMultilingualNeural"),
-  provider: z.enum(["edge", "webspeech", "kokoro"]).default("edge"),
+  geminiVoice: z
+    .string()
+    .regex(GEMINI_VOICE_REGEX)
+    .optional()
+    .default("Aoede"),
+  geminiApiKey: z.string().max(200).optional().default(""),
+  provider: z.enum(["edge", "gemini", "webspeech", "kokoro"]).default("edge"),
   language: z.enum(["pt-BR", "en-US"]).default("pt-BR"),
   rate: z.number().min(0.6).max(1.6).default(1.0),
   pitch: z.string().max(16).default("+0Hz"),
@@ -36,23 +43,110 @@ function makeBoundedSignal(parent: AbortSignal, timeoutMs: number): AbortSignal 
   return parent;
 }
 
+function pcm16ToWavBuffer(pcmBytes: Buffer, sampleRate = 24000): Buffer {
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + pcmBytes.length, 4);
+  header.write("WAVE", 8);
+  header.write("fmt ", 12);
+  header.writeUInt32LE(16, 16); // PCM chunk size
+  header.writeUInt16LE(1, 20);  // PCM format
+  header.writeUInt16LE(1, 22);  // Mono
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * 2, 28); // Byte rate
+  header.writeUInt16LE(2, 32);  // Block align
+  header.writeUInt16LE(16, 34); // Bits per sample
+  header.write("data", 36);
+  header.writeUInt32LE(pcmBytes.length, 40);
+  return Buffer.concat([header, pcmBytes]);
+}
+
+/**
+ * Gemini 2.5 Flash Native Studio TTS (Free Tier via Google AI Studio API Key).
+ * Produces expressive, natural human speech with genuine Brazilian Portuguese inflection.
+ */
+async function synthesizeGeminiStudioTts(
+  text: string,
+  voiceName: string,
+  language: "pt-BR" | "en-US",
+  apiKey: string,
+  signal: AbortSignal,
+): Promise<Buffer> {
+  const prompt =
+    language === "pt-BR"
+      ? `Fale em português brasileiro natural, caloroso e expressivo, sem parecer robô: ${text}`
+      : `Speak warmly, naturally, and expressively: ${text}`;
+
+  const res = await fetch(
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+    {
+      method: "POST",
+      redirect: "error",
+      signal: makeBoundedSignal(signal, 14000),
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName },
+            },
+          },
+        },
+      }),
+    },
+  );
+
+  if (!res.ok) {
+    throw new Error(`Gemini TTS HTTP ${res.status}`);
+  }
+
+  const data = (await res.json()) as {
+    candidates?: Array<{
+      content?: {
+        parts?: Array<{
+          inlineData?: { mimeType?: string; data?: string };
+        }>;
+      };
+    }>;
+  };
+  const inline = data.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+  if (!inline?.data) {
+    throw new Error("Gemini TTS returned empty audio");
+  }
+  const raw = Buffer.from(inline.data, "base64");
+  if (raw.length < 128) {
+    throw new Error("Gemini TTS audio too short");
+  }
+  if (inline.mimeType?.includes("wav")) {
+    return raw;
+  }
+  return pcm16ToWavBuffer(raw, 24000);
+}
+
 async function synthesizeEdgeTts(
   text: string,
   voice: string,
   rate: number,
-  pitch: string,
 ): Promise<Buffer> {
   const tts = new MsEdgeTTS({
     connectionTimeoutMs: 6500,
     synthesisTimeoutMs: 12000,
   });
 
-  await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+  // High-fidelity 96kbps 24kHz MP3 (2x bitrate vs 48kbps -> eliminates tinny metallic compression)
+  await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
 
   const safeText = escapeXml(text.trim());
+  const clampedRate = Math.min(1.18, Math.max(0.88, rate));
+  // Keep pitch strictly "+0Hz" to prevent robotic vocoder artifacts on neural multilingual models
   const { audioStream } = tts.toStream(safeText, {
-    rate,
-    pitch: /^[+-]\d{1,3}(Hz|%)$/.test(pitch) ? pitch : "+0Hz",
+    rate: Number(clampedRate.toFixed(2)),
+    pitch: "+0Hz",
   });
 
   return new Promise<Buffer>((resolve, reject) => {
@@ -93,10 +187,6 @@ function splitForGoogleTts(text: string, maxLen = 175): string[] {
   return parts;
 }
 
-/**
- * Resilient HTTPS fallback when Edge WebSockets are blocked by cloud datacenter IPs.
- * Produces natural feminine PT-BR / EN-US MP3 audio instead of robotic offline Android TTS.
- */
 async function synthesizeGoogleNeuralFallback(
   text: string,
   language: "pt-BR" | "en-US",
@@ -167,10 +257,10 @@ export async function POST(req: Request): Promise<Response> {
       return Response.json({ error: "Invalid TTS payload" }, { status: 400 });
     }
 
-    const { text, voice, provider, language, rate, pitch, kokoroUrl } = parsed.data;
+    const { text, voice, geminiVoice, geminiApiKey, provider, language, rate, kokoroUrl } =
+      parsed.data;
 
-    // Tier 0 (Optional Local PC): OmniVoice / Kokoro server on loopback
-    // Falls through cleanly to Edge/Google Neural if unreachable (e.g. remote Vercel host)
+    // Tier 0A: Local PC OmniVoice / Kokoro server on loopback
     if (provider === "kokoro") {
       const target = (
         process.env.KOKORO_TTS_URL ||
@@ -198,18 +288,41 @@ export async function POST(req: Request): Promise<Response> {
           },
         });
       } catch {
-        // Fall through to Edge/Google Neural instead of degrading to robotic Android WebSpeech
+        // Fall through to Edge 96kbps HD
       }
     }
 
-    // Tier 1: Microsoft Edge Neural Voices (5 distinct feminine voices speaking fluent PT-BR)
+    // Tier 0B: Gemini 2.5 Flash Native Studio TTS (Ultra-Human Free Tier via Gemini API Key)
+    const effectiveGeminiKey = (geminiApiKey || process.env.GEMINI_API_KEY || "").trim();
+    if (provider === "gemini" && effectiveGeminiKey) {
+      try {
+        const wavBuf = await synthesizeGeminiStudioTts(
+          text,
+          geminiVoice,
+          language,
+          effectiveGeminiKey,
+          req.signal,
+        );
+        return new Response(new Uint8Array(wavBuf), {
+          headers: {
+            "Content-Type": "audio/wav",
+            "X-TTS-Engine": "gemini-studio-hd",
+            "Cache-Control": "no-store",
+          },
+        });
+      } catch {
+        // Fall through to Edge 96kbps HD
+      }
+    }
+
+    // Tier 1: Microsoft Edge Neural HD 96kbps (5 distinct female voices + male voice)
     try {
-      const audioBuffer = await synthesizeEdgeTts(text, voice, rate, pitch);
+      const audioBuffer = await synthesizeEdgeTts(text, voice, rate);
       if (audioBuffer.length >= 128) {
         return new Response(new Uint8Array(audioBuffer), {
           headers: {
             "Content-Type": "audio/mpeg",
-            "X-TTS-Engine": "edge-neural",
+            "X-TTS-Engine": "edge-neural-96k",
             "Cache-Control": "no-store",
           },
         });
@@ -218,7 +331,7 @@ export async function POST(req: Request): Promise<Response> {
       // Fall through cleanly to Tier 2 HTTPS neural fallback
     }
 
-    // Tier 2: Resilient Cloud HTTPS Feminine Fallback (never blocked on Vercel Serverless)
+    // Tier 2: Resilient Cloud HTTPS Fallback
     const fallbackBuf = await synthesizeGoogleNeuralFallback(text, language, req.signal);
     if (fallbackBuf.length < 128) {
       return Response.json({ error: "TTS synthesis unavailable" }, { status: 502 });

@@ -165,10 +165,10 @@ test.describe("KORA Alexa/Razer Full-Screen 3D Companion E2E", () => {
     await page.screenshot({ path: `${QA_DIR}/mobile-settings-sync.png` });
     await closeOpenDialog();
 
-    // 8. Test Central Alexa & Razer • Agenda (verify scheduled event + add event + add task)
+    // 8. Test Central Lyra • Controles & Agenda (verify scheduled event + add event + add task)
     await page.getByTestId("open-agent-hub").click();
     const agentDialog = page.locator("dialog[open]");
-    await expect(agentDialog.getByRole("heading", { name: /Alexa & Razer/i })).toBeVisible();
+    await expect(agentDialog.getByRole("heading", { name: /Central Lyra/i })).toBeVisible();
     await expect(agentDialog.getByText(/reunião/i)).toBeVisible();
     await page.getByTestId("new-agenda-input").fill("Treino FPS com time");
     await page.getByTestId("add-agenda-btn").click();
@@ -187,24 +187,24 @@ test.describe("KORA Alexa/Razer Full-Screen 3D Companion E2E", () => {
     await page.screenshot({ path: `${QA_DIR}/mobile-sync-qr.png` });
     await closeOpenDialog();
 
-    // 10. Test Avatar Studio: Wardrobe Razer Cyber + Cat Headset + Sleep Zzz + Left/Right Tracking + BotBunny Robot DSP + Kael head-spin check
+    // 10. Test Avatar Studio: Plaid Academy Outfit + Sleep Zzz + Tracking + BotBunny & Kael head-spin check
     await page.getByTestId("open-avatar-sheet").click();
     const studioDialog = page.locator("dialog[open]");
-    await expect(studioDialog.getByTestId("select-avatar-botbunny")).toContainText("Voz de Robô");
+    await expect(studioDialog.getByTestId("select-avatar-botbunny")).toContainText("Emma");
     await expect(studioDialog.getByTestId("select-avatar-orion")).toContainText("Vivienne");
     await expect(studioDialog.getByTestId("select-avatar-kael")).toBeVisible();
-    await studioDialog.getByTestId("outfit-preset-razer-cyber").click();
-    await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-wardrobe-preset", "razer-cyber");
+    await studioDialog.getByTestId("wardrobe-preset-colegial-xadrez").click();
+    await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-wardrobe-preset", "colegial-xadrez");
     await studioDialog.getByTestId("studio-action-roam").click();
     await studioDialog.getByTestId("voice-fx-none").click();
     await studioDialog.getByTestId("test-character-voice-btn").click();
     await page.screenshot({ path: `${QA_DIR}/mobile-avatar-studio.png` });
 
     await closeOpenDialog();
-    // Verify Razer Cyber + Cat-Ear Headset + Open Eyes + Capsule render visually
+    // Verify Plaid Skirt + Hair Bow + Open Eyes + Capsule render visually
     await page.getByTestId("framing-full-body").click();
     await page.waitForTimeout(700);
-    await page.screenshot({ path: `${QA_DIR}/mobile-razer-capsule.png` });
+    await page.screenshot({ path: `${QA_DIR}/mobile-lyra-plaid.png` });
 
     // Enable sensors tracking and verify Left <-> Right position tracking responds to movement
     const curMode = await page.getByTestId("vrm-stage").getAttribute("data-tracking-mode");
@@ -287,7 +287,7 @@ test.describe("KORA Alexa/Razer Full-Screen 3D Companion E2E", () => {
     expect(consoleErrors).toEqual([]);
   });
 
-  test("verifies /pc desktop control dashboard (ZERO 3D canvas, wardrobe, history, memory CRUD, QR pairing)", async ({
+  test("verifies /pc Dress-Up Studio (live 3D character side-by-side, modest basewear, HD voices, memory, QR pairing)", async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
@@ -300,33 +300,60 @@ test.describe("KORA Alexa/Razer Full-Screen 3D Companion E2E", () => {
     await page.goto("/pc", { waitUntil: "domcontentloaded" });
 
     await expect(page.getByTestId("pc-controller-root")).toBeVisible();
-    // MUST NOT mount any 3D WebGL VRM canvas on the PC Controller page!
+    await expect(page.getByTestId("pc-dressup-studio")).toBeVisible();
+    await expect(page.getByTestId("vrm-canvas")).toBeVisible({ timeout: 25_000 });
+    await expect
+      .poll(async () => page.getByText("LOADING VRM").isVisible(), { timeout: 30_000 })
+      .toBe(false);
+
+    // 1. Apply Plaid Academy look (3D Pleated Skirt + Hair Bow + Knee Socks)
+    await page.getByTestId("wardrobe-preset-colegial-xadrez").click();
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: `${QA_DIR}/pc-dressup-colegial.png` });
+
+    // 2. Test removing outer top & bottom down to modest basewear (bra & panties — NEVER nude!)
+    await page.getByTestId("dress-slot-top").click();
+    await page.getByTestId("pc-top-underwear").click();
+    await page.getByTestId("dress-slot-bottom").click();
+    await page.getByTestId("pc-bottom-underwear").click();
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: `${QA_DIR}/pc-dressup-basewear-lyra.png` });
+
+    // 3. Test Male Avatar (Kael) in boxers basewear + custom name check
+    await page.getByTestId("dress-slot-avatar").click();
+    await page.getByTestId("pc-avatar-kael").click();
+    await expect
+      .poll(async () => page.getByText("LOADING VRM").isVisible(), { timeout: 30_000 })
+      .toBe(false);
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: `${QA_DIR}/pc-dressup-kael-boxers.png` });
+
+    // Switch back to Lyra with Casual Jeans look + test HD Voice slot + Apply & Sync button
+    await page.getByTestId("pc-avatar-nova").click();
+    await expect
+      .poll(async () => page.getByText("LOADING VRM").isVisible(), { timeout: 30_000 })
+      .toBe(false);
+    await page.getByTestId("dress-slot-looks").click();
+    await page.getByTestId("wardrobe-preset-casual-jeans").click();
+    await page.getByTestId("dress-slot-voice").click();
+    await page.getByTestId("pc-voice-pt-BR-ThalitaMultilingualNeural").click();
+    await page.getByTestId("pc-apply-sync-btn").click();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${QA_DIR}/pc-dressup-voice.png` });
+
+    // 4. Verify optional Pause 3D toggle unmounts canvas cleanly when user wants zero PC GPU
+    await page.getByTestId("pc-toggle-3d-btn").click();
     await expect(page.getByTestId("vrm-canvas")).toHaveCount(0);
 
-    // Test Live Control tab (Sleep Zzz, Walk, Tracking)
-    await page.getByTestId("pc-action-sleep").click();
-    await page.getByTestId("pc-action-roam").click();
-    await page.getByTestId("pc-tracking-camera").click();
-    await page.screenshot({ path: `${QA_DIR}/pc-controller-live.png` });
-
-    // Test Wardrobe + Natural Female Voice + Aplicar & Sync no Celular button
-    await page.getByTestId("pc-tab-wardrobe").click();
-    await page.getByTestId("outfit-preset-razer-cyber").click();
-    await page.getByTestId("pc-voice-en-US-AvaMultilingualNeural").click();
-    await page.getByTestId("pc-apply-sync-btn").click();
-    await page.screenshot({ path: `${QA_DIR}/pc-controller-wardrobe.png` });
-
-    // Test Memory & Agenda tab
+    // 5. Verify Memory, History, and QR Pairing tabs
     await page.getByTestId("pc-tab-memory").click();
-    await page.getByTestId("pc-new-memory-input").fill("Gosta de setups estilo Razer Project Ava");
-    await page.getByTestId("pc-add-memory-btn").click();
-    await expect(page.getByText("Gosta de setups estilo Razer Project Ava")).toBeVisible();
+    await page.getByTestId("pc-memory-input").fill("Adora looks estilo colegial xadrez");
+    await page.getByTestId("pc-memory-add").click();
+    await expect(page.getByText("Adora looks estilo colegial xadrez")).toBeVisible();
 
-    // Test History tab
     await page.getByTestId("pc-tab-history").click();
     await expect(page.getByRole("heading", { name: /Histórico de Conversa/i })).toBeVisible();
 
-    // Test QR Pairing tab
     await page.getByTestId("pc-tab-pair").click();
     await expect(page.locator('img[alt^="QR Code KORA-"]')).toBeVisible({ timeout: 10_000 });
     await page.screenshot({ path: `${QA_DIR}/pc-controller-pair.png` });

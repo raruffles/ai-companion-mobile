@@ -373,10 +373,11 @@ export function AvatarPersonaSheet({
           </div>
         </div>
 
-        {/* Wardrobe, 3D Gear & Razer / Gatebox Capsule Studio */}
+        {/* Wardrobe, 3D Gear & Capsule Studio */}
         <div className="mb-5">
           <WardrobePanel
             language={language}
+            gender={avatars.find((a) => a.id === activeAvatarId)?.gender ?? "female"}
             wardrobe={wardrobe}
             detectedMeshes={detectedMeshes}
             onChange={onUpdateWardrobe}

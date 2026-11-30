@@ -156,7 +156,9 @@ export function AssistantOverlay({
               <div className="min-w-0 leading-tight">
                 <div className="flex items-center gap-1.5 whitespace-nowrap">
                   <span className="truncate text-xs font-semibold text-zinc-100">
-                    {activeAvatar.name}
+                    {activeAvatar.id === "nova"
+                      ? settings.companionName || activeAvatar.name
+                      : activeAvatar.name}
                   </span>
                   <span
                     data-testid="state-badge"
@@ -398,7 +400,7 @@ export function AssistantOverlay({
                 }`}
               >
                 <GameController size={16} className="text-emerald-400" weight="duotone" />
-                <span>Razer</span>
+                <span>Gamer</span>
               </button>
 
               <button

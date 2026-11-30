@@ -311,13 +311,19 @@ export function CompanionClient() {
         setOverlayVisible(false);
       }
     };
+    const unlockAudio = () => {
+      voiceUnlockedRef.current = true;
+      analyzer.ensureContext();
+    };
     document.addEventListener("fullscreenchange", onFsChange);
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", unlockAudio, { passive: true });
     return () => {
       document.removeEventListener("fullscreenchange", onFsChange);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", unlockAudio);
     };
-  }, [overlayVisible, anyModalOpen]);
+  }, [overlayVisible, anyModalOpen, analyzer]);
 
   useEffect(() => {
     void (async () => {
@@ -1007,7 +1013,7 @@ export function CompanionClient() {
             updateSettings({
               ...cur,
               personaId,
-              gamingMode: personaId === "razer",
+              gamingMode: personaId === "gamer",
               ttsVoice: cur.language === "pt-BR" ? p.voicePt : p.voiceEn,
             });
             void pushNow();

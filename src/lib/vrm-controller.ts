@@ -26,6 +26,7 @@ import { DEFAULT_IDLE_LIFE, DEFAULT_WARDROBE } from "./wardrobe";
 import { VrmAccessoriesRig } from "./vrm-accessories";
 import {
   applyWardrobeToVrm,
+  disposeWardrobeSnapshots,
   snapshotVrmWardrobe,
   type MaterialSnapshot,
 } from "./vrm-wardrobe-applier";
@@ -153,7 +154,7 @@ export class VrmCompanionController {
   private disposed = false;
   private loadToken = 0;
 
-  // Autonomous Razer/Gatebox capsule life + real-time user position tracking
+  // Autonomous capsule life + real-time user position tracking
   private idleActivity: IdleActivity = "entering";
   private inactivitySec = 0;
   private activityTimer = 0;
@@ -317,7 +318,7 @@ export class VrmCompanionController {
   public applyWardrobe(next: WardrobeConfig): void {
     this.wardrobe = { ...next, hiddenMeshes: [...next.hiddenMeshes] };
     if (this.vrm) {
-      applyWardrobeToVrm(this.vrm, this.materialSnapshots, this.wardrobe);
+      applyWardrobeToVrm(this.vrm, this.materialSnapshots, this.wardrobe, this.lowPowerMode);
     }
     this.accessoriesRig.applyConfig(this.wardrobe, this.hologramEnabled);
   }
@@ -603,13 +604,13 @@ export class VrmCompanionController {
       const snap = snapshotVrmWardrobe(nextVrm);
       this.materialSnapshots = snap.materials;
       this.accessoriesRig.attachToVrm(nextVrm, this.modelBounds.headY);
-      applyWardrobeToVrm(nextVrm, this.materialSnapshots, this.wardrobe);
+      applyWardrobeToVrm(nextVrm, this.materialSnapshots, this.wardrobe, this.lowPowerMode);
       this.accessoriesRig.applyConfig(this.wardrobe, this.hologramEnabled);
 
       this.applyAppearance(this.appearance);
       this.applyFraming(this.appearance.cameraFraming, true);
 
-      // Razer/Gatebox dramatic capsule entrance: materialize on the left and walk to center
+      // Dramatic capsule entrance: materialize on the left and walk to center
       this.inactivitySec = 0;
       this.activityTimer = 0;
       if (this.idleLife.enabled) {
@@ -930,7 +931,7 @@ export class VrmCompanionController {
     this.vrmRootGroup.position.set(this.capsulePosX, baseOffsetY + walkBob, 0);
     this.vrmRootGroup.rotation.y = baseRotY + this.capsuleYawRad;
 
-    // Subtle Razer hologram perspective shift ONLY when user has not manually orbited the camera
+    // Subtle hologram perspective shift ONLY when user has not manually orbited the camera
     if (
       !this.cameraAnimating &&
       !this.userDraggingCamera &&
@@ -1308,6 +1309,7 @@ export class VrmCompanionController {
     this.currentExprValues.clear();
     this.appliedProcedural.clear();
     this.smoothedProcedural.clear();
+    disposeWardrobeSnapshots(this.materialSnapshots);
     this.materialSnapshots.clear();
 
     if (this.vrm) {

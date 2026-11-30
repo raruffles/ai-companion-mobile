@@ -1,7 +1,7 @@
 {
-  "name": "KORA — Open Bot 3D AI Companion",
-  "short_name": "KORA Bot",
-  "description": "Full-screen mobile-first 3D VRM AI companion & daily Open Bot agent with always-on voice, PC sync, lip-sync, and Pepper's Ghost hologram mode.",
+  "name": "Lyra — Assistente 3D & Estúdio Dress-Up",
+  "short_name": "Lyra 3D",
+  "description": "Full-screen mobile-first 3D VRM AI companion with HD natural voices, interactive dress-up wardrobe studio, PC sync, lip-sync, and Pepper's Ghost hologram mode.",
   "start_url": "/",
   "display": "standalone",
   "display_override": ["fullscreen", "standalone"],

@@ -226,13 +226,13 @@ export const COMPANION_TOOL_SCHEMAS = [
     function: {
       name: "control_companion",
       description:
-        "Alexa/Google/Razer voice controls: adjust master volume/mute, screen brightness, ambient sound (rain/cyber-focus/off), character voice FX (robot/cyber-ai/anime-bright/deep-tactical/auto), Razer Gaming Mode, camera framing (full-body/medium/closeup), avatar/persona/theme, always-on voice, fullscreen, or open panels (settings/avatars/sync/agent/chat/hologram).",
+        "Voice and studio controls: adjust master volume/mute, screen brightness, ambient sound (rain/cyber-focus/off), character voice FX (none/anime-bright/deep-tactical/cyber-ai/robot), Gamer Pro Mode, wardrobe presets & accessories, camera framing (full-body/medium/closeup), avatar/persona/theme, always-on voice, fullscreen, or open panels (settings/avatars/sync/agent/chat/hologram).",
       parameters: {
         type: "object",
         properties: {
           cameraFraming: { type: "string", enum: ["full-body", "medium", "closeup"] },
           avatarId: { type: "string" },
-          personaId: { type: "string", enum: ["openbot", "razer", "sarcastic", "jarvis", "zen"] },
+          personaId: { type: "string", enum: ["openbot", "gamer", "sarcastic", "jarvis", "zen"] },
           studioTheme: {
             type: "string",
             enum: ["obsidian", "void", "cyber", "sunset", "emerald", "studio"],
@@ -254,10 +254,24 @@ export const COMPANION_TOOL_SCHEMAS = [
           gamingMode: { type: "boolean" },
           wardrobePreset: {
             type: "string",
-            enum: ["original", "razer-cyber", "gatebox-neon", "stealth-violet", "sakura-gold"],
+            enum: [
+              "original",
+              "casual-jeans",
+              "colegial-xadrez",
+              "cyber-neon",
+              "sakura-pop",
+              "street-violet",
+              "esportivo",
+              "intimo-casa",
+            ],
           },
           catHeadset: { type: "boolean" },
           cyberVisor: { type: "boolean" },
+          hairBow: { type: "boolean" },
+          glasses: { type: "boolean" },
+          choker: { type: "boolean" },
+          backpack: { type: "boolean" },
+          holoWings: { type: "boolean" },
           holoCubes: { type: "boolean" },
           capsuleFrame: { type: "boolean" },
           orbMode: { type: "boolean" },
@@ -633,7 +647,7 @@ export async function executeCompanionTool(
         }
         if (
           args.personaId === "openbot" ||
-          args.personaId === "razer" ||
+          args.personaId === "gamer" ||
           args.personaId === "sarcastic" ||
           args.personaId === "jarvis" ||
           args.personaId === "zen"
@@ -694,16 +708,24 @@ export async function executeCompanionTool(
         if (typeof args.gamingMode === "boolean") command.gamingMode = args.gamingMode;
         if (
           args.wardrobePreset === "original" ||
-          args.wardrobePreset === "razer-cyber" ||
-          args.wardrobePreset === "gatebox-neon" ||
-          args.wardrobePreset === "stealth-violet" ||
-          args.wardrobePreset === "sakura-gold"
+          args.wardrobePreset === "casual-jeans" ||
+          args.wardrobePreset === "colegial-xadrez" ||
+          args.wardrobePreset === "cyber-neon" ||
+          args.wardrobePreset === "sakura-pop" ||
+          args.wardrobePreset === "street-violet" ||
+          args.wardrobePreset === "esportivo" ||
+          args.wardrobePreset === "intimo-casa"
         ) {
           command.wardrobePreset = args.wardrobePreset as OutfitPresetId;
         }
         const wPatch: Partial<NonNullable<CompanionControlCommand["wardrobePatch"]>> = {};
         if (typeof args.catHeadset === "boolean") wPatch.catHeadset = args.catHeadset;
         if (typeof args.cyberVisor === "boolean") wPatch.cyberVisor = args.cyberVisor;
+        if (typeof args.hairBow === "boolean") wPatch.hairBow = args.hairBow;
+        if (typeof args.glasses === "boolean") wPatch.glasses = args.glasses;
+        if (typeof args.choker === "boolean") wPatch.choker = args.choker;
+        if (typeof args.backpack === "boolean") wPatch.backpack = args.backpack;
+        if (typeof args.holoWings === "boolean") wPatch.holoWings = args.holoWings;
         if (typeof args.holoCubes === "boolean") wPatch.holoCubes = args.holoCubes;
         if (typeof args.capsuleFrame === "boolean") wPatch.capsuleFrame = args.capsuleFrame;
         if (typeof args.orbMode === "boolean") wPatch.orbMode = args.orbMode;

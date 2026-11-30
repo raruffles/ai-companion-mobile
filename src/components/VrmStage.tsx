@@ -277,7 +277,7 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
         />
       )}
 
-      {/* Subtle Razer Project Ava / Gatebox glass capsule top & bottom LED ambient rim */}
+      {/* Subtle glass capsule top & bottom LED ambient rim */}
       {!hologram.enabled && wardrobe.capsuleFrame && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10">
           <div

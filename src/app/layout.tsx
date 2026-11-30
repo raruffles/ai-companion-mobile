@@ -13,14 +13,14 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "KORA — Assistente IA 3D",
+  title: "Lyra — Assistente IA 3D & Estúdio Dress-Up",
   description:
-    "Assistente companheiro 3D em VRM mobile-first com voz neural gratuita, lip-sync em tempo real, memória persistente e modo holograma Pepper's Ghost.",
+    "Assistente companheira 3D em VRM mobile-first com vozes neurais HD, estúdio interativo de troca de roupas, memória persistente, sync PC e modo holograma.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "KORA 3D",
+    title: "Lyra 3D",
   },
   icons: {
     icon: [

@@ -101,7 +101,11 @@ export function getTodayIsoDate(): string {
   return `${y}-${m}-${day}`;
 }
 
+export const SETTINGS_VERSION = 2;
+
 export const DEFAULT_SETTINGS: CompanionSettings = {
+  settingsVersion: SETTINGS_VERSION,
+  companionName: "Lyra",
   language: "pt-BR",
   avatarId: "nova",
   personaId: "openbot",
@@ -115,6 +119,7 @@ export const DEFAULT_SETTINGS: CompanionSettings = {
   ollamaBaseUrl: "http://127.0.0.1:11434/v1",
   ttsProvider: "edge",
   ttsVoice: "pt-BR-ThalitaMultilingualNeural",
+  geminiVoice: "Aoede",
   voiceFx: "none",
   masterVolume: 0.9,
   muted: false,
@@ -213,7 +218,33 @@ export function loadSettings(): CompanionSettings {
       saveSettings(fresh);
       return fresh;
     }
-    const parsed = JSON.parse(raw) as Partial<CompanionSettings>;
+    const parsed = JSON.parse(raw) as Omit<Partial<CompanionSettings>, "personaId" | "wardrobe"> & {
+      personaId?: string;
+      wardrobe?: Partial<CompanionSettings["wardrobe"]> & { preset?: string };
+    };
+    const needsVoiceMigration = !parsed.settingsVersion || parsed.settingsVersion < SETTINGS_VERSION;
+    const rawPersona = parsed.personaId === "razer" ? "gamer" : parsed.personaId;
+    const validPersona =
+      rawPersona === "openbot" ||
+      rawPersona === "gamer" ||
+      rawPersona === "sarcastic" ||
+      rawPersona === "jarvis" ||
+      rawPersona === "zen"
+        ? rawPersona
+        : DEFAULT_SETTINGS.personaId;
+
+    const legacyPresetMap: Record<string, CompanionSettings["wardrobe"]["preset"]> = {
+      "razer-cyber": "cyber-neon",
+      "gatebox-neon": "colegial-xadrez",
+      "sakura-gold": "sakura-pop",
+      "stealth-violet": "street-violet",
+    };
+    const rawPreset = parsed.wardrobe?.preset;
+    const migratedPreset =
+      (rawPreset && legacyPresetMap[rawPreset]) ||
+      (rawPreset as CompanionSettings["wardrobe"]["preset"]) ||
+      DEFAULT_WARDROBE.preset;
+
     const safeVolume =
       typeof parsed.masterVolume === "number" && Number.isFinite(parsed.masterVolume)
         ? Math.min(1, Math.max(0, parsed.masterVolume))
@@ -222,9 +253,17 @@ export function loadSettings(): CompanionSettings {
       typeof parsed.screenBrightness === "number" && Number.isFinite(parsed.screenBrightness)
         ? Math.min(1, Math.max(0.35, parsed.screenBrightness))
         : DEFAULT_SETTINGS.screenBrightness;
-    return {
+    const migrated: CompanionSettings = {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      settingsVersion: SETTINGS_VERSION,
+      companionName: (parsed.companionName || DEFAULT_SETTINGS.companionName).trim() || "Lyra",
+      personaId: validPersona,
+      voiceFx: needsVoiceMigration ? "none" : (parsed.voiceFx ?? "none"),
+      ttsVoice: needsVoiceMigration
+        ? DEFAULT_SETTINGS.ttsVoice
+        : (parsed.ttsVoice || DEFAULT_SETTINGS.ttsVoice),
+      geminiVoice: parsed.geminiVoice || DEFAULT_SETTINGS.geminiVoice,
       masterVolume: safeVolume,
       screenBrightness: safeBrightness,
       muted: typeof parsed.muted === "boolean" ? parsed.muted : DEFAULT_SETTINGS.muted,
@@ -239,6 +278,7 @@ export function loadSettings(): CompanionSettings {
       wardrobe: {
         ...DEFAULT_WARDROBE,
         ...(parsed.wardrobe ?? {}),
+        preset: migratedPreset,
         neonGlow:
           typeof parsed.wardrobe?.neonGlow === "number" &&
           Number.isFinite(parsed.wardrobe.neonGlow)
@@ -270,6 +310,10 @@ export function loadSettings(): CompanionSettings {
         deviceLabel: parsed.sync?.deviceLabel || defaultDeviceLabel,
       },
     };
+    if (needsVoiceMigration) {
+      saveSettings(migrated);
+    }
+    return migrated;
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -635,6 +679,7 @@ export async function saveCustomAvatar(file: File): Promise<AvatarEntry> {
   return {
     id,
     name: cleanName,
+    gender: "female",
     subtitle: {
       "pt-BR": "Avatar customizado local (.vrm)",
       "en-US": "Local custom avatar (.vrm)",
@@ -644,7 +689,7 @@ export async function saveCustomAvatar(file: File): Promise<AvatarEntry> {
     vrmVersion: "custom",
     sizeLabel: `${sizeMb} MB`,
     defaultVoicePt: "pt-BR-FranciscaNeural",
-    defaultVoiceEn: "en-US-AvaNeural",
+    defaultVoiceEn: "en-US-AvaMultilingualNeural",
     accentHint: "#38BDF8",
     voiceProfile: DEFAULT_CUSTOM_VOICE_PROFILE,
     isCustom: true,
@@ -676,6 +721,7 @@ export async function saveRemoteAvatarUrl(name: string, remoteUrl: string): Prom
   return {
     id,
     name: cleanName,
+    gender: "female",
     subtitle: {
       "pt-BR": "Avatar remoto via URL (.vrm)",
       "en-US": "Remote VRM via URL",
@@ -685,7 +731,7 @@ export async function saveRemoteAvatarUrl(name: string, remoteUrl: string): Prom
     vrmVersion: "custom",
     sizeLabel: "URL",
     defaultVoicePt: "pt-BR-ThalitaMultilingualNeural",
-    defaultVoiceEn: "en-US-AvaNeural",
+    defaultVoiceEn: "en-US-AvaMultilingualNeural",
     accentHint: "#A855F7",
     voiceProfile: DEFAULT_CUSTOM_VOICE_PROFILE,
     isCustom: true,
@@ -702,6 +748,7 @@ export async function listCustomAvatars(): Promise<AvatarEntry[]> {
       entries.push({
         id: item.id,
         name: item.name,
+        gender: "female",
         subtitle: {
           "pt-BR": "Avatar remoto via URL (.vrm)",
           "en-US": "Remote VRM via URL",
@@ -711,7 +758,7 @@ export async function listCustomAvatars(): Promise<AvatarEntry[]> {
         vrmVersion: item.vrmVersion,
         sizeLabel: item.sizeLabel,
         defaultVoicePt: "pt-BR-ThalitaMultilingualNeural",
-        defaultVoiceEn: "en-US-AvaNeural",
+        defaultVoiceEn: "en-US-AvaMultilingualNeural",
         accentHint: "#A855F7",
         voiceProfile: DEFAULT_CUSTOM_VOICE_PROFILE,
         isCustom: true,
@@ -721,6 +768,7 @@ export async function listCustomAvatars(): Promise<AvatarEntry[]> {
       entries.push({
         id: item.id,
         name: item.name,
+        gender: "female",
         subtitle: {
           "pt-BR": "Avatar customizado local (.vrm)",
           "en-US": "Local custom avatar (.vrm)",
@@ -730,7 +778,7 @@ export async function listCustomAvatars(): Promise<AvatarEntry[]> {
         vrmVersion: item.vrmVersion,
         sizeLabel: item.sizeLabel,
         defaultVoicePt: "pt-BR-FranciscaNeural",
-        defaultVoiceEn: "en-US-AvaNeural",
+        defaultVoiceEn: "en-US-AvaMultilingualNeural",
         accentHint: "#38BDF8",
         voiceProfile: DEFAULT_CUSTOM_VOICE_PROFILE,
         isCustom: true,

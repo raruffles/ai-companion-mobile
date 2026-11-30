@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { PcControllerClient } from "@/components/PcControllerClient";
 
 export const metadata: Metadata = {
-  title: "KORA • Controle PC (Sem Avatar 3D)",
+  title: "Lyra — Estúdio Dress-Up & Controle PC",
   description:
-    "Painel leve no computador para controlar roupas, ações, histórico de conversa, memória, agenda e rastreamento do seu assistente 3D no celular.",
+    "Estúdio PC de troca de roupas 3D, vozes HD naturais, histórico, memória, agenda e sincronização instantânea com o celular.",
 };
 
 export default function PcControllerPage() {

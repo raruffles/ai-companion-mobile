@@ -111,10 +111,27 @@ export class AudioLipSyncAnalyzer {
     const output = this.masterGain;
 
     if (fx === "none") {
-      input.connect(output);
+      // Warm studio clarity: gentle warmth + de-esser removes metallic mobile speaker harshness
+      const warmth = ctx.createBiquadFilter();
+      warmth.type = "lowshelf";
+      warmth.frequency.value = 175;
+      warmth.gain.value = 1.8;
+
+      const deEsser = ctx.createBiquadFilter();
+      deEsser.type = "peaking";
+      deEsser.frequency.value = 6800;
+      deEsser.Q.value = 1.4;
+      deEsser.gain.value = -1.8;
+
+      input.connect(warmth);
+      warmth.connect(deEsser);
+      deEsser.connect(output);
+
       this.fxCleanup = () => {
         try {
-          input.disconnect(output);
+          input.disconnect();
+          warmth.disconnect();
+          deEsser.disconnect();
         } catch {
           // ignore
         }
@@ -177,7 +194,7 @@ export class AudioLipSyncAnalyzer {
     }
 
     if (fx === "cyber-ai") {
-      // Sleek Razer/Jarvis holographic AI voice: crisp presence + metallic micro-delay + light ring shimmer
+      // Sleek holographic AI voice: crisp presence + subtle micro-delay shimmer
       const dry = ctx.createGain();
       dry.gain.value = 0.72;
 
@@ -338,7 +355,7 @@ export class AudioLipSyncAnalyzer {
   }
 
   /**
-   * Procedural offline focus/ambient soundscape (Alexa / Razer Focus mode).
+   * Procedural offline focus/ambient soundscape (Rain / Focus mode).
    */
   public setAmbientSound(mode: AmbientSoundId): void {
     if (this.ambientMode === mode && (mode === "off" || this.ambientCleanup)) return;

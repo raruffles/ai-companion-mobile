@@ -160,10 +160,12 @@ export function useCompanionSync({
           timers: tms,
           appearance: cur.sync.syncAppearance
             ? {
+                companionName: cur.companionName,
                 avatarId: cur.avatarId,
                 personaId: cur.personaId,
                 ttsVoice: cur.ttsVoice,
                 ttsProvider: cur.ttsProvider,
+                geminiVoice: cur.geminiVoice,
                 voiceFx: cur.voiceFx,
                 masterVolume: cur.masterVolume,
                 muted: cur.muted,
@@ -207,10 +209,12 @@ export function useCompanionSync({
           );
           cb.updateSettings({
             ...cur,
+            companionName: remote.appearance.companionName ?? cur.companionName,
             avatarId: validAvatar ? remote.appearance.avatarId : cur.avatarId,
             personaId: remote.appearance.personaId ?? cur.personaId,
             ttsVoice: remote.appearance.ttsVoice ?? cur.ttsVoice,
             ttsProvider: remote.appearance.ttsProvider ?? cur.ttsProvider,
+            geminiVoice: remote.appearance.geminiVoice ?? cur.geminiVoice,
             voiceFx: remote.appearance.voiceFx ?? cur.voiceFx,
             masterVolume:
               typeof remote.appearance.masterVolume === "number" &&

@@ -37,7 +37,6 @@ import type {
   AgendaEvent,
   AmbientSoundId,
   AvatarEntry,
-  CameraFraming,
   ChatMessage,
   CompanionControlCommand,
   CompanionNote,
@@ -45,18 +44,11 @@ import type {
   CompanionTask,
   CompanionTimer,
   MemoryFact,
-  PersonaId,
   PresenceTrackingMode,
-  VoiceFxMode,
   WardrobeConfig,
 } from "@/types/companion";
-import {
-  BUILTIN_AVATARS,
-  CAMERA_FRAMING_OPTIONS,
-  VOICE_FX_OPTIONS,
-} from "@/lib/avatars";
+import { BUILTIN_AVATARS } from "@/lib/avatars";
 import { applyCompanionControlCommand } from "@/lib/companion-controls";
-import { EDGE_VOICES, PERSONA_LIST } from "@/lib/personas";
 import {
   addAgendaEvent,
   addNote,
@@ -83,12 +75,12 @@ import {
   upsertMemory,
 } from "@/lib/storage";
 import { useCompanionSync, type LiveCompanionStatus } from "@/hooks/useCompanionSync";
-import { WardrobePanel } from "./WardrobePanel";
+import { PcDressUpStudio } from "./PcDressUpStudio";
 
-type PcTab = "live" | "wardrobe" | "history" | "memory" | "pair";
+type PcTab = "wardrobe" | "live" | "history" | "memory" | "pair";
 
 export function PcControllerClient() {
-  const [tab, setTab] = useState<PcTab>("live");
+  const [tab, setTab] = useState<PcTab>("wardrobe");
   const [hydrated, setHydrated] = useState(false);
   const [settings, setSettings] = useState<CompanionSettings>(DEFAULT_SETTINGS);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -105,7 +97,6 @@ export function PcControllerClient() {
   });
   const [toast, setToast] = useState<string | null>(null);
 
-  // Inputs
   const [remoteInput, setRemoteInput] = useState("");
   const [speakOnlyInput, setSpeakOnlyInput] = useState("");
   const [historyQuery, setHistoryQuery] = useState("");
@@ -140,8 +131,6 @@ export function PcControllerClient() {
   const updateSettings = useCallback((next: CompanionSettings) => {
     settingsRef.current = next;
     setSettings(next);
-    // Preserve distinct PC controller deviceId only in memory/sessionStorage so opening / and /pc
-    // in the same browser never collides deviceId and BroadcastChannel/API sync works across tabs.
     const baseSettings = loadSettings();
     saveSettings({
       ...next,
@@ -190,7 +179,7 @@ export function PcControllerClient() {
           roomCode,
           deviceId: pcDeviceId,
           deviceType: "pc",
-          deviceLabel: "PC Controller",
+          deviceLabel: "Estúdio PC",
         },
       };
       settingsRef.current = loaded;
@@ -282,6 +271,7 @@ export function PcControllerClient() {
   const handleApplyAndSyncAll = async () => {
     const cur = settingsRef.current;
     const fullCmd: CompanionControlCommand = {
+      companionName: cur.companionName,
       avatarId: cur.avatarId,
       personaId: cur.personaId,
       cameraFraming: cur.appearance.cameraFraming,
@@ -289,6 +279,7 @@ export function PcControllerClient() {
       rimColor: cur.wardrobe.accentColor || cur.appearance.rimColor,
       ttsVoice: cur.ttsVoice,
       ttsProvider: cur.ttsProvider,
+      geminiVoice: cur.geminiVoice,
       voiceFx: cur.voiceFx,
       volumeSet: cur.masterVolume,
       muted: cur.muted,
@@ -304,7 +295,7 @@ export function PcControllerClient() {
     await syncNow();
     showToast(
       ok
-        ? "✅ Aplicado e sincronizado no celular!"
+        ? "✅ Look, voz e ajustes aplicados no celular!"
         : "Sincronizado na sala — conecte o celular com o código",
     );
   };
@@ -351,7 +342,7 @@ export function PcControllerClient() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "kora-historico.txt";
+    a.download = "lyra-historico.txt";
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -363,13 +354,15 @@ export function PcControllerClient() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "kora-agenda.ics";
+    a.download = "lyra-agenda.ics";
     a.click();
     URL.revokeObjectURL(url);
   };
 
   const activeAvatar =
     BUILTIN_AVATARS.find((a) => a.id === settings.avatarId) ?? BUILTIN_AVATARS[0];
+  const displayName =
+    activeAvatar.id === "nova" ? settings.companionName || activeAvatar.name : activeAvatar.name;
   const volPct = settings.muted ? 0 : Math.round(settings.masterVolume * 100);
   const joinCode = draftRoom ?? settings.sync.roomCode;
   const filteredMessages = historyQuery.trim()
@@ -379,42 +372,41 @@ export function PcControllerClient() {
     : messages;
 
   const navItems: Array<{ id: PcTab; label: string; icon: React.ReactNode; badge?: number }> = [
-    { id: "live", label: "Controle Ao Vivo", icon: <Sliders size={18} /> },
-    { id: "wardrobe", label: "Roupas & Avatar", icon: <TShirt size={18} /> },
-    { id: "history", label: "Histórico", icon: <ChatCircleText size={18} />, badge: messages.length },
+    { id: "wardrobe", label: "Estúdio Roupas & Voz", icon: <TShirt size={17} /> },
+    { id: "live", label: "Controle & Ações", icon: <Sliders size={17} /> },
+    { id: "history", label: "Histórico", icon: <ChatCircleText size={17} />, badge: messages.length },
     {
       id: "memory",
       label: "Memória & Agenda",
-      icon: <Brain size={18} />,
+      icon: <Brain size={17} />,
       badge: memories.length + agendaEvents.length,
     },
-    { id: "pair", label: "Conectar Celular", icon: <QrCode size={18} /> },
+    { id: "pair", label: "Conectar Celular", icon: <QrCode size={17} /> },
   ];
 
   return (
-    <div
-      data-testid="pc-controller-root"
-      className="min-h-[100dvh] bg-[#06070A] text-zinc-100"
-    >
+    <div data-testid="pc-controller-root" className="min-h-[100dvh] bg-[#06070A] text-zinc-100">
       {/* Top Bar */}
-      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#0A0D13]/90 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0A0C15]/95 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-emerald-400/40 bg-emerald-400/15 text-emerald-300">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-pink-400/40 bg-pink-500/15 text-pink-300">
               <Desktop size={20} weight="duotone" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-base font-semibold tracking-tight text-zinc-50">
-                  KORA • Controle PC (Sem Avatar 3D)
+                  {displayName} • Estúdio PC
                 </h1>
-                <span className="rounded-full border border-emerald-400/40 bg-emerald-400/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
-                  ZERO GPU
+                <span className="rounded-full border border-pink-400/40 bg-pink-500/10 px-2 py-0.5 font-mono text-[10px] text-pink-200">
+                  DRESS-UP + SYNC
                 </span>
               </div>
               <p className="text-xs text-zinc-400">
-                Controle o personagem 3D do celular ao vivo • Sala{" "}
-                <span className="font-mono text-cyan-300">{settings.sync.roomCode || "..."}</span>
+                Troque roupas, cores e voz ao vivo • Código{" "}
+                <span className="font-mono font-semibold text-cyan-300">
+                  {settings.sync.roomCode || "..."}
+                </span>
               </p>
             </div>
           </div>
@@ -436,7 +428,7 @@ export function PcControllerClient() {
                 {syncStatus.devices.length > 1
                   ? `Celular conectado (${syncStatus.devices.length})`
                   : syncStatus.connected
-                    ? "Sala ativa (escaneie no celular)"
+                    ? "Sala ativa"
                     : "Aguardando pareamento"}
               </span>
             </div>
@@ -453,19 +445,16 @@ export function PcControllerClient() {
 
             <Link
               href="/"
-              className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 text-xs text-zinc-300 hover:text-white"
+              className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 text-xs text-zinc-300 hover:border-pink-400/40"
             >
               <DeviceMobile size={15} />
-              <span>Abrir Tela 3D</span>
+              <span>Tela Cheia</span>
             </Link>
           </div>
         </div>
-      </header>
 
-      {/* Main Split Layout */}
-      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-5 px-4 py-5 lg:grid-cols-[240px_1fr]">
-        {/* Sidebar Navigation */}
-        <aside className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
+        {/* Clean Horizontal Navigation Bar */}
+        <nav className="mx-auto flex max-w-7xl items-center gap-1.5 overflow-x-auto px-4 pb-2.5 thin-scroll">
           {navItems.map((item) => {
             const active = tab === item.id;
             return (
@@ -474,255 +463,189 @@ export function PcControllerClient() {
                 type="button"
                 data-testid={`pc-tab-${item.id}`}
                 onClick={() => setTab(item.id)}
-                className={`flex min-h-[44px] shrink-0 items-center justify-between gap-2 rounded-2xl border px-3.5 text-sm font-medium transition ${
+                className={`flex min-h-[38px] shrink-0 items-center gap-2 rounded-xl border px-3.5 text-xs font-medium transition ${
                   active
-                    ? "border-emerald-400/50 bg-emerald-400/15 text-emerald-100"
-                    : "border-white/10 bg-white/[0.02] text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200"
+                    ? "border-pink-400/60 bg-pink-500/20 text-pink-100"
+                    : "border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25"
                 }`}
               >
-                <span className="flex items-center gap-2.5">
-                  {item.icon}
-                  <span className="whitespace-nowrap">{item.label}</span>
-                </span>
+                {item.icon}
+                <span>{item.label}</span>
                 {typeof item.badge === "number" && item.badge > 0 && (
-                  <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px] text-cyan-200">
+                  <span className="rounded-full bg-white/10 px-1.5 py-0.5 font-mono text-[10px]">
                     {item.badge}
                   </span>
                 )}
               </button>
             );
           })}
+        </nav>
+      </header>
 
-          {/* Compact Live Telemetry Card on Desktop Sidebar */}
-          <div className="mt-2 hidden space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 text-xs lg:block">
-            <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-              Status no Celular
-            </p>
-            <div className="flex justify-between">
-              <span className="text-zinc-400">Avatar</span>
-              <span className="font-medium text-zinc-100">{activeAvatar.name}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-zinc-400">Roupa</span>
-              <span className="font-mono text-emerald-300">{settings.wardrobe.preset}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-zinc-400">Vidinha</span>
-              <span className="font-mono text-cyan-300">{remoteStatus.idleActivity}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-zinc-400">Rastreio</span>
-              <span className="font-mono text-zinc-200">{settings.idleLife.trackingMode}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-zinc-400">Timers</span>
-              <span className="font-mono text-zinc-200">{timers.length}</span>
-            </div>
-          </div>
-        </aside>
+      {toast && (
+        <div
+          role="status"
+          className="fixed right-4 top-24 z-50 rounded-2xl border border-pink-400/40 bg-[#0A0D14]/95 px-4 py-2.5 text-xs font-medium text-pink-100 shadow-2xl"
+        >
+          {toast}
+        </div>
+      )}
 
-        {/* Main Tab Content */}
-        <section className="space-y-5">
-          {tab === "live" && (
-            <>
-              {/* Capsule Life Actions (Wake, Sleep Zzz, Walk, Wave, Orb) */}
-              <div className="rounded-3xl border border-emerald-400/25 bg-[#0B0F17] p-5">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-sm font-semibold text-zinc-100">
-                      Vidinha na Cápsula (Razer / Gatebox)
-                    </h2>
-                    <p className="text-xs text-zinc-400">
-                      Envie ações ao vivo para o avatar no celular sem abrir 3D no PC.
-                    </p>
-                  </div>
-                  <span className="rounded-full border border-cyan-400/35 bg-cyan-400/10 px-3 py-1 font-mono text-xs text-cyan-200">
-                    {remoteStatus.idleActivity === "sleeping"
-                      ? "💤 Dormindo (Zzz)"
-                      : remoteStatus.idleActivity === "roaming"
-                        ? "🚶 Passeando"
-                        : "✨ Ativa"}
-                  </span>
+      <main className="mx-auto max-w-7xl px-4 py-5">
+        {/* TAB 1 (DEFAULT): DRESS-UP STUDIO (Avatar 3D side-by-side with Clothes, Colors & HD Voices!) */}
+        {tab === "wardrobe" && (
+          <PcDressUpStudio
+            settings={settings}
+            activeAvatar={activeAvatar}
+            onUpdateSettings={updateSettings}
+            onDispatchControl={dispatchRemoteControl}
+            onWardrobeChange={handleWardrobeChange}
+            onApplyAndTestPhoneVoice={() => {
+              void handleApplyAndSyncAll().then(() =>
+                sendRemoteSpeak(
+                  `Oi! Eu sou a ${displayName}. Minha voz e meu visual foram atualizados no seu celular!`,
+                ),
+              );
+            }}
+            onShowToast={showToast}
+          />
+        )}
+
+        {/* TAB 2: LIVE CONTROLS, SOUND, BRIGHTNESS & REMOTE COMMANDS */}
+        {tab === "live" && (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {/* Capsule Life & Tracking */}
+            <div className="space-y-4 rounded-3xl border border-pink-400/20 bg-white/[0.025] p-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-semibold text-white">Vidinha na Cápsula</h2>
+                  <p className="text-xs text-zinc-400">
+                    Atividade no celular:{" "}
+                    <span className="font-mono text-pink-300">{remoteStatus.idleActivity}</span>
+                  </p>
                 </div>
-
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-                  <button
-                    type="button"
-                    data-testid="pc-action-wake"
-                    onClick={() => dispatchRemoteControl({ idleAction: "wake" }, "☀️ Acordar enviado")}
-                    className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-amber-400/40 bg-amber-400/10 px-3 text-xs font-medium text-amber-200 hover:bg-amber-400/20"
-                  >
-                    <Sun size={16} />
-                    <span>Acordar</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="pc-action-sleep"
-                    onClick={() => dispatchRemoteControl({ idleAction: "sleep" }, "💤 Modo sono Zzz enviado")}
-                    className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-indigo-400/40 bg-indigo-400/10 px-3 text-xs font-medium text-indigo-200 hover:bg-indigo-400/20"
-                  >
-                    <Moon size={16} />
-                    <span>Dormir (Zzz)</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="pc-action-roam"
-                    onClick={() => dispatchRemoteControl({ idleAction: "roam" }, "🚶 Caminhada na cápsula")}
-                    className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-cyan-400/40 bg-cyan-400/10 px-3 text-xs font-medium text-cyan-200 hover:bg-cyan-400/20"
-                  >
-                    <PersonSimpleWalk size={16} />
-                    <span>Andar</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => dispatchRemoteControl({ idleAction: "wave" }, "👋 Aceno enviado")}
-                    className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/5 px-3 text-xs font-medium text-zinc-200 hover:bg-white/10"
-                  >
-                    <HandWaving size={16} />
-                    <span>Acenar</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      dispatchRemoteControl({
-                        wardrobePatch: { orbMode: !settings.wardrobe.orbMode },
-                      })
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-200">
+                  <input
+                    type="checkbox"
+                    checked={settings.idleLife.enabled}
+                    onChange={(e) =>
+                      dispatchRemoteControl({ idleLifeEnabled: e.target.checked })
                     }
-                    className={`flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border px-3 text-xs font-semibold ${
-                      settings.wardrobe.orbMode
-                        ? "border-emerald-400 bg-emerald-400 text-zinc-950"
-                        : "border-emerald-400/40 bg-emerald-400/10 text-emerald-200"
-                    }`}
-                  >
-                    <Atom size={16} weight="bold" />
-                    <span>{settings.wardrobe.orbMode ? "Orbe ON" : "Orbe Razer"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => dispatchRemoteControl({ gamingMode: !settings.gamingMode })}
-                    className={`flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border px-3 text-xs font-semibold ${
-                      settings.gamingMode
-                        ? "border-emerald-400 bg-emerald-400 text-zinc-950"
-                        : "border-white/15 bg-white/5 text-zinc-200"
-                    }`}
-                  >
-                    <GameController size={16} weight="bold" />
-                    <span>{settings.gamingMode ? "Razer ON" : "Modo Gamer"}</span>
-                  </button>
-                </div>
+                    className="h-4 w-4 accent-pink-400"
+                  />
+                  <span>Vida Ativa</span>
+                </label>
               </div>
 
-              {/* Position Tracking + Camera Framing + Alexa Volume/Brightness */}
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="space-y-3 rounded-3xl border border-white/10 bg-[#0B0F17] p-5">
-                  <h3 className="text-sm font-semibold text-zinc-100">
-                    Rastreamento de Posição (Esquerda ↔ Direita)
-                  </h3>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(
-                      [
-                        { id: "camera", label: "Câmera", icon: <Camera size={15} /> },
-                        { id: "sensors", label: "Sensores", icon: <Compass size={15} /> },
-                        { id: "off", label: "Desligado", icon: <Moon size={15} /> },
-                      ] as Array<{ id: PresenceTrackingMode; label: string; icon: React.ReactNode }>
-                    ).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        data-testid={`pc-tracking-${opt.id}`}
-                        onClick={() => dispatchRemoteControl({ trackingMode: opt.id })}
-                        className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border text-xs font-medium ${
-                          settings.idleLife.trackingMode === opt.id
-                            ? "border-cyan-400/60 bg-cyan-400/15 text-cyan-200"
-                            : "border-white/10 bg-black/30 text-zinc-300"
-                        }`}
-                      >
-                        {opt.icon}
-                        <span>{opt.label}</span>
-                      </button>
-                    ))}
-                  </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <button
+                  type="button"
+                  data-testid="pc-action-wake"
+                  onClick={() => dispatchRemoteControl({ idleAction: "wake" })}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-emerald-400/35 bg-emerald-400/15 text-xs font-medium text-emerald-100"
+                >
+                  <Sun size={16} /> Acordar
+                </button>
+                <button
+                  type="button"
+                  data-testid="pc-action-sleep"
+                  onClick={() => dispatchRemoteControl({ idleAction: "sleep" })}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-indigo-400/35 bg-indigo-400/15 text-xs font-medium text-indigo-100"
+                >
+                  <Moon size={16} /> Dormir (Zzz)
+                </button>
+                <button
+                  type="button"
+                  data-testid="pc-action-roam"
+                  onClick={() => dispatchRemoteControl({ idleAction: "roam" })}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-cyan-400/35 bg-cyan-400/15 text-xs font-medium text-cyan-100"
+                >
+                  <PersonSimpleWalk size={16} /> Andar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => dispatchRemoteControl({ idleAction: "wave" })}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-pink-400/35 bg-pink-400/15 text-xs font-medium text-pink-100"
+                >
+                  <HandWaving size={16} /> Acenar
+                </button>
+                <button
+                  type="button"
+                  data-testid="pc-action-orb"
+                  onClick={() =>
+                    dispatchRemoteControl({
+                      wardrobePatch: { orbMode: !settings.wardrobe.orbMode },
+                    })
+                  }
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border text-xs font-medium ${
+                    settings.wardrobe.orbMode
+                      ? "border-pink-400 bg-pink-400/25 text-pink-100"
+                      : "border-white/15 bg-white/5 text-zinc-200"
+                  }`}
+                >
+                  <Atom size={16} /> {settings.wardrobe.orbMode ? "Orbe ON" : "Modo Orbe"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => dispatchRemoteControl({ gamingMode: !settings.gamingMode })}
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border text-xs font-medium ${
+                    settings.gamingMode
+                      ? "border-emerald-400 bg-emerald-400 text-zinc-950 font-semibold"
+                      : "border-white/15 bg-white/5 text-zinc-200"
+                  }`}
+                >
+                  <GameController size={16} /> {settings.gamingMode ? "Gamer ON" : "Modo Gamer"}
+                </button>
+              </div>
 
-                  <div className="space-y-1.5 pt-1">
-                    <div className="flex justify-between text-xs text-zinc-400">
-                      <span>Dormir (Zzz) após inatividade</span>
-                      <span className="font-mono text-zinc-200">
-                        {settings.idleLife.sleepAfterSec === 0
-                          ? "Nunca"
-                          : `${settings.idleLife.sleepAfterSec}s`}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {[15, 45, 90, 0].map((sec) => (
-                        <button
-                          key={sec}
-                          type="button"
-                          onClick={() => dispatchRemoteControl({ sleepAfterSec: sec })}
-                          className={`min-h-[36px] rounded-xl border font-mono text-xs ${
-                            settings.idleLife.sleepAfterSec === sec
-                              ? "border-emerald-400/60 bg-emerald-400/15 text-emerald-200"
-                              : "border-white/10 bg-black/30 text-zinc-400"
-                          }`}
-                        >
-                          {sec === 0 ? "Nunca" : `${sec}s`}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5 pt-1">
-                    <span className="block text-xs text-zinc-400">Enquadramento da Câmera</span>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {CAMERA_FRAMING_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() =>
-                            dispatchRemoteControl({ cameraFraming: opt.id as CameraFraming })
-                          }
-                          className={`min-h-[38px] rounded-xl border text-xs font-medium ${
-                            settings.appearance.cameraFraming === opt.id
-                              ? "border-cyan-400 bg-cyan-400 text-zinc-950"
-                              : "border-white/10 bg-black/30 text-zinc-300"
-                          }`}
-                        >
-                          {opt.label["pt-BR"]}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+              <div className="space-y-2 border-t border-white/10 pt-3">
+                <span className="block text-xs font-mono uppercase tracking-wider text-zinc-400">
+                  Rastreamento Esquerda ↔ Direita (no celular)
+                </span>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: "off", label: "Desligado (Leve)", icon: <Sliders size={14} /> },
+                      { id: "sensors", label: "Sensores", icon: <Compass size={14} /> },
+                      { id: "camera", label: "Câmera", icon: <Camera size={14} /> },
+                    ] as Array<{ id: PresenceTrackingMode; label: string; icon: React.ReactNode }>
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => dispatchRemoteControl({ trackingMode: m.id })}
+                      className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border text-xs font-medium ${
+                        settings.idleLife.trackingMode === m.id
+                          ? "border-cyan-400 bg-cyan-400/20 text-cyan-100"
+                          : "border-white/10 bg-black/30 text-zinc-300"
+                      }`}
+                    >
+                      {m.icon}
+                      <span>{m.label}</span>
+                    </button>
+                  ))}
                 </div>
+              </div>
+            </div>
 
-                {/* Volume, Brightness, Ambient Audio */}
-                <div className="space-y-3.5 rounded-3xl border border-white/10 bg-[#0B0F17] p-5">
-                  <h3 className="text-sm font-semibold text-zinc-100">
-                    Som, Brilho & Ambiente (Alexa / Google)
-                  </h3>
+            {/* Volume, Brightness, Ambient & Send Speech */}
+            <div className="space-y-4 rounded-3xl border border-white/10 bg-white/[0.025] p-5">
+              <h2 className="text-sm font-semibold text-white">Som, Brilho & Comandos ao Celular</h2>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => dispatchRemoteControl({ volumeDelta: -0.15 })}
-                      aria-label="Abaixar volume"
-                      className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-white/10 bg-black/35 text-zinc-200"
-                    >
-                      <SpeakerLow size={17} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => dispatchRemoteControl({ muted: !settings.muted })}
-                      className="flex min-h-[40px] min-w-[66px] items-center justify-center gap-1 rounded-xl border border-white/10 bg-black/35 font-mono text-xs text-cyan-200"
-                    >
-                      {settings.muted ? <SpeakerSlash size={15} className="text-rose-400" /> : `${volPct}%`}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => dispatchRemoteControl({ volumeDelta: 0.15 })}
-                      aria-label="Aumentar volume"
-                      className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-white/10 bg-black/35 text-zinc-200"
-                    >
-                      <SpeakerHigh size={17} />
-                    </button>
+              <div className="space-y-3">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => dispatchRemoteControl({ muted: !settings.muted })}
+                    className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-white/10 bg-black/40 text-cyan-300"
+                  >
+                    {settings.muted ? <SpeakerSlash size={18} className="text-rose-400" /> : <SpeakerHigh size={18} />}
+                  </button>
+                  <div className="flex-1">
+                    <div className="mb-1 flex justify-between text-xs text-zinc-300">
+                      <span>Volume do Celular</span>
+                      <span className="font-mono text-cyan-300">{volPct}%</span>
+                    </div>
                     <input
                       type="range"
                       min={0}
@@ -732,800 +655,563 @@ export function PcControllerClient() {
                       onChange={(e) =>
                         dispatchRemoteControl({ volumeSet: Number(e.target.value) / 100 })
                       }
-                      className="ml-1 w-full accent-emerald-400"
+                      className="w-full accent-cyan-400"
                     />
                   </div>
-
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-xs text-zinc-400">
-                      <span>Brilho da Tela no Celular</span>
-                      <span className="font-mono text-zinc-200">
-                        {Math.round(settings.screenBrightness * 100)}%
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={35}
-                      max={100}
-                      step={5}
-                      value={Math.round(settings.screenBrightness * 100)}
-                      onChange={(e) =>
-                        dispatchRemoteControl({ brightnessSet: Number(e.target.value) / 100 })
-                      }
-                      className="w-full accent-amber-400"
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {(
-                      [
-                        { id: "off", label: "Som Off" },
-                        { id: "rain", label: "Chuva" },
-                        { id: "cyber-focus", label: "Cyber Focus" },
-                      ] as Array<{ id: AmbientSoundId; label: string }>
-                    ).map((amb) => (
-                      <button
-                        key={amb.id}
-                        type="button"
-                        onClick={() => dispatchRemoteControl({ ambientSound: amb.id })}
-                        className={`flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium ${
-                          settings.ambientSound === amb.id
-                            ? "border-cyan-400/60 bg-cyan-400/15 text-cyan-200"
-                            : "border-white/10 bg-black/30 text-zinc-300"
-                        }`}
-                      >
-                        {amb.id === "rain" && <CloudRain size={14} />}
-                        <span>{amb.label}</span>
-                      </button>
-                    ))}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => dispatchRemoteControl({ volumeDelta: -0.15 })}
+                    className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-white/10 bg-black/40 text-zinc-300"
+                  >
+                    <SpeakerLow size={16} />
+                  </button>
                 </div>
-              </div>
 
-              {/* Remote Command & Direct Speech Box */}
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void handleSendPromptToPhone();
-                  }}
-                  className="space-y-2.5 rounded-3xl border border-white/10 bg-[#0B0F17] p-5"
-                >
-                  <h3 className="text-sm font-semibold text-zinc-100">
-                    Enviar Comando / Pergunta ao Celular
-                  </h3>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      data-testid="pc-remote-prompt-input"
-                      value={remoteInput}
-                      onChange={(e) => setRemoteInput(e.target.value)}
-                      placeholder="Ex.: Qual minha agenda hoje? / Roupa Razer..."
-                      className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none focus:border-cyan-400"
-                    />
-                    <button
-                      type="submit"
-                      data-testid="pc-remote-prompt-send"
-                      className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-cyan-400 px-4 text-xs font-semibold text-zinc-950"
-                    >
-                      <PaperPlaneTilt size={16} weight="fill" />
-                      <span>Enviar</span>
-                    </button>
-                  </div>
-                </form>
-
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void handleSpeakOnly();
-                  }}
-                  className="space-y-2.5 rounded-3xl border border-white/10 bg-[#0B0F17] p-5"
-                >
-                  <h3 className="text-sm font-semibold text-zinc-100">
-                    Fazer o Avatar Falar Texto Exato
-                  </h3>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={speakOnlyInput}
-                      onChange={(e) => setSpeakOnlyInput(e.target.value)}
-                      placeholder="Ex.: Hora de beber água e pausar 5 minutos!"
-                      className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none focus:border-emerald-400"
-                    />
-                    <button
-                      type="submit"
-                      className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-emerald-400 px-4 text-xs font-semibold text-zinc-950"
-                    >
-                      <SpeakerHigh size={16} weight="bold" />
-                      <span>Falar</span>
-                    </button>
-                  </div>
-                </form>
-              </div>
-            </>
-          )}
-
-          {tab === "wardrobe" && (
-            <div className="space-y-5 rounded-3xl border border-white/10 bg-[#0B0F17] p-5">
-              <div>
-                <h2 className="text-base font-semibold text-zinc-100">
-                  Guarda-Roupa, Acessórios 3D & Personagem
-                </h2>
-                <p className="text-xs text-zinc-400">
-                  Altere roupas, cores por peça, headset, visor, cubos Gatebox, avatar e voz ao vivo no celular.
-                </p>
-              </div>
-
-              <WardrobePanel
-                language={settings.language}
-                wardrobe={settings.wardrobe}
-                detectedMeshes={remoteStatus.detectedMeshes}
-                onChange={handleWardrobeChange}
-              />
-
-              {/* Avatar Selector */}
-              <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
-                <span className="block text-xs font-mono uppercase tracking-wider text-zinc-400">
-                  Trocar Personagem 3D no Celular
-                </span>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {BUILTIN_AVATARS.map((av) => {
-                    const selected = av.id === settings.avatarId;
-                    return (
-                      <button
-                        key={av.id}
-                        type="button"
-                        onClick={() =>
-                          dispatchRemoteControl({ avatarId: av.id }, `Avatar → ${av.name}`)
-                        }
-                        className={`flex min-h-[48px] flex-col items-start justify-center rounded-xl border px-3 py-2 text-left ${
-                          selected
-                            ? "border-cyan-400/70 bg-cyan-400/15 text-cyan-100"
-                            : "border-white/10 bg-black/30 text-zinc-300"
-                        }`}
-                      >
-                        <span className="text-sm font-medium">{av.name}</span>
-                        <span className="font-mono text-[10px] text-emerald-300">
-                          {av.voiceProfile.styleLabel["pt-BR"]}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Natural Female Voice Selector + Local PC OmniVoice + Test on Phone */}
-              <div className="space-y-3 rounded-2xl border border-cyan-400/25 bg-cyan-400/[0.04] p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="block text-xs font-mono uppercase tracking-wider text-cyan-300">
-                      Voz Feminina Natural (Aplica no Celular)
+                <div>
+                  <div className="mb-1 flex justify-between text-xs text-zinc-300">
+                    <span>Brilho da Tela do Celular</span>
+                    <span className="font-mono text-amber-300">
+                      {Math.round(settings.screenBrightness * 100)}%
                     </span>
-                    <p className="text-[11px] text-zinc-400">
-                      Vozes neurais limpas (zero efeito robô por padrão) ou OmniVoice local do PC.
-                    </p>
                   </div>
-                  <button
-                    type="button"
-                    data-testid="pc-test-voice-btn"
-                    onClick={() => {
-                      void handleApplyAndSyncAll().then(() =>
-                        sendRemoteSpeak("Oi! Voz feminina atualizada e pronta para conversar com você!"),
-                      );
-                    }}
-                    className="flex min-h-[38px] items-center gap-1.5 rounded-xl bg-cyan-400 px-3.5 text-xs font-semibold text-zinc-950"
-                  >
-                    <SpeakerHigh size={15} weight="bold" />
-                    <span>Testar Voz no Celular</span>
-                  </button>
+                  <input
+                    type="range"
+                    min={35}
+                    max={100}
+                    step={5}
+                    value={Math.round(settings.screenBrightness * 100)}
+                    onChange={(e) =>
+                      dispatchRemoteControl({ brightnessSet: Number(e.target.value) / 100 })
+                    }
+                    className="w-full accent-amber-400"
+                  />
                 </div>
 
-                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-                  {EDGE_VOICES["pt-BR"].map((v) => {
-                    const selected = settings.ttsVoice === v.id;
-                    return (
-                      <button
-                        key={v.id}
-                        type="button"
-                        data-testid={`pc-voice-${v.id}`}
-                        onClick={() =>
-                          dispatchRemoteControl(
-                            { ttsVoice: v.id, voiceFx: "none" },
-                            `Voz → ${v.label}`,
-                          )
-                        }
-                        className={`flex min-h-[42px] items-center justify-between rounded-xl border px-3 text-left text-xs font-medium ${
-                          selected
-                            ? "border-cyan-400/70 bg-cyan-400/20 text-cyan-100"
-                            : "border-white/10 bg-black/35 text-zinc-300"
-                        }`}
-                      >
-                        <span className="truncate">{v.label}</span>
-                        <span className="ml-2 shrink-0 rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px]">
-                          {v.gender}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-                  <span className="text-zinc-400">Motor de Voz:</span>
-                  <button
-                    type="button"
-                    onClick={() => dispatchRemoteControl({ ttsProvider: "edge", voiceFx: "none" }, "Motor Neural Cloud (Edge/Google)")}
-                    className={`min-h-[34px] rounded-xl border px-3 ${
-                      settings.ttsProvider === "edge"
-                        ? "border-emerald-400/60 bg-emerald-400/15 text-emerald-200"
-                        : "border-white/10 bg-black/30 text-zinc-400"
-                    }`}
-                  >
-                    Neural Cloud Grátis
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => dispatchRemoteControl({ ttsProvider: "kokoro", voiceFx: "none" }, "Motor OmniVoice PC Local")}
-                    className={`min-h-[34px] rounded-xl border px-3 ${
-                      settings.ttsProvider === "kokoro"
-                        ? "border-emerald-400/60 bg-emerald-400/15 text-emerald-200"
-                        : "border-white/10 bg-black/30 text-zinc-400"
-                    }`}
-                  >
-                    OmniVoice Local (PC :8880)
-                  </button>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: "off", label: "Ambiente OFF" },
+                      { id: "rain", label: "Chuva" },
+                      { id: "cyber-focus", label: "Foco" },
+                    ] as Array<{ id: AmbientSoundId; label: string }>
+                  ).map((amb) => (
+                    <button
+                      key={amb.id}
+                      type="button"
+                      onClick={() => dispatchRemoteControl({ ambientSound: amb.id })}
+                      className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border text-xs ${
+                        settings.ambientSound === amb.id
+                          ? "border-cyan-400 bg-cyan-400/20 text-cyan-100"
+                          : "border-white/10 bg-black/30 text-zinc-300"
+                      }`}
+                    >
+                      {amb.id === "rain" && <CloudRain size={14} />}
+                      <span>{amb.label}</span>
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              {/* Voice FX & Persona */}
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
-                  <span className="block text-xs font-mono uppercase tracking-wider text-zinc-400">
-                    Estilo de Voz (DSP)
-                  </span>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {VOICE_FX_OPTIONS.map((fx) => (
-                      <button
-                        key={fx.id}
-                        type="button"
-                        onClick={() => dispatchRemoteControl({ voiceFx: fx.id as VoiceFxMode })}
-                        className={`min-h-[38px] rounded-xl border px-2 text-xs font-medium ${
-                          settings.voiceFx === fx.id
-                            ? "border-emerald-400/70 bg-emerald-400/20 text-emerald-100"
-                            : "border-white/10 bg-black/30 text-zinc-300"
-                        }`}
-                      >
-                        {fx.label["pt-BR"]}
-                      </button>
-                    ))}
-                  </div>
+              <div className="space-y-2 border-t border-white/10 pt-3">
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    data-testid="pc-remote-prompt-input"
+                    value={remoteInput}
+                    onChange={(e) => setRemoteInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void handleSendPromptToPhone();
+                    }}
+                    placeholder={`Perguntar para a ${displayName} no celular...`}
+                    className="min-h-[42px] flex-1 rounded-xl border border-white/15 bg-black/50 px-3 text-sm text-zinc-100 outline-none focus:border-pink-400"
+                  />
+                  <button
+                    type="button"
+                    data-testid="pc-remote-prompt-send"
+                    onClick={() => void handleSendPromptToPhone()}
+                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl bg-pink-500 px-4 text-xs font-semibold text-white"
+                  >
+                    <PaperPlaneTilt size={15} weight="fill" /> Enviar
+                  </button>
                 </div>
 
-                <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
-                  <span className="block text-xs font-mono uppercase tracking-wider text-zinc-400">
-                    Personalidade
-                  </span>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {PERSONA_LIST.map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => dispatchRemoteControl({ personaId: p.id as PersonaId })}
-                        className={`min-h-[38px] rounded-xl border px-2.5 text-left text-xs font-medium ${
-                          settings.personaId === p.id
-                            ? "border-cyan-400/70 bg-cyan-400/15 text-cyan-100"
-                            : "border-white/10 bg-black/30 text-zinc-300"
-                        }`}
-                      >
-                        {p.name}
-                      </button>
-                    ))}
-                  </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={speakOnlyInput}
+                    onChange={(e) => setSpeakOnlyInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void handleSpeakOnly();
+                    }}
+                    placeholder={`Fazer a ${displayName} falar uma frase no celular...`}
+                    className="min-h-[42px] flex-1 rounded-xl border border-white/15 bg-black/50 px-3 text-sm text-zinc-100 outline-none focus:border-cyan-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSpeakOnly()}
+                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-cyan-400/50 bg-cyan-400/15 px-4 text-xs font-semibold text-cyan-200"
+                  >
+                    Falar
+                  </button>
                 </div>
               </div>
             </div>
-          )}
+          </div>
+        )}
 
-          {tab === "history" && (
-            <div className="space-y-4 rounded-3xl border border-white/10 bg-[#0B0F17] p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-semibold text-zinc-100">
-                    Histórico de Conversa ({messages.length})
-                  </h2>
-                  <p className="text-xs text-zinc-400">
-                    Sincronizado em tempo real com as conversas por voz e texto do celular.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleExportHistory}
-                    className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 text-xs text-cyan-200"
-                  >
-                    <DownloadSimple size={14} />
-                    <span>Exportar .TXT</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void clearMessages().then(() => {
-                        setMessages([]);
-                        pushNow();
-                        showToast("Histórico limpo");
-                      });
-                    }}
-                    className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 text-xs text-rose-300"
-                  >
-                    <Trash size={14} />
-                    <span>Limpar</span>
-                  </button>
-                </div>
+        {/* TAB 3: CONVERSATION HISTORY */}
+        {tab === "history" && (
+          <div className="space-y-4 rounded-3xl border border-white/10 bg-white/[0.025] p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-white">Histórico de Conversa Sincronizado</h2>
+                <p className="text-xs text-zinc-400">{messages.length} mensagens salvas</p>
               </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportHistory}
+                  disabled={messages.length === 0}
+                  className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 text-xs text-zinc-200 disabled:opacity-40"
+                >
+                  <DownloadSimple size={15} /> Exportar .TXT
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void clearMessages().then(() => {
+                      setMessages([]);
+                      void pushNow();
+                    })
+                  }
+                  className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-400/10 px-3 text-xs text-rose-200"
+                >
+                  <Trash size={15} /> Limpar
+                </button>
+              </div>
+            </div>
 
-              <input
-                type="search"
-                value={historyQuery}
-                onChange={(e) => setHistoryQuery(e.target.value)}
-                placeholder="Buscar no histórico..."
-                className="min-h-[42px] w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none focus:border-cyan-400"
-              />
+            <input
+              type="search"
+              value={historyQuery}
+              onChange={(e) => setHistoryQuery(e.target.value)}
+              placeholder="Pesquisar no histórico..."
+              className="min-h-[42px] w-full rounded-xl border border-white/15 bg-black/50 px-3 text-sm text-zinc-100 outline-none focus:border-pink-400"
+            />
 
-              <div className="max-h-[460px] space-y-2.5 overflow-y-auto pr-1 thin-scroll">
-                {filteredMessages.length === 0 ? (
-                  <p className="rounded-2xl border border-dashed border-white/10 py-10 text-center text-xs text-zinc-500">
-                    Nenhuma mensagem ainda — converse no celular ou envie um comando abaixo.
-                  </p>
+            <div className="max-h-[60vh] space-y-2.5 overflow-y-auto pr-1 thin-scroll">
+              {filteredMessages.length === 0 ? (
+                <p className="py-10 text-center text-xs text-zinc-500">
+                  Nenhuma conversa registrada ainda.
+                </p>
+              ) : (
+                filteredMessages.map((m) => (
+                  <div
+                    key={m.id}
+                    className={`rounded-2xl border p-3 text-sm ${
+                      m.role === "user"
+                        ? "ml-8 border-cyan-400/25 bg-cyan-400/10 text-cyan-50"
+                        : "mr-8 border-white/10 bg-white/[0.04] text-zinc-100"
+                    }`}
+                  >
+                    <div className="mb-1 flex items-center justify-between text-[10px] font-mono text-zinc-400">
+                      <span>{m.role === "user" ? "VOCÊ" : displayName.toUpperCase()}</span>
+                      <span>{new Date(m.createdAt).toLocaleString()}</span>
+                    </div>
+                    <p className="whitespace-pre-wrap leading-relaxed">{m.content}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: LONG-TERM MEMORY, AGENDA, TASKS & NOTES */}
+        {tab === "memory" && (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div className="space-y-3 rounded-3xl border border-white/10 bg-white/[0.025] p-5">
+              <div className="flex items-center gap-2">
+                <Brain size={18} className="text-pink-400" />
+                <h2 className="text-sm font-semibold text-white">Memória de Longo Prazo</h2>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  data-testid="pc-memory-input"
+                  value={newMemoryText}
+                  onChange={(e) => setNewMemoryText(e.target.value)}
+                  placeholder="Ex.: Gosto de café sem açúcar / jogo à noite"
+                  className="min-h-[42px] flex-1 rounded-xl border border-white/15 bg-black/50 px-3 text-xs text-zinc-100 outline-none focus:border-pink-400"
+                />
+                <select
+                  value={newMemoryCat}
+                  onChange={(e) => setNewMemoryCat(e.target.value as MemoryFact["category"])}
+                  className="min-h-[42px] rounded-xl border border-white/15 bg-zinc-900 px-2 text-xs text-zinc-200"
+                >
+                  <option value="preference">Preferência</option>
+                  <option value="profile">Perfil</option>
+                  <option value="goal">Meta</option>
+                  <option value="context">Contexto</option>
+                </select>
+                <button
+                  type="button"
+                  data-testid="pc-memory-add"
+                  onClick={() => {
+                    if (!newMemoryText.trim()) return;
+                    void upsertMemory(newMemoryText.trim(), newMemoryCat).then(() => {
+                      setNewMemoryText("");
+                      void refreshLocal().then(() => pushNow());
+                    });
+                  }}
+                  className="flex min-h-[42px] items-center justify-center rounded-xl bg-pink-500 px-3.5 text-white"
+                >
+                  <Plus size={16} weight="bold" />
+                </button>
+              </div>
+              <div className="max-h-72 space-y-2 overflow-y-auto thin-scroll">
+                {memories.length === 0 ? (
+                  <p className="text-xs text-zinc-500">Nenhuma memória salva.</p>
                 ) : (
-                  filteredMessages.map((msg) => (
+                  memories.map((m) => (
                     <div
-                      key={msg.id}
-                      className={`rounded-2xl border p-3.5 text-sm ${
-                        msg.role === "user"
-                          ? "ml-8 border-cyan-400/30 bg-cyan-400/10 text-zinc-100"
-                          : "mr-8 border-white/10 bg-white/[0.04] text-zinc-200"
-                      }`}
+                      key={m.id}
+                      className="flex items-start justify-between gap-2 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs"
                     >
-                      <div className="mb-1 flex items-center justify-between text-[11px] font-mono text-zinc-400">
-                        <span>
-                          {msg.role === "user" ? "Você" : activeAvatar.name}
-                          {msg.originDevice ? ` • ${msg.originDevice}` : ""}
-                          {msg.emotion ? ` • [${msg.emotion}]` : ""}
+                      <div>
+                        <span className="block font-mono text-[10px] uppercase text-pink-300">
+                          {m.category}
                         </span>
-                        <span>{new Date(msg.createdAt).toLocaleTimeString()}</span>
+                        <span className="text-zinc-100">{m.fact}</span>
                       </div>
-                      <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void deleteMemory(m.id).then(() => refreshLocal().then(() => pushNow()))
+                        }
+                        className="text-zinc-500 hover:text-rose-400"
+                      >
+                        <Trash size={14} />
+                      </button>
                     </div>
                   ))
                 )}
               </div>
+            </div>
 
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void handleSendPromptToPhone();
-                }}
-                className="flex gap-2 border-t border-white/10 pt-3"
-              >
+            <div className="space-y-3 rounded-3xl border border-white/10 bg-white/[0.025] p-5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <CalendarPlus size={18} className="text-cyan-400" />
+                  <h2 className="text-sm font-semibold text-white">Agenda & Compromissos</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleExportIcs}
+                  disabled={agendaEvents.length === 0}
+                  className="flex items-center gap-1 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-1 text-[11px] text-cyan-200 disabled:opacity-40"
+                >
+                  <DownloadSimple size={13} /> .ICS
+                </button>
+              </div>
+              <div className="grid grid-cols-[1fr_auto_auto_auto] gap-1.5">
                 <input
                   type="text"
-                  value={remoteInput}
-                  onChange={(e) => setRemoteInput(e.target.value)}
-                  placeholder="Enviar nova mensagem para o celular responder..."
-                  className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none focus:border-cyan-400"
+                  value={newAgendaTitle}
+                  onChange={(e) => setNewAgendaTitle(e.target.value)}
+                  placeholder="Novo compromisso..."
+                  className="min-h-[40px] rounded-xl border border-white/15 bg-black/50 px-3 text-xs text-zinc-100 outline-none focus:border-cyan-400"
+                />
+                <input
+                  type="date"
+                  value={newAgendaDate}
+                  onChange={(e) => setNewAgendaDate(e.target.value)}
+                  className="min-h-[40px] rounded-xl border border-white/15 bg-black/50 px-2 text-xs text-zinc-100"
+                />
+                <input
+                  type="time"
+                  value={newAgendaTime}
+                  onChange={(e) => setNewAgendaTime(e.target.value)}
+                  className="min-h-[40px] rounded-xl border border-white/15 bg-black/50 px-2 text-xs text-zinc-100"
                 />
                 <button
-                  type="submit"
-                  className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-cyan-400 px-4 text-xs font-semibold text-zinc-950"
-                >
-                  <PaperPlaneTilt size={16} weight="fill" />
-                  <span>Enviar</span>
-                </button>
-              </form>
-            </div>
-          )}
-
-          {tab === "memory" && (
-            <div className="space-y-5">
-              {/* Long-Term Memory */}
-              <div className="space-y-3 rounded-3xl border border-white/10 bg-[#0B0F17] p-5">
-                <div>
-                  <h2 className="text-base font-semibold text-zinc-100">
-                    Memória de Longo Prazo ({memories.length})
-                  </h2>
-                  <p className="text-xs text-zinc-400">
-                    Fatos permanentes que ela lembra sobre você em todas as conversas (sincronizados com o celular).
-                  </p>
-                </div>
-
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!newMemoryText.trim()) return;
-                    void upsertMemory(newMemoryText.trim(), newMemoryCat).then(() => {
-                      setNewMemoryText("");
-                      void refreshLocal().then(pushNow);
+                  type="button"
+                  onClick={() => {
+                    if (!newAgendaTitle.trim()) return;
+                    void addAgendaEvent({
+                      title: newAgendaTitle.trim(),
+                      date: newAgendaDate || getTodayIsoDate(),
+                      time: newAgendaTime || "15:00",
+                    }).then(() => {
+                      setNewAgendaTitle("");
+                      void refreshLocal().then(() => pushNow());
                     });
                   }}
-                  className="flex flex-wrap gap-2"
+                  className="flex min-h-[40px] items-center justify-center rounded-xl bg-cyan-400 px-3 text-zinc-950"
                 >
-                  <input
-                    type="text"
-                    data-testid="pc-new-memory-input"
-                    value={newMemoryText}
-                    onChange={(e) => setNewMemoryText(e.target.value)}
-                    placeholder="Ex.: Gosto de jogos FPS, meu nome é Raphael, trabalho de madrugada..."
-                    className="min-h-[44px] min-w-[200px] flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none focus:border-cyan-400"
-                  />
-                  <select
-                    value={newMemoryCat}
-                    onChange={(e) => setNewMemoryCat(e.target.value as MemoryFact["category"])}
-                    className="min-h-[44px] rounded-xl border border-white/15 bg-zinc-900 px-3 text-xs text-zinc-200 outline-none"
-                  >
-                    <option value="preference">Preferência</option>
-                    <option value="profile">Perfil</option>
-                    <option value="goal">Meta</option>
-                    <option value="context">Contexto</option>
-                  </select>
-                  <button
-                    type="submit"
-                    data-testid="pc-add-memory-btn"
-                    className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-emerald-400 px-4 text-xs font-semibold text-zinc-950"
-                  >
-                    <Plus size={16} weight="bold" />
-                    <span>Salvar Memória</span>
-                  </button>
-                </form>
-
-                <div className="space-y-1.5">
-                  {memories.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-white/10 py-6 text-center text-xs text-zinc-500">
-                      Nenhuma memória salva ainda.
-                    </p>
-                  ) : (
-                    memories.map((m) => (
-                      <div
-                        key={m.id}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-sm"
-                      >
-                        <div className="min-w-0">
-                          <span className="mr-2 rounded-md bg-emerald-400/15 px-1.5 py-0.5 font-mono text-[10px] uppercase text-emerald-300">
-                            {m.category}
-                          </span>
-                          <span className="text-zinc-200">{m.fact}</span>
-                        </div>
-                        <button
-                          type="button"
-                          aria-label="Apagar memória"
-                          onClick={() =>
-                            void deleteMemory(m.id).then(() => void refreshLocal().then(pushNow))
-                          }
-                          className="flex min-h-[36px] min-w-[36px] items-center justify-center text-zinc-400 hover:text-rose-400"
-                        >
-                          <Trash size={16} />
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
+                  <Plus size={16} weight="bold" />
+                </button>
               </div>
-
-              {/* Agenda + Tasks + Notes Grid */}
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                {/* Agenda */}
-                <div className="space-y-3 rounded-3xl border border-white/10 bg-[#0B0F17] p-5">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-semibold text-zinc-100">
-                      Agenda ({agendaEvents.length})
-                    </h3>
-                    {agendaEvents.length > 0 && (
+              <div className="max-h-72 space-y-2 overflow-y-auto thin-scroll">
+                {agendaEvents.length === 0 ? (
+                  <p className="text-xs text-zinc-500">Sem compromissos agendados.</p>
+                ) : (
+                  agendaEvents.map((ev) => (
+                    <div
+                      key={ev.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <span className="font-mono text-cyan-300">
+                          {ev.date} {ev.time}
+                        </span>
+                        <span className="ml-2 text-zinc-100">{ev.title}</span>
+                      </div>
                       <button
                         type="button"
-                        onClick={handleExportIcs}
-                        className="flex min-h-[32px] items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 text-xs text-cyan-300"
+                        onClick={() =>
+                          void deleteAgendaEvent(ev.id).then(() => refreshLocal().then(() => pushNow()))
+                        }
+                        className="text-zinc-500 hover:text-rose-400"
                       >
-                        <DownloadSimple size={14} />
-                        <span>.ICS</span>
-                      </button>
-                    )}
-                  </div>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (!newAgendaTitle.trim()) return;
-                      void addAgendaEvent({
-                        title: newAgendaTitle.trim(),
-                        date: newAgendaDate,
-                        time: newAgendaTime,
-                      }).then(() => {
-                        setNewAgendaTitle("");
-                        void refreshLocal().then(pushNow);
-                      });
-                    }}
-                    className="space-y-2"
-                  >
-                    <input
-                      type="text"
-                      value={newAgendaTitle}
-                      onChange={(e) => setNewAgendaTitle(e.target.value)}
-                      placeholder="Novo compromisso..."
-                      className="min-h-[40px] w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none"
-                    />
-                    <div className="flex gap-2">
-                      <input
-                        type="date"
-                        value={newAgendaDate}
-                        onChange={(e) => setNewAgendaDate(e.target.value)}
-                        className="min-h-[38px] rounded-xl border border-white/15 bg-zinc-900 px-2 text-xs text-zinc-200"
-                      />
-                      <input
-                        type="time"
-                        value={newAgendaTime}
-                        onChange={(e) => setNewAgendaTime(e.target.value)}
-                        className="min-h-[38px] rounded-xl border border-white/15 bg-zinc-900 px-2 text-xs text-zinc-200"
-                      />
-                      <button
-                        type="submit"
-                        className="ml-auto flex min-h-[38px] items-center gap-1 rounded-xl bg-cyan-400 px-3 text-xs font-semibold text-zinc-950"
-                      >
-                        <CalendarPlus size={15} weight="bold" />
-                        <span>Agendar</span>
+                        <Trash size={14} />
                       </button>
                     </div>
-                  </form>
-                  <div className="space-y-1.5">
-                    {agendaEvents.map((ev) => (
-                      <div
-                        key={ev.id}
-                        className="flex items-center justify-between rounded-xl border border-cyan-400/20 bg-cyan-400/[0.04] px-3 py-2 text-xs"
-                      >
-                        <div>
-                          <p className="font-medium text-zinc-100">{ev.title}</p>
-                          <p className="font-mono text-[10px] text-cyan-300">
-                            {ev.date} • {ev.time}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void deleteAgendaEvent(ev.id).then(() =>
-                              void refreshLocal().then(pushNow),
-                            )
-                          }
-                          className="p-2 text-zinc-400 hover:text-rose-400"
-                        >
-                          <Trash size={15} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Tasks & Notes */}
-                <div className="space-y-3 rounded-3xl border border-white/10 bg-[#0B0F17] p-5">
-                  <h3 className="text-sm font-semibold text-zinc-100">
-                    Tarefas ({tasks.length}) & Notas ({notes.length})
-                  </h3>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (!newTaskTitle.trim()) return;
-                      void addTask({ title: newTaskTitle.trim() }).then(() => {
-                        setNewTaskTitle("");
-                        void refreshLocal().then(pushNow);
-                      });
-                    }}
-                    className="flex gap-2"
-                  >
-                    <input
-                      type="text"
-                      value={newTaskTitle}
-                      onChange={(e) => setNewTaskTitle(e.target.value)}
-                      placeholder="Nova tarefa..."
-                      className="min-h-[40px] min-w-0 flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none"
-                    />
-                    <button
-                      type="submit"
-                      className="min-h-[40px] rounded-xl bg-emerald-400 px-3 text-xs font-semibold text-zinc-950"
-                    >
-                      + Tarefa
-                    </button>
-                  </form>
-                  <div className="space-y-1.5">
-                    {tasks.map((tk) => (
-                      <div
-                        key={tk.id}
-                        className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs"
-                      >
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void toggleTask(tk.id).then(() => void refreshLocal().then(pushNow))
-                          }
-                          className="flex flex-1 items-center gap-2 text-left"
-                        >
-                          <span
-                            className={`flex h-4 w-4 items-center justify-center rounded border ${
-                              tk.done ? "border-emerald-400 bg-emerald-400 text-zinc-950" : "border-zinc-500"
-                            }`}
-                          >
-                            {tk.done && <Check size={11} weight="bold" />}
-                          </span>
-                          <span className={tk.done ? "line-through text-zinc-500" : "text-zinc-200"}>
-                            {tk.title}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void deleteTask(tk.id).then(() => void refreshLocal().then(pushNow))
-                          }
-                          className="p-1.5 text-zinc-400 hover:text-rose-400"
-                        >
-                          <Trash size={14} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (!newNoteText.trim()) return;
-                      void addNote(newNoteText.trim()).then(() => {
-                        setNewNoteText("");
-                        void refreshLocal().then(pushNow);
-                      });
-                    }}
-                    className="flex gap-2 pt-2"
-                  >
-                    <input
-                      type="text"
-                      value={newNoteText}
-                      onChange={(e) => setNewNoteText(e.target.value)}
-                      placeholder="Nova nota rápida..."
-                      className="min-h-[40px] min-w-0 flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none"
-                    />
-                    <button
-                      type="submit"
-                      className="min-h-[40px] rounded-xl border border-white/15 bg-white/10 px-3 text-xs text-zinc-100"
-                    >
-                      + Nota
-                    </button>
-                  </form>
-                  <div className="space-y-1">
-                    {notes.map((n) => (
-                      <div
-                        key={n.id}
-                        className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.02] px-3 py-1.5 text-xs"
-                      >
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void toggleNote(n.id).then(() => void refreshLocal().then(pushNow))
-                          }
-                          className={`flex-1 text-left ${n.done ? "line-through text-zinc-500" : "text-zinc-300"}`}
-                        >
-                          {n.text}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void deleteNote(n.id).then(() => void refreshLocal().then(pushNow))
-                          }
-                          className="p-1.5 text-zinc-400 hover:text-rose-400"
-                        >
-                          <Trash size={14} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                  ))
+                )}
               </div>
             </div>
-          )}
 
-          {tab === "pair" && (
-            <div className="rounded-3xl border border-cyan-400/30 bg-[#0B0F17] p-6">
-              <div className="grid grid-cols-1 items-center gap-6 md:grid-cols-[230px_1fr]">
-                <div className="flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-black/60 p-4">
-                  {qrUrl ? (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={qrUrl}
-                      alt={`QR Code ${settings.sync.roomCode}`}
-                      width={200}
-                      height={200}
-                      className="rounded-xl bg-white p-2"
-                    />
-                  ) : (
-                    <div className="flex h-[200px] w-[200px] items-center justify-center text-xs text-zinc-500">
-                      Gerando QR...
+            {/* Tasks */}
+            <div className="space-y-3 rounded-3xl border border-white/10 bg-white/[0.025] p-5">
+              <h2 className="text-sm font-semibold text-white">Tarefas ({tasks.length})</h2>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newTaskTitle}
+                  onChange={(e) => setNewTaskTitle(e.target.value)}
+                  placeholder="Nova tarefa..."
+                  className="min-h-[40px] flex-1 rounded-xl border border-white/15 bg-black/50 px-3 text-xs text-zinc-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newTaskTitle.trim()) return;
+                    void addTask({ title: newTaskTitle.trim(), priority: "medium" }).then(() => {
+                      setNewTaskTitle("");
+                      void refreshLocal().then(() => pushNow());
+                    });
+                  }}
+                  className="rounded-xl bg-emerald-400 px-3 text-zinc-950"
+                >
+                  <Plus size={16} weight="bold" />
+                </button>
+              </div>
+              <div className="max-h-56 space-y-1.5 overflow-y-auto thin-scroll">
+                {tasks.map((tk) => (
+                  <div
+                    key={tk.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void toggleTask(tk.id).then(() => refreshLocal().then(() => pushNow()))
+                      }
+                      className={`text-left ${tk.done ? "text-zinc-500 line-through" : "text-zinc-100"}`}
+                    >
+                      {tk.title}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void deleteTask(tk.id).then(() => refreshLocal().then(() => pushNow()))
+                      }
+                      className="text-zinc-500 hover:text-rose-400"
+                    >
+                      <Trash size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Notes & Timers */}
+            <div className="space-y-3 rounded-3xl border border-white/10 bg-white/[0.025] p-5">
+              <h2 className="text-sm font-semibold text-white">
+                Notas ({notes.length}) & Timers ({timers.filter((t) => !t.triggered).length})
+              </h2>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newNoteText}
+                  onChange={(e) => setNewNoteText(e.target.value)}
+                  placeholder="Nova nota rápida..."
+                  className="min-h-[40px] flex-1 rounded-xl border border-white/15 bg-black/50 px-3 text-xs text-zinc-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newNoteText.trim()) return;
+                    void addNote(newNoteText.trim()).then(() => {
+                      setNewNoteText("");
+                      void refreshLocal().then(() => pushNow());
+                    });
+                  }}
+                  className="rounded-xl bg-amber-400 px-3 text-zinc-950"
+                >
+                  <Plus size={16} weight="bold" />
+                </button>
+              </div>
+              <div className="max-h-56 space-y-1.5 overflow-y-auto thin-scroll">
+                {notes.map((n) => (
+                  <div
+                    key={n.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void toggleNote(n.id).then(() => refreshLocal().then(() => pushNow()))
+                      }
+                      className={`text-left ${n.done ? "text-zinc-500 line-through" : "text-zinc-100"}`}
+                    >
+                      {n.text}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void deleteNote(n.id).then(() => refreshLocal().then(() => pushNow()))
+                      }
+                      className="text-zinc-500 hover:text-rose-400"
+                    >
+                      <Trash size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: PAIR PHONE (QR CODE & SHORT ROOM CODE) */}
+        {tab === "pair" && (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div className="space-y-4 rounded-3xl border border-pink-400/25 bg-pink-500/[0.04] p-5">
+              <div className="flex items-center gap-2">
+                <QrCode size={20} className="text-pink-400" />
+                <h2 className="text-sm font-semibold text-white">Parear Celular via QR Code</h2>
+              </div>
+              <p className="text-xs leading-relaxed text-zinc-300">
+                Escaneie o QR Code com a câmera do celular (Poco M3 / Android / iPhone). O celular
+                abre o avatar 3D em tela cheia ultraleve sincronizado com tudo que você editar aqui no PC.
+              </p>
+
+              {qrUrl && (
+                <div className="flex flex-col items-center gap-3 rounded-2xl bg-white p-4">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={qrUrl}
+                    alt={`QR Code ${settings.sync.roomCode}`}
+                    className="h-52 w-52 rounded-lg"
+                  />
+                  <span className="font-mono text-sm font-bold text-zinc-900">
+                    {settings.sync.roomCode}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!pairUrl) return;
+                    void navigator.clipboard?.writeText(pairUrl);
+                    setCopiedLink(true);
+                    window.setTimeout(() => setCopiedLink(false), 1800);
+                  }}
+                  className="flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-pink-500 px-3 text-xs font-semibold text-white"
+                >
+                  {copiedLink ? <Check size={15} /> : <Copy size={15} />}
+                  <span>{copiedLink ? "Link Copiado!" : "Copiar Link do Celular"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fresh = generateRoomCode();
+                    setDraftRoom(null);
+                    updateSettings({
+                      ...settings,
+                      sync: { ...settings.sync, enabled: true, roomCode: fresh },
+                    });
+                  }}
+                  className="min-h-[42px] rounded-xl border border-white/15 bg-white/5 px-3 text-xs text-zinc-200"
+                >
+                  Novo Código
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-4 rounded-3xl border border-white/10 bg-white/[0.025] p-5">
+              <div className="flex items-center gap-2">
+                <Plug size={20} className="text-cyan-400" />
+                <h2 className="text-sm font-semibold text-white">Entrar no Código do Celular</h2>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={joinCode}
+                  onChange={(e) => setDraftRoom(e.target.value.toUpperCase())}
+                  placeholder="KORA-XXXXXX"
+                  className="min-h-[44px] flex-1 rounded-xl border border-white/15 bg-black/50 px-3 font-mono text-sm uppercase text-white outline-none focus:border-cyan-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const clean = joinCode.trim().toUpperCase();
+                    if (!/^[A-Z0-9-]{6,32}$/.test(clean)) return;
+                    setDraftRoom(null);
+                    updateSettings({
+                      ...settings,
+                      sync: { ...settings.sync, enabled: true, roomCode: clean },
+                    });
+                    void syncNow();
+                    showToast(`Conectado à sala ${clean}`);
+                  }}
+                  className="min-h-[44px] rounded-xl bg-cyan-400 px-4 text-xs font-semibold text-zinc-950"
+                >
+                  Conectar
+                </button>
+              </div>
+
+              <div className="space-y-2 border-t border-white/10 pt-3">
+                <span className="block text-xs font-mono uppercase tracking-wider text-zinc-400">
+                  Dispositivos Conectados ({syncStatus.devices.length})
+                </span>
+                {syncStatus.devices.length === 0 ? (
+                  <p className="text-xs text-zinc-500">Nenhum dispositivo listado ainda.</p>
+                ) : (
+                  syncStatus.devices.map((dev) => (
+                    <div
+                      key={dev.deviceId}
+                      className="flex items-center justify-between rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs"
+                    >
+                      <span className="flex items-center gap-2 text-zinc-100">
+                        {dev.deviceType === "mobile" ? (
+                          <DeviceMobile size={15} className="text-pink-400" />
+                        ) : (
+                          <Desktop size={15} className="text-cyan-400" />
+                        )}
+                        {dev.label}
+                      </span>
+                      <span className="font-mono text-[10px] text-emerald-300">online</span>
                     </div>
-                  )}
-                </div>
-
-                <div className="space-y-3">
-                  <h2 className="text-lg font-semibold text-zinc-100">
-                    Escaneie com o Celular (Display 3D)
-                  </h2>
-                  <p className="text-sm text-zinc-400">
-                    O celular abre o personagem 3D em tela cheia estilo Razer Project Ava, enquanto este
-                    painel no PC fica leve (sem 3D) para controlar roupas, histórico, memória, agenda e
-                    ações ao vivo.
-                  </p>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="text"
-                      value={joinCode}
-                      onChange={(e) => setDraftRoom(e.target.value.toUpperCase())}
-                      placeholder="KORA-XXXXXX"
-                      className="min-h-[44px] min-w-[180px] flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 font-mono text-sm uppercase text-zinc-100 outline-none focus:border-cyan-400"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const clean = joinCode.trim().toUpperCase();
-                        if (clean.length < 6) return;
-                        setDraftRoom(null);
-                        updateSettings({
-                          ...settings,
-                          sync: { ...settings.sync, enabled: true, roomCode: clean },
-                        });
-                      }}
-                      className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-cyan-400/50 bg-cyan-400/15 px-4 text-xs font-medium text-cyan-200"
-                    >
-                      <Plug size={15} />
-                      <span>Conectar</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const code = generateRoomCode();
-                        setDraftRoom(null);
-                        updateSettings({
-                          ...settings,
-                          sync: { ...settings.sync, enabled: true, roomCode: code },
-                        });
-                      }}
-                      className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-cyan-400 px-4 text-xs font-semibold text-zinc-950"
-                    >
-                      <QrCode size={15} weight="bold" />
-                      <span>Nova Sala</span>
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!pairUrl) return;
-                        void navigator.clipboard?.writeText(pairUrl);
-                        setCopiedLink(true);
-                        window.setTimeout(() => setCopiedLink(false), 1800);
-                      }}
-                      className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 text-xs text-cyan-200"
-                    >
-                      {copiedLink ? <Check size={14} /> : <Copy size={14} />}
-                      <span>{copiedLink ? "Link copiado!" : "Copiar link para o celular"}</span>
-                    </button>
-                  </div>
-                </div>
+                  ))
+                )}
               </div>
             </div>
-          )}
-        </section>
-      </div>
-
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-5 right-5 z-40 rounded-full border border-emerald-400/40 bg-[#0C1219]/95 px-4 py-2 text-xs font-medium text-emerald-200 shadow-2xl"
-        >
-          {toast}
-        </div>
-      )}
+          </div>
+        )}
+      </main>
     </div>
   );
 }

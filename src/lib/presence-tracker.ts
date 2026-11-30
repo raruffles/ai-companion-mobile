@@ -24,7 +24,7 @@ function clamp(v: number, min: number, max: number): number {
 }
 
 /**
- * 100% client-side, zero-upload position tracker modeled after Razer Project Ava / Gatebox:
+ * 100% client-side, zero-upload position tracker:
  * - "camera": uses front camera at tiny 160x120 / ~10fps with FaceDetector (if available)
  *   or YCbCr skin+motion centroid fallback so moving left/right makes the avatar follow you.
  * - "sensors": uses mobile DeviceOrientation (tilt) + desktop pointer tracking.

@@ -1,17 +1,16 @@
-# KORA — Open Bot 3D AI Companion (Full-Screen Mobile-First PWA)
+# Lyra — Assistente IA 3D & Estúdio Dress-Up (PWA Mobile-First)
 
-Assistente de IA companheiro 3D estilo **Open Bot / Razer Project Ava** projetado para rodar em **tela cheia o tempo todo (zero-chrome)** no celular e sincronizado em tempo real com o PC.
+Companheira virtual 3D em **tela cheia no celular** (otimizada para Poco M3 e smartphones leves) + **Estúdio Dress-Up 3D no PC (`/pc`)** para trocar roupas, estampas, cores, acessórios e vozes HD naturais ao vivo.
 
-- **Interface Full-Screen All-Time:** abre 100% limpa mostrando apenas o assistente 3D vivo; controles e configurações só aparecem ao **tocar na tela** (com auto-ocultação automática) ou ao **pedir por voz/texto** (`"abrir configurações"`, `"modo full body"`, `"sincronizar com o PC"`).
-- **Áudio Sempre Ligado (Hands-Free):** conversa contínua com detecção de fala (VAD), pausa automática contra eco durante a resposta falada (TTS) e retomada automática da escuta, com Screen Wake Lock ativo.
-- **6 Avatares VRM Embutidos + Vozes por Personagem (DSP Real):** `Nova` (Anime Expressiva), `BotBunny` (Robô com Ring-Mod Vocoder real no Web Audio), `Orion` (Cyber IA estilo Razer), `Kael` (Gamer Tático Grave), `Seed-san` (Anime Energética) e `Hikari` (Anime Suave) + upload local de `.vrm` + importação via URL `.vrm`, enquadramento suave **Full Body / Medium / Close-up**, 6 temas de estúdio e preview de voz com 1 toque.
-- **Sincronização PC ↔ Celular (E2EE AES-256) + Painel PC Leve (`/pc` sem 3D):** abra **`/pc`** no computador para controlar roupas, histórico de conversa, memória de longo prazo, agenda, rastreamento e ações (Acordar, Dormir `Zzz`, Andar, Orbe Razer) **sem abrir o avatar 3D no PC**, enquanto o celular fica dedicado como cápsula holográfica 3D em tela cheia.
-- **Rastreamento de Posição & Vidinha na Cápsula (Razer Project Ava / Gatebox):** acompanha seu movimento esquerda ↔ direita via câmera frontal (100% local, zero envio de vídeo) ou sensores/cursor; entra caminhando, passeia dentro da cápsula, espreguiça, dorme com **`Z z z`** flutuante, exibe cubos holográficos Gatebox e entra em **Modo Orbe Razer**.
-- **Sistema de Controle de Roupas & Acessórios 3D:** presets (`Original`, `Razer Cyber`, `Gatebox Holo`, `Stealth Neon`, `Sakura Pop`), cores individuais por peça (cima, baixo, sapatos, cabelo — preservando pele/olhos), brilho neon emissivo, **Headset Cat-Ear Razer 3D**, **Visor Cyber** e controle de camadas do VRM.
-- **Estilo Razer Project Ava + Alexa / Google Assistente:** persona `AVA // Razer Gamer`, controle de volume mestre por voz/botão (`"aumentar som"`, `"abaixar volume"`, `"volume 40%"`, `"mudo"`), brilho/dimmer noturno, som ambiente procedural offline (`Chuva`, `Cyber Focus`), cooldowns de jogo (`+90s`), **Agenda com alertas falados e exportação `.ICS`**, tarefas diárias, resumo do dia, clima, calculadora/conversor e ações rápidas mobile/PC.
-- **Modo Holograma Pepper's Ghost 45°:** fundo `#000000` OLED absoluto, HUD ocultável com toque duplo, `Flip H`, `Flip V`, rotação `0°/90°/180°/270°` e escala.
-
-Arquitetura 100% gratuita e sem dependência de APIs pagas.
+- **Identidade Própria — Lyra (Nome Editável):** escolha o nome da sua avatar principal diretamente no Estúdio PC e mantenha os 6 personagens 3D embarcados (`Lyra`, `Hikari`, `Kael` [Masculino], `Seed-san`, `BotBunny` [4.3 MB] e `Orion` [5.9 MB]) + upload `.vrm` local/URL.
+- **Estúdio de Troca de Roupas 3D (`/pc`) Estilo Dress-Up Game:** mostra o personagem 3D interativo ao lado das categorias de roupa, estampas (`Liso`, `Xadrez`, `Jeans`, `Listras`, `Poá`, `Neon`) e paleta de 14 cores + seletor livre.
+  - **Regra Estrita de Vestuário Seguro:** permite trocar ou tirar peças externas (blusa, saia, calça, short, meias, sapatos) até o conjunto íntimo base (sutiã + calcinha para personagens femininas; cueca boxer para `Kael`), **mas NUNCA sem roupa**.
+  - **Peças & Acessórios 3D Reais:** `Saia Pregueada 3D`, `Cropped`, `Regata`, `Camiseta`, `Manga Longa`, `Vestido`, `Shortinho`, `Calça/Legging`, `Meia 3/4 Escolar`, `Laço/Tiara`, `Óculos Fashion`, `Choker`, `Mochila 3D`, `Headset Gato`, `Visor Cyber`, `Asas Holo 3D`, `Cubos Holo`, `Cápsula LED` e `Orbe de Energia`.
+- **Vozes HD Naturais (Sem Voz Robótica):**
+  - Playback via `Web Audio API` (`AudioBufferSourceNode`) com EQ quente de estúdio — elimina bloqueio de autoplay no Android Chrome que derrubava para voz robótica.
+  - **Neural HD 96kbps Grátis** (5 vozes femininas + voz masculina BR), **Gemini 2.5 Flash Studio HD** (ultra-humana com chave grátis do Google AI Studio) e **OmniVoice Local no PC** (`python3 scripts/omnivoice_server.py`).
+  - Botões **Ouvir no PC** e **Testar Celular** + botão verde **Aplicar & Sync no Celular** com criptografia ponta-a-ponta (AES-256-GCM + PBKDF2).
+- **Mini-Vida Autônoma & Tela Cheia Mobile:** entra caminhando, passeia esquerda ↔ direita, olha ao redor, espreguiça, acena, dorme com **`Z z z`**, conversa por voz contínua, gerencia agenda (`.ICS`), tarefas, notas, memória de longo prazo e modo Holograma 45°.
 
 ---
 
@@ -24,29 +23,20 @@ cd ai-companion-mobile
 npm install
 ```
 
-### 2. Configurar provedor LLM gratuito (opcional)
-Funciona imediatamente no **Modo Demo Local** (sem chave). Para ativar um LLM completo grátis, copie `.env.example` para `.env.local` **ou** diga `"abrir configurações"` e cole a chave no celular:
+### 2. Configurar chave gratuita (opcional — para LLM & Gemini Studio Voice)
+Funciona imediatamente no **Modo Demo Local** + **Voz Neural HD 96kbps** sem nenhuma chave. Para voz ultra-humana **Gemini 2.5 Studio** ou LLM completo grátis, cole a chave no painel ou em `.env.local`:
+- **Google Gemini Free** (`https://aistudio.google.com/apikey`) — `gemini-2.5-flash` + **Gemini Studio TTS**
 - **Groq Free** (`https://console.groq.com/keys`) — `llama-3.3-70b-versatile` + Whisper STT
 - **OpenRouter Free** (`https://openrouter.ai/keys`) — `meta-llama/llama-3.3-70b-instruct:free`
-- **Google Gemini Free** (`https://aistudio.google.com/apikey`) — `gemini-2.5-flash`
-- **Ollama Local** (`http://127.0.0.1:11434/v1`) — offline no PC
+- **Ollama Local** (`http://127.0.0.1:11434/v1`)
 
 ### 3. Rodar e sincronizar PC ↔ Celular
 ```bash
 npm run dev
 ```
-1. Abra no PC a rota **`/pc`** (`http://localhost:3000/pc` ou na URL publicada na Vercel `/pc`) — zero 3D/GPU no PC.
-2. Copie o código curto (`KORA-XXXXXX`) ou escaneie o **QR Code** com o celular; o celular abre o personagem 3D em tela cheia ultraleve (otimizado para celulares como Poco M3).
-3. Edite roupas, voz feminina (`Thalita`, `Francisca`, `Ava`, `Emma`, `Vivienne` ou `OmniVoice` local via `python3 scripts/omnivoice_server.py`), memória, agenda e ações no PC e clique em **Aplicar & Sync no Celular**.
-4. No navegador do celular, toque em **Adicionar à tela inicial** para instalar o PWA sem barra superior/inferior.
-
----
-
-## Como Adicionar Novos Avatares `.vrm`
-
-1. **Upload local pelo celular/PC:** toque na tela -> nome do avatar -> **Subir `.VRM`** (salvo offline no IndexedDB).
-2. **Importar via link:** no Estúdio de Avatares, clique em **URL `.VRM`** e cole qualquer link `https://...vrm`.
-3. **Embutido no repositório:** coloque o arquivo em `public/models/` e registre em `src/lib/avatars.ts`.
+1. No PC, abra `/pc` (`http://localhost:3000/pc` ou https://ai-companion-mobile.vercel.app/pc) para montar looks 3D ao vivo, testar vozes e editar memória/agenda.
+2. No celular, escaneie o QR Code ou digite o código `KORA-XXXXXX` em https://ai-companion-mobile.vercel.app e toque em **Adicionar à tela inicial** para tela cheia definitiva.
+3. Clique em **Aplicar & Sync no Celular** para atualizar look, nome e voz instantaneamente.
 
 ---
 
@@ -57,5 +47,5 @@ npm run typecheck   # tsc --noEmit
 npm test            # Vitest (unit + API routes + E2EE sync)
 npm run lint        # ESLint
 npm run build       # Next.js production build
-npm run test:e2e    # Playwright E2E (mobile 390x844 + desktop 1440x900)
+npm run test:e2e    # Playwright E2E (mobile 390x844 + PC Dress-Up Studio 1440x900)
 ```

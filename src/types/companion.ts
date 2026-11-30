@@ -20,11 +20,11 @@ export type VrmaClipId =
 
 export type LanguageCode = "pt-BR" | "en-US";
 
-export type PersonaId = "openbot" | "razer" | "sarcastic" | "jarvis" | "zen";
+export type PersonaId = "openbot" | "gamer" | "sarcastic" | "jarvis" | "zen";
 
 export type LLMProviderId = "demo" | "groq" | "openrouter" | "gemini" | "ollama";
 
-export type TTSProviderId = "edge" | "webspeech" | "kokoro";
+export type TTSProviderId = "edge" | "gemini" | "kokoro" | "webspeech";
 
 export type STTProviderId = "webspeech" | "groq-whisper";
 
@@ -59,24 +59,69 @@ export type IdleActionCommand =
   | "orb-on"
   | "orb-off";
 
+export type AvatarGender = "female" | "male";
+
+export type TopGarmentStyle =
+  | "original"
+  | "cropped"
+  | "tank"
+  | "tshirt"
+  | "longsleeve"
+  | "dress"
+  | "underwear";
+
+export type BottomGarmentStyle =
+  | "original"
+  | "pleated-skirt"
+  | "shorts"
+  | "leggings"
+  | "underwear";
+
+export type SocksStyle = "none" | "ankle" | "knee" | "thigh" | "tights";
+
+export type ShoesStyle = "original" | "barefoot";
+
+export type GarmentPattern =
+  | "solid"
+  | "plaid"
+  | "denim"
+  | "stripes"
+  | "polka"
+  | "cyber";
+
 export type OutfitPresetId =
   | "original"
-  | "razer-cyber"
-  | "gatebox-neon"
-  | "stealth-violet"
-  | "sakura-gold"
+  | "casual-jeans"
+  | "colegial-xadrez"
+  | "cyber-neon"
+  | "sakura-pop"
+  | "street-violet"
+  | "esportivo"
+  | "intimo-casa"
   | "custom";
 
 export interface WardrobeConfig {
   preset: OutfitPresetId;
+  topStyle: TopGarmentStyle;
+  bottomStyle: BottomGarmentStyle;
+  socksStyle: SocksStyle;
+  shoesStyle: ShoesStyle;
+  pattern: GarmentPattern;
   topColor: string;
   bottomColor: string;
   shoesColor: string;
+  socksColor: string;
+  underwearColor: string;
   hairColor: string;
   accentColor: string;
   neonGlow: number;
+  hairBow: boolean;
+  glasses: boolean;
+  choker: boolean;
+  backpack: boolean;
   catHeadset: boolean;
   cyberVisor: boolean;
+  holoWings: boolean;
   holoCubes: boolean;
   capsuleFrame: boolean;
   orbMode: boolean;
@@ -146,6 +191,7 @@ export interface SyncConfig {
 export interface AvatarEntry {
   id: string;
   name: string;
+  gender: AvatarGender;
   subtitle: {
     "pt-BR": string;
     "en-US": string;
@@ -196,6 +242,8 @@ export interface HologramConfig {
 }
 
 export interface CompanionSettings {
+  settingsVersion?: number;
+  companionName: string;
   language: LanguageCode;
   avatarId: string;
   personaId: PersonaId;
@@ -209,6 +257,7 @@ export interface CompanionSettings {
   ollamaBaseUrl: string;
   ttsProvider: TTSProviderId;
   ttsVoice: string;
+  geminiVoice: string;
   voiceFx: VoiceFxMode;
   masterVolume: number;
   muted: boolean;
@@ -293,6 +342,7 @@ export interface AgendaEvent {
 }
 
 export interface CompanionControlCommand {
+  companionName?: string;
   cameraFraming?: CameraFraming;
   avatarId?: string;
   personaId?: PersonaId;
@@ -311,6 +361,7 @@ export interface CompanionControlCommand {
   voiceFx?: VoiceFxMode;
   ttsVoice?: string;
   ttsProvider?: TTSProviderId;
+  geminiVoice?: string;
   ambientSound?: AmbientSoundId;
   gamingMode?: boolean;
   wardrobePreset?: OutfitPresetId;
@@ -368,10 +419,12 @@ export interface SyncSnapshotPayload {
   agendaEvents: AgendaEvent[];
   timers: CompanionTimer[];
   appearance?: {
+    companionName?: string;
     avatarId: string;
     personaId: PersonaId;
     ttsVoice?: string;
     ttsProvider?: TTSProviderId;
+    geminiVoice?: string;
     voiceFx?: VoiceFxMode;
     masterVolume?: number;
     muted?: boolean;

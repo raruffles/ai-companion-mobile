@@ -151,15 +151,15 @@ function formatToolSummary(
     if (typeof applied.gamingMode === "boolean") {
       return lang === "pt-BR"
         ? applied.gamingMode
-          ? "[emotion:happy] [action:clapping] Modo Gamer Razer ativado! Voz contínua ligada e pronto para callouts."
-          : "[emotion:relaxed] Modo Gamer Razer desativado."
+          ? "[emotion:happy] [action:clapping] Modo Gamer Pro ativado! Voz contínua ligada e pronta para callouts."
+          : "[emotion:relaxed] Modo Gamer Pro desativado."
         : applied.gamingMode
-          ? "[emotion:happy] [action:clapping] Razer Gaming Mode engaged! Always-on voice active."
-          : "[emotion:relaxed] Razer Gaming Mode disabled.";
+          ? "[emotion:happy] [action:clapping] Gamer Pro Mode engaged! Always-on voice active."
+          : "[emotion:relaxed] Gamer Pro Mode disabled.";
     }
     if (applied.wardrobePreset) {
       return lang === "pt-BR"
-        ? `[emotion:happy] [action:clapping] Troquei o visual da roupa para ${String(applied.wardrobePreset)}!`
+        ? `[emotion:happy] [action:clapping] Troquei o look para ${String(applied.wardrobePreset)}!`
         : `[emotion:happy] [action:clapping] Switched outfit preset to ${String(applied.wardrobePreset)}!`;
     }
     if (applied.wardrobePatch && typeof applied.wardrobePatch === "object") {
@@ -167,19 +167,19 @@ function formatToolSummary(
       if (typeof patch.orbMode === "boolean") {
         return lang === "pt-BR"
           ? patch.orbMode
-            ? "[emotion:happy] Modo Orbe Razer ativado!"
+            ? "[emotion:happy] Modo Orbe de Energia ativado!"
             : "[emotion:happy] Voltei para a forma de avatar 3D!"
           : patch.orbMode
-            ? "[emotion:happy] Razer Energy Orb engaged!"
+            ? "[emotion:happy] Energy Orb mode engaged!"
             : "[emotion:happy] Back in 3D avatar form!";
       }
       if (typeof patch.catHeadset === "boolean") {
         return lang === "pt-BR"
           ? patch.catHeadset
-            ? "[emotion:happy] Headset Cat-Ear Razer equipado!"
+            ? "[emotion:happy] Headset Orelha de Gato equipado!"
             : "[emotion:relaxed] Headset guardado."
           : patch.catHeadset
-            ? "[emotion:happy] Cat-Ear Cyber Headset equipped!"
+            ? "[emotion:happy] Cat-Ear Headset equipped!"
             : "[emotion:relaxed] Headset removed.";
       }
       return lang === "pt-BR"
@@ -232,7 +232,7 @@ function formatToolSummary(
         settings: { pt: "as configurações", en: "Settings" },
         avatars: { pt: "o estúdio de avatares e vozes", en: "Avatar & Voice Studio" },
         sync: { pt: "a sincronização PC ↔ Celular", en: "PC ↔ Mobile Sync" },
-        agent: { pt: "a central Alexa/Razer & Agenda", en: "Alexa/Razer & Agenda Hub" },
+        agent: { pt: "a central de Assistente & Agenda", en: "Assistant & Agenda Hub" },
         chat: { pt: "o histórico da conversa", en: "Chat History" },
         hologram: { pt: "o modo Holograma", en: "Hologram Mode" },
       };
@@ -565,7 +565,7 @@ export function decideDemoResponse(
     };
   }
 
-  // Ambient Soundscape & Razer Gaming Mode
+  // Ambient Soundscape & Gamer Pro Mode
   if (/(som de chuva|tocar chuva|play rain)/i.test(lower)) {
     return {
       toolCall: {
@@ -593,7 +593,7 @@ export function decideDemoResponse(
       },
     };
   }
-  if (/(modo gamer|modo razer|modo jogo|razer mode|gaming mode)/i.test(lower)) {
+  if (/(modo gamer|modo jogo|gaming mode|gamer pro)/i.test(lower)) {
     const turnOff = /(sair|desativ|deslig|off|disable)/i.test(lower);
     return {
       toolCall: {
@@ -633,31 +633,40 @@ export function decideDemoResponse(
     };
   }
 
-  // Wardrobe & Outfit Controls (Razer Cyber, Gatebox, Stealth, Sakura, Headset, Energy Orb)
-  if (/(roupa razer|outfit razer|roupa cyber|roupa verde|razer outfit)/i.test(lower)) {
+  // Dress-Up Wardrobe & Outfit Controls
+  if (/(roupa cyber|outfit cyber|roupa verde|cyber neon)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
         name: "control_companion",
-        arguments: { wardrobePreset: "razer-cyber" },
+        arguments: { wardrobePreset: "cyber-neon" },
       },
     };
   }
-  if (/(roupa gatebox|roupa holo|roupa branca|gatebox outfit)/i.test(lower)) {
+  if (/(roupa colegial|roupa xadrez|saia xadrez|plaid outfit)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
         name: "control_companion",
-        arguments: { wardrobePreset: "gatebox-neon" },
+        arguments: { wardrobePreset: "colegial-xadrez" },
       },
     };
   }
-  if (/(roupa stealth|roupa preta|roupa roxa|roupa violeta|stealth outfit)/i.test(lower)) {
+  if (/(roupa jeans|casual jeans|short jeans|casual outfit)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
         name: "control_companion",
-        arguments: { wardrobePreset: "stealth-violet" },
+        arguments: { wardrobePreset: "casual-jeans" },
+      },
+    };
+  }
+  if (/(roupa street|roupa preta|roupa roxa|roupa violeta|street outfit)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { wardrobePreset: "street-violet" },
       },
     };
   }
@@ -666,7 +675,7 @@ export function decideDemoResponse(
       toolCall: {
         id: `demo_tool_${Date.now()}`,
         name: "control_companion",
-        arguments: { wardrobePreset: "sakura-gold" },
+        arguments: { wardrobePreset: "sakura-pop" },
       },
     };
   }
@@ -689,7 +698,7 @@ export function decideDemoResponse(
       },
     };
   }
-  if (/(modo orbe|virar orbe|razer orb|energy orb|voltar avatar)/i.test(lower)) {
+  if (/(modo orbe|virar orbe|energy orb|voltar avatar)/i.test(lower)) {
     const off = /(sair|voltar|desativ|deslig|off)/i.test(lower);
     return {
       toolCall: {
@@ -779,7 +788,7 @@ export function decideDemoResponse(
       },
     };
   }
-  if (/(abrir|abre|mostrar|open).*(open\s*bot|agenda|rotina|hub|alexa|razer)/i.test(lower)) {
+  if (/(abrir|abre|mostrar|open).*(open\s*bot|agenda|rotina|hub|alexa|assistente)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
@@ -1007,17 +1016,17 @@ export function decideDemoResponse(
   }
 
   if (lang === "pt-BR") {
-    if (persona === "razer") {
+    if (persona === "gamer") {
       return {
-        text: "[emotion:happy] AVA Razer Gamer online! Posso controlar volume, brilho, timers de respawn/dragão, som de foco, agenda, voz de robô ou sincronizar com seu PC — tudo por voz sem tirar a mão do jogo.",
+        text: "[emotion:happy] Lyra Gamer Pro online! Posso controlar volume, brilho, timers de jogo, som de foco, agenda, trocar looks ou sincronizar com seu PC.",
       };
     }
     return {
-      text: "[emotion:happy] KORA pronta estilo Alexa & Razer! Experimente dizer 'aumentar som', 'diminuir brilho', 'agendar reunião hoje às 18h', 'voz de robô', 'modo gamer', 'full body' ou 'sincronizar com o PC'.",
+      text: "[emotion:happy] Oi! Eu sou a Lyra! Experimente dizer 'aumentar som', 'diminuir brilho', 'agendar reunião hoje às 18h', 'roupa colegial', 'modo gamer' ou 'sincronizar com o PC'.",
     };
   }
 
   return {
-    text: "[emotion:happy] KORA Alexa & Razer Agent ready! Try 'volume up', 'dim brightness', 'schedule meeting at 18:00', 'robot voice', 'gaming mode', 'full body', or 'sync PC'.",
+    text: "[emotion:happy] Hi! I'm Lyra! Try 'volume up', 'dim brightness', 'schedule meeting at 18:00', 'plaid outfit', 'gaming mode', or 'sync PC'.",
   };
 }

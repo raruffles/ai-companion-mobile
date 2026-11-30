@@ -1,38 +1,49 @@
 "use client";
 
 import {
-  ArrowCounterClockwise,
   Atom,
+  Backpack,
   Cube,
   Eyeglasses,
+  Eye,
+  EyeSlash,
   Headphones,
+  Heart,
+  ShieldCheck,
   Sparkle,
   TShirt,
 } from "@phosphor-icons/react";
-import type { LanguageCode, OutfitPresetId, WardrobeConfig } from "@/types/companion";
+import type { AvatarGender, LanguageCode, WardrobeConfig } from "@/types/companion";
 import {
   applyWardrobePreset,
-  DEFAULT_WARDROBE,
+  BOTTOM_STYLE_OPTIONS,
   OUTFIT_PRESETS,
+  PATTERN_OPTIONS,
+  SHOES_STYLE_OPTIONS,
+  SOCKS_STYLE_OPTIONS,
+  TOP_STYLE_OPTIONS,
   WARDROBE_COLOR_SWATCHES,
 } from "@/lib/wardrobe";
 
 interface WardrobePanelProps {
   language: LanguageCode;
+  gender?: AvatarGender;
   wardrobe: WardrobeConfig;
-  detectedMeshes?: string[];
+  detectedMeshes: string[];
   onChange: (next: WardrobeConfig) => void;
 }
 
 export function WardrobePanel({
   language,
+  gender = "female",
   wardrobe,
-  detectedMeshes = [],
+  detectedMeshes,
   onChange,
 }: WardrobePanelProps) {
   const isPt = language === "pt-BR";
+  const isMale = gender === "male";
 
-  const updateSlot = (patch: Partial<WardrobeConfig>) => {
+  const update = (patch: Partial<WardrobeConfig>) => {
     onChange({
       ...wardrobe,
       ...patch,
@@ -42,261 +53,400 @@ export function WardrobePanel({
 
   const toggleMesh = (meshName: string) => {
     const exists = wardrobe.hiddenMeshes.includes(meshName);
-    const nextHidden = exists
+    const hiddenMeshes = exists
       ? wardrobe.hiddenMeshes.filter((m) => m !== meshName)
       : [...wardrobe.hiddenMeshes, meshName];
-    updateSlot({ hiddenMeshes: nextHidden });
+    update({ hiddenMeshes });
   };
-
-  const colorRows: Array<{
-    key: "topColor" | "bottomColor" | "shoesColor" | "hairColor";
-    label: string;
-    value: string;
-  }> = [
-    { key: "topColor", label: isPt ? "Roupa Cima / Jaqueta" : "Top / Jacket", value: wardrobe.topColor },
-    { key: "bottomColor", label: isPt ? "Roupa Baixo / Saia" : "Bottom / Pants", value: wardrobe.bottomColor },
-    { key: "shoesColor", label: isPt ? "Sapatos / Botas" : "Shoes / Boots", value: wardrobe.shoesColor },
-    { key: "hairColor", label: isPt ? "Cor do Cabelo" : "Hair Color", value: wardrobe.hairColor },
-  ];
 
   return (
     <div className="space-y-4">
-      {/* Outfit Presets */}
-      <div className="space-y-2 rounded-2xl border border-emerald-400/25 bg-emerald-400/[0.04] p-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-emerald-300">
-            <TShirt size={15} weight="duotone" />
-            <span>{isPt ? "Presets de Roupa & Estilo" : "Outfit & Style Presets"}</span>
-          </span>
-          <button
-            type="button"
-            data-testid="wardrobe-reset-btn"
-            onClick={() => onChange({ ...DEFAULT_WARDROBE })}
-            className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-zinc-400 hover:text-cyan-300"
-          >
-            <ArrowCounterClockwise size={13} />
-            <span>Reset</span>
-          </button>
-        </div>
+      {/* Modesty Notice */}
+      <div className="flex items-center gap-2 rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-3 py-2 text-[11px] text-emerald-200">
+        <ShieldCheck size={16} weight="duotone" className="shrink-0" />
+        <span>
+          {isPt
+            ? isMale
+              ? "Troca de roupa segura: cueca boxer base sempre vestida (nunca sem roupa)."
+              : "Troca de roupa segura: sutiã e calcinha base sempre vestidos (nunca sem roupa)."
+            : isMale
+              ? "Safe dress-up: boxer briefs always worn underneath (never nude)."
+              : "Safe dress-up: bra & panties always worn underneath (never nude)."}
+        </span>
+      </div>
 
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-          {OUTFIT_PRESETS.map((preset) => {
-            const active = wardrobe.preset === preset.id;
+      {/* Outfit Presets */}
+      <div>
+        <div className="mb-2 flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-zinc-400">
+          <TShirt size={14} className="text-pink-400" />
+          <span>{isPt ? "Looks Prontos" : "Outfit Looks"}</span>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {OUTFIT_PRESETS.map((p) => {
+            const active = wardrobe.preset === p.id;
             return (
               <button
-                key={preset.id}
+                key={p.id}
                 type="button"
-                data-testid={`outfit-preset-${preset.id}`}
-                onClick={() => onChange(applyWardrobePreset(wardrobe, preset.id as OutfitPresetId))}
-                className={`flex min-h-[44px] flex-col items-start justify-center rounded-xl border px-2.5 py-1.5 text-left transition ${
+                data-testid={`wardrobe-preset-${p.id}`}
+                onClick={() => onChange(applyWardrobePreset(wardrobe, p.id))}
+                className={`flex min-h-[48px] flex-col items-start justify-center rounded-xl border px-3 py-2 text-left transition active:scale-[0.98] ${
                   active
-                    ? "border-emerald-400/70 bg-emerald-400/15 text-emerald-100"
-                    : "border-white/10 bg-black/35 text-zinc-300 hover:bg-white/5"
+                    ? "border-pink-400/70 bg-pink-500/15 text-pink-100"
+                    : "border-white/10 bg-white/[0.03] text-zinc-200"
                 }`}
               >
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/30"
-                    style={{ backgroundColor: preset.swatch }}
-                  />
-                  <span className="text-xs font-semibold">{preset.label[language]}</span>
-                </div>
-                <span className="mt-0.5 line-clamp-1 text-[10px] text-zinc-400">
-                  {preset.hint[language]}
+                <span className="flex items-center gap-1.5 text-xs font-semibold">
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: p.swatch }} />
+                  {p.label[language]}
                 </span>
+                <span className="line-clamp-1 text-[10px] text-zinc-400">{p.hint[language]}</span>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* 3D Accessories & Razer / Gatebox Capsule Effects */}
-      <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
-        <span className="block text-xs font-mono uppercase tracking-wider text-zinc-400">
-          {isPt ? "Acessórios 3D & Cápsula Razer / Gatebox" : "3D Gear & Razer / Gatebox Capsule"}
+      {/* Top Garment Style */}
+      <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.025] p-3">
+        <span className="block text-xs font-mono uppercase tracking-wider text-pink-300">
+          {isPt ? "Blusa / Parte de Cima" : "Top Garment"}
         </span>
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+        <div className="flex flex-wrap gap-1.5">
+          {TOP_STYLE_OPTIONS.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              data-testid={`top-style-${opt.id}`}
+              onClick={() => update({ topStyle: opt.id })}
+              className={`min-h-[36px] rounded-xl border px-2.5 text-xs font-medium ${
+                wardrobe.topStyle === opt.id
+                  ? "border-pink-400/70 bg-pink-500/20 text-pink-100"
+                  : "border-white/10 bg-black/30 text-zinc-300"
+              }`}
+            >
+              {isMale && opt.maleLabel ? opt.maleLabel[language] : opt.label[language]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Bottom Garment Style */}
+      <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.025] p-3">
+        <span className="block text-xs font-mono uppercase tracking-wider text-cyan-300">
+          {isPt ? "Calça / Saia / Short" : "Bottom Garment"}
+        </span>
+        <div className="flex flex-wrap gap-1.5">
+          {BOTTOM_STYLE_OPTIONS.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              data-testid={`bottom-style-${opt.id}`}
+              onClick={() => update({ bottomStyle: opt.id })}
+              className={`min-h-[36px] rounded-xl border px-2.5 text-xs font-medium ${
+                wardrobe.bottomStyle === opt.id
+                  ? "border-cyan-400/70 bg-cyan-500/20 text-cyan-100"
+                  : "border-white/10 bg-black/30 text-zinc-300"
+              }`}
+            >
+              {isMale && opt.maleLabel ? opt.maleLabel[language] : opt.label[language]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Socks, Shoes & Fabric Pattern */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.025] p-3">
+          <span className="block text-xs font-mono uppercase tracking-wider text-zinc-400">
+            {isPt ? "Meias & Sapatos" : "Socks & Shoes"}
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {SOCKS_STYLE_OPTIONS.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => update({ socksStyle: s.id })}
+                className={`min-h-[32px] rounded-lg border px-2 text-[11px] ${
+                  wardrobe.socksStyle === s.id
+                    ? "border-violet-400/70 bg-violet-500/20 text-violet-100"
+                    : "border-white/10 bg-black/30 text-zinc-300"
+                }`}
+              >
+                {s.label[language]}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {SHOES_STYLE_OPTIONS.map((sh) => (
+              <button
+                key={sh.id}
+                type="button"
+                onClick={() => update({ shoesStyle: sh.id })}
+                className={`min-h-[32px] rounded-lg border px-2.5 text-[11px] ${
+                  wardrobe.shoesStyle === sh.id
+                    ? "border-amber-400/70 bg-amber-500/20 text-amber-100"
+                    : "border-white/10 bg-black/30 text-zinc-300"
+                }`}
+              >
+                {sh.label[language]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.025] p-3">
+          <span className="block text-xs font-mono uppercase tracking-wider text-zinc-400">
+            {isPt ? "Estampa / Tecido" : "Fabric Pattern"}
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {PATTERN_OPTIONS.map((pat) => (
+              <button
+                key={pat.id}
+                type="button"
+                onClick={() => update({ pattern: pat.id })}
+                className={`min-h-[34px] rounded-lg border px-2.5 text-xs ${
+                  wardrobe.pattern === pat.id
+                    ? "border-pink-400/70 bg-pink-500/20 text-pink-100"
+                    : "border-white/10 bg-black/30 text-zinc-300"
+                }`}
+              >
+                {pat.label[language]}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Per-Garment Color Controls */}
+      <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.025] p-3">
+        <span className="block text-xs font-mono uppercase tracking-wider text-zinc-400">
+          {isPt ? "Cores por Peça" : "Colors per Piece"}
+        </span>
+        {(
+          [
+            { key: "topColor", label: isPt ? "Blusa / Top" : "Top" },
+            { key: "bottomColor", label: isPt ? "Saia / Calça / Short" : "Bottom" },
+            { key: "underwearColor", label: isPt ? (isMale ? "Cueca Base" : "Sutiã & Calcinha") : "Basewear" },
+            { key: "shoesColor", label: isPt ? "Sapatos" : "Shoes" },
+            { key: "hairColor", label: isPt ? "Cabelo" : "Hair" },
+            { key: "accentColor", label: isPt ? "Acessórios / Aura" : "Accessories / Aura" },
+          ] as const
+        ).map((row) => (
+          <div key={row.key} className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-zinc-300">{row.label}</span>
+              <input
+                type="color"
+                aria-label={row.label}
+                value={wardrobe[row.key] || "#EC4899"}
+                onChange={(e) => update({ [row.key]: e.target.value })}
+                className="h-6 w-8 cursor-pointer rounded border border-white/20 bg-transparent"
+              />
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {WARDROBE_COLOR_SWATCHES.map((sw) => {
+                const selected = wardrobe[row.key] === sw.hex;
+                return (
+                  <button
+                    key={`${row.key}-${sw.label}`}
+                    type="button"
+                    onClick={() => update({ [row.key]: sw.hex })}
+                    className={`flex min-h-[30px] items-center gap-1 rounded-lg border px-2 text-[11px] ${
+                      selected
+                        ? "border-pink-400 bg-pink-400/20 text-pink-100"
+                        : "border-white/10 bg-black/30 text-zinc-300"
+                    }`}
+                  >
+                    {sw.hex && (
+                      <span
+                        className="h-2.5 w-2.5 rounded-full border border-white/25"
+                        style={{ backgroundColor: sw.hex }}
+                      />
+                    )}
+                    <span>{sw.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* 3D Dress-Up Accessories */}
+      <div className="space-y-2 rounded-2xl border border-pink-400/20 bg-pink-400/[0.04] p-3">
+        <span className="block text-xs font-mono uppercase tracking-wider text-pink-300">
+          {isPt ? "Acessórios 3D & Palco" : "3D Accessories & Stage"}
+        </span>
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            data-testid="toggle-cat-headset"
-            aria-pressed={wardrobe.catHeadset}
-            onClick={() => updateSlot({ catHeadset: !wardrobe.catHeadset })}
-            className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition ${
-              wardrobe.catHeadset
-                ? "border-emerald-400/65 bg-emerald-400/20 text-emerald-100"
+            data-testid="wardrobe-hairbow-toggle"
+            onClick={() => update({ hairBow: !wardrobe.hairBow })}
+            className={`flex min-h-[42px] items-center gap-2 rounded-xl border px-3 text-xs font-medium ${
+              wardrobe.hairBow
+                ? "border-pink-400/60 bg-pink-400/20 text-pink-100"
                 : "border-white/10 bg-black/30 text-zinc-300"
             }`}
           >
-            <Headphones size={15} />
+            <Heart size={16} />
+            <span>{isPt ? "Laço / Tiara" : "Hair Bow"}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="wardrobe-glasses-toggle"
+            onClick={() => update({ glasses: !wardrobe.glasses })}
+            className={`flex min-h-[42px] items-center gap-2 rounded-xl border px-3 text-xs font-medium ${
+              wardrobe.glasses
+                ? "border-cyan-400/60 bg-cyan-400/20 text-cyan-100"
+                : "border-white/10 bg-black/30 text-zinc-300"
+            }`}
+          >
+            <Eyeglasses size={16} />
+            <span>{isPt ? "Óculos Fashion" : "Glasses"}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="wardrobe-choker-toggle"
+            onClick={() => update({ choker: !wardrobe.choker })}
+            className={`flex min-h-[42px] items-center gap-2 rounded-xl border px-3 text-xs font-medium ${
+              wardrobe.choker
+                ? "border-violet-400/60 bg-violet-400/20 text-violet-100"
+                : "border-white/10 bg-black/30 text-zinc-300"
+            }`}
+          >
+            <Sparkle size={16} />
+            <span>{isPt ? "Choker / Colar" : "Choker"}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="wardrobe-backpack-toggle"
+            onClick={() => update({ backpack: !wardrobe.backpack })}
+            className={`flex min-h-[42px] items-center gap-2 rounded-xl border px-3 text-xs font-medium ${
+              wardrobe.backpack
+                ? "border-amber-400/60 bg-amber-400/20 text-amber-100"
+                : "border-white/10 bg-black/30 text-zinc-300"
+            }`}
+          >
+            <Backpack size={16} />
+            <span>{isPt ? "Mochila 3D" : "3D Backpack"}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="wardrobe-headset-toggle"
+            onClick={() => update({ catHeadset: !wardrobe.catHeadset })}
+            className={`flex min-h-[42px] items-center gap-2 rounded-xl border px-3 text-xs font-medium ${
+              wardrobe.catHeadset
+                ? "border-emerald-400/60 bg-emerald-400/20 text-emerald-100"
+                : "border-white/10 bg-black/30 text-zinc-300"
+            }`}
+          >
+            <Headphones size={16} />
             <span>{isPt ? "Headset Gato" : "Cat Headset"}</span>
           </button>
 
           <button
             type="button"
-            data-testid="toggle-cyber-visor"
-            aria-pressed={wardrobe.cyberVisor}
-            onClick={() => updateSlot({ cyberVisor: !wardrobe.cyberVisor })}
-            className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition ${
+            data-testid="wardrobe-visor-toggle"
+            onClick={() => update({ cyberVisor: !wardrobe.cyberVisor })}
+            className={`flex min-h-[42px] items-center gap-2 rounded-xl border px-3 text-xs font-medium ${
               wardrobe.cyberVisor
-                ? "border-cyan-400/65 bg-cyan-400/20 text-cyan-100"
+                ? "border-cyan-400/60 bg-cyan-400/20 text-cyan-100"
                 : "border-white/10 bg-black/30 text-zinc-300"
             }`}
           >
-            <Eyeglasses size={15} />
-            <span>Visor Cyber</span>
+            <Sparkle size={16} />
+            <span>{isPt ? "Visor Cyber" : "Cyber Visor"}</span>
           </button>
 
           <button
             type="button"
-            data-testid="toggle-holo-cubes"
-            aria-pressed={wardrobe.holoCubes}
-            onClick={() => updateSlot({ holoCubes: !wardrobe.holoCubes })}
-            className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition ${
-              wardrobe.holoCubes
-                ? "border-cyan-400/65 bg-cyan-400/20 text-cyan-100"
+            onClick={() => update({ holoWings: !wardrobe.holoWings })}
+            className={`flex min-h-[42px] items-center gap-2 rounded-xl border px-3 text-xs font-medium ${
+              wardrobe.holoWings
+                ? "border-pink-400/60 bg-pink-400/20 text-pink-100"
                 : "border-white/10 bg-black/30 text-zinc-300"
             }`}
           >
-            <Cube size={15} />
+            <Sparkle size={16} />
+            <span>{isPt ? "Asas Holo 3D" : "Holo Wings"}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="wardrobe-cubes-toggle"
+            onClick={() => update({ holoCubes: !wardrobe.holoCubes })}
+            className={`flex min-h-[42px] items-center gap-2 rounded-xl border px-3 text-xs font-medium ${
+              wardrobe.holoCubes
+                ? "border-cyan-400/60 bg-cyan-400/20 text-cyan-100"
+                : "border-white/10 bg-black/30 text-zinc-300"
+            }`}
+          >
+            <Cube size={16} />
             <span>{isPt ? "Cubos Holo" : "Holo Cubes"}</span>
           </button>
 
           <button
             type="button"
-            data-testid="toggle-capsule-frame"
-            aria-pressed={wardrobe.capsuleFrame}
-            onClick={() => updateSlot({ capsuleFrame: !wardrobe.capsuleFrame })}
-            className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition ${
+            data-testid="wardrobe-capsule-toggle"
+            onClick={() => update({ capsuleFrame: !wardrobe.capsuleFrame })}
+            className={`flex min-h-[42px] items-center gap-2 rounded-xl border px-3 text-xs font-medium ${
               wardrobe.capsuleFrame
-                ? "border-emerald-400/65 bg-emerald-400/20 text-emerald-100"
+                ? "border-emerald-400/60 bg-emerald-400/20 text-emerald-100"
                 : "border-white/10 bg-black/30 text-zinc-300"
             }`}
           >
-            <Sparkle size={15} />
+            <Sparkle size={16} />
             <span>{isPt ? "Cápsula LED" : "Capsule LED"}</span>
           </button>
 
           <button
             type="button"
-            data-testid="toggle-orb-mode"
-            aria-pressed={wardrobe.orbMode}
-            onClick={() => updateSlot({ orbMode: !wardrobe.orbMode })}
-            className={`col-span-2 flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition sm:col-span-2 ${
+            data-testid="wardrobe-orb-toggle"
+            onClick={() => update({ orbMode: !wardrobe.orbMode })}
+            className={`flex min-h-[42px] items-center gap-2 rounded-xl border px-3 text-xs font-medium ${
               wardrobe.orbMode
-                ? "border-emerald-400 bg-emerald-400 text-zinc-950"
-                : "border-emerald-400/35 bg-emerald-400/10 text-emerald-200"
+                ? "border-pink-400 bg-pink-400/25 text-pink-100"
+                : "border-white/10 bg-black/30 text-zinc-300"
             }`}
           >
-            <Atom size={16} weight="bold" />
-            <span>{wardrobe.orbMode ? "Razer Orbe ON" : isPt ? "Modo Orbe Razer" : "Razer Energy Orb"}</span>
+            <Atom size={16} />
+            <span>{wardrobe.orbMode ? "Orbe ON" : isPt ? "Orbe Energia" : "Energy Orb"}</span>
           </button>
         </div>
       </div>
 
-      {/* Per-Piece Color & Neon Glow Controls */}
-      <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
-        <span className="block text-xs font-mono uppercase tracking-wider text-zinc-400">
-          {isPt ? "Cores por Peça & Brilho Neon" : "Per-Piece Colors & Neon Glow"}
-        </span>
-
-        {colorRows.map((row) => (
-          <div key={row.key} className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-zinc-300">
-              <span>{row.label}</span>
-              <span className="font-mono text-[10px] text-zinc-400">
-                {row.value || (isPt ? "Original" : "Native")}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {WARDROBE_COLOR_SWATCHES.map((sw) => {
-                const selected = row.value.toLowerCase() === sw.hex.toLowerCase();
-                return (
-                  <button
-                    key={`${row.key}-${sw.label}`}
-                    type="button"
-                    title={sw.label}
-                    aria-label={`${row.label}: ${sw.label}`}
-                    onClick={() => updateSlot({ [row.key]: sw.hex })}
-                    className={`flex h-7 min-w-[28px] items-center justify-center rounded-full border text-[10px] transition ${
-                      selected
-                        ? "scale-110 border-white ring-2 ring-cyan-400/60"
-                        : "border-white/20"
-                    }`}
-                    style={{
-                      background: sw.hex || "linear-gradient(135deg, #334155 45%, #e2e8f0 55%)",
-                    }}
-                  >
-                    {!sw.hex && <span className="font-mono text-[9px] font-bold text-zinc-950">0</span>}
-                  </button>
-                );
-              })}
-              <input
-                type="color"
-                aria-label={`${row.label} custom`}
-                value={row.value || "#10B981"}
-                onChange={(e) => updateSlot({ [row.key]: e.target.value })}
-                className="h-7 w-7 cursor-pointer rounded-full border border-white/20 bg-transparent p-0"
-              />
-            </div>
-          </div>
-        ))}
-
-        {/* Accent & Emissive Neon Glow */}
-        <div className="space-y-1.5 border-t border-white/10 pt-2.5">
-          <div className="flex items-center justify-between text-xs text-zinc-300">
-            <span>{isPt ? "Brilho Neon nas Roupas" : "Clothing Neon Glow"}</span>
-            <span className="font-mono text-emerald-300">
-              {Math.round(wardrobe.neonGlow * 100)}%
-            </span>
-          </div>
-          <div className="flex items-center gap-2.5">
-            <input
-              type="color"
-              aria-label="Neon accent color"
-              value={wardrobe.accentColor || "#10B981"}
-              onChange={(e) => updateSlot({ accentColor: e.target.value })}
-              className="h-8 w-8 shrink-0 cursor-pointer rounded-xl border border-white/20 bg-transparent"
-            />
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={wardrobe.neonGlow}
-              onChange={(e) => updateSlot({ neonGlow: Number(e.target.value) })}
-              className="w-full accent-emerald-400"
-            />
+      {detectedMeshes.length > 0 && (
+        <div className="space-y-1.5">
+          <span className="block text-xs font-mono uppercase tracking-wider text-zinc-400">
+            {isPt ? "Camadas Extras do VRM" : "Extra VRM Layers"}
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {detectedMeshes.map((meshName) => {
+              const hidden = wardrobe.hiddenMeshes.includes(meshName);
+              return (
+                <button
+                  key={meshName}
+                  type="button"
+                  onClick={() => toggleMesh(meshName)}
+                  className={`flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-xs ${
+                    hidden
+                      ? "border-rose-400/40 bg-rose-400/10 text-rose-200 line-through"
+                      : "border-white/15 bg-white/5 text-zinc-200"
+                  }`}
+                >
+                  {hidden ? <EyeSlash size={13} /> : <Eye size={13} />}
+                  <span>{meshName}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
-
-        {/* Optional VRM Sub-Mesh Layer Toggles */}
-        {detectedMeshes.length > 0 && (
-          <div className="space-y-1.5 border-t border-white/10 pt-2.5">
-            <span className="block text-[11px] font-mono uppercase tracking-wider text-zinc-400">
-              {isPt ? "Camadas / Peças do Modelo" : "VRM Mesh Layers"}
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {detectedMeshes.map((meshName) => {
-                const hidden = wardrobe.hiddenMeshes.includes(meshName);
-                return (
-                  <button
-                    key={meshName}
-                    type="button"
-                    onClick={() => toggleMesh(meshName)}
-                    className={`min-h-[32px] rounded-xl border px-2.5 font-mono text-[11px] transition ${
-                      hidden
-                        ? "border-rose-400/40 bg-rose-500/10 text-rose-300 line-through"
-                        : "border-white/15 bg-black/40 text-zinc-200"
-                    }`}
-                  >
-                    {meshName}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </div>
+      )}
     </div>
   );
 }
