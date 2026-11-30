@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
 import {
+  Armchair,
   ArrowsClockwise,
-  Atom,
+  Bed,
   Brain,
   CalendarPlus,
   Camera,
@@ -23,6 +24,7 @@ import {
   PaperPlaneTilt,
   PersonSimpleWalk,
   Plug,
+  PlugsConnected,
   Plus,
   QrCode,
   Sliders,
@@ -56,6 +58,7 @@ import {
   clearMessages,
   DEFAULT_SETTINGS,
   deleteAgendaEvent,
+  deleteCustomAvatar,
   deleteMemory,
   deleteNote,
   deleteTask,
@@ -63,12 +66,15 @@ import {
   generateRoomCode,
   getTodayIsoDate,
   listAgendaEvents,
+  listCustomAvatars,
   listMemories,
   listMessages,
   listNotes,
   listTasks,
   listTimers,
   loadSettings,
+  saveCustomAvatar,
+  saveRemoteAvatarUrl,
   saveSettings,
   toggleNote,
   toggleTask,
@@ -76,13 +82,15 @@ import {
 } from "@/lib/storage";
 import { useCompanionSync, type LiveCompanionStatus } from "@/hooks/useCompanionSync";
 import { PcDressUpStudio } from "./PcDressUpStudio";
+import { PcIntegrationsPanel } from "./PcIntegrationsPanel";
 
-type PcTab = "wardrobe" | "live" | "history" | "memory" | "pair";
+type PcTab = "wardrobe" | "integrations" | "live" | "history" | "memory" | "pair";
 
 export function PcControllerClient() {
   const [tab, setTab] = useState<PcTab>("wardrobe");
   const [hydrated, setHydrated] = useState(false);
   const [settings, setSettings] = useState<CompanionSettings>(DEFAULT_SETTINGS);
+  const [avatars, setAvatars] = useState<AvatarEntry[]>(BUILTIN_AVATARS);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [memories, setMemories] = useState<MemoryFact[]>([]);
   const [notes, setNotes] = useState<CompanionNote[]>([]);
@@ -116,7 +124,8 @@ export function PcControllerClient() {
 
   useEffect(() => {
     settingsRef.current = settings;
-  }, [settings]);
+    avatarsRef.current = avatars;
+  }, [settings, avatars]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -186,6 +195,12 @@ export function PcControllerClient() {
       setSettings(loaded);
       setHydrated(true);
       try {
+        const customAvs = await listCustomAvatars();
+        if (customAvs.length > 0) {
+          const combined = [...BUILTIN_AVATARS, ...customAvs];
+          avatarsRef.current = combined;
+          setAvatars(combined);
+        }
         await refreshLocal();
       } catch {
         // ignore IDB init error
@@ -290,6 +305,7 @@ export function PcControllerClient() {
       trackingMode: cur.idleLife.trackingMode,
       idleLifeEnabled: cur.idleLife.enabled,
       sleepAfterSec: cur.idleLife.sleepAfterSec,
+      showAmbientClock: cur.showAmbientClock,
     };
     const ok = await sendRemoteControl(fullCmd);
     await syncNow();
@@ -342,7 +358,7 @@ export function PcControllerClient() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "lyra-historico.txt";
+    a.download = "aine-historico.txt";
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -354,15 +370,15 @@ export function PcControllerClient() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "lyra-agenda.ics";
+    a.download = "aine-agenda.ics";
     a.click();
     URL.revokeObjectURL(url);
   };
 
   const activeAvatar =
-    BUILTIN_AVATARS.find((a) => a.id === settings.avatarId) ?? BUILTIN_AVATARS[0];
+    avatars.find((a) => a.id === settings.avatarId) ?? avatars[0];
   const displayName =
-    activeAvatar.id === "nova" ? settings.companionName || activeAvatar.name : activeAvatar.name;
+    activeAvatar.id === "hikari" ? settings.companionName || activeAvatar.name : activeAvatar.name;
   const volPct = settings.muted ? 0 : Math.round(settings.masterVolume * 100);
   const joinCode = draftRoom ?? settings.sync.roomCode;
   const filteredMessages = historyQuery.trim()
@@ -372,7 +388,8 @@ export function PcControllerClient() {
     : messages;
 
   const navItems: Array<{ id: PcTab; label: string; icon: React.ReactNode; badge?: number }> = [
-    { id: "wardrobe", label: "Estúdio Roupas & Voz", icon: <TShirt size={17} /> },
+    { id: "wardrobe", label: "Estúdio 3D & Voz", icon: <TShirt size={17} /> },
+    { id: "integrations", label: "Integrações & PC", icon: <PlugsConnected size={17} /> },
     { id: "live", label: "Controle & Ações", icon: <Sliders size={17} /> },
     { id: "history", label: "Histórico", icon: <ChatCircleText size={17} />, badge: messages.length },
     {
@@ -492,20 +509,64 @@ export function PcControllerClient() {
       )}
 
       <main className="mx-auto max-w-7xl px-4 py-5">
-        {/* TAB 1 (DEFAULT): DRESS-UP STUDIO (Avatar 3D side-by-side with Clothes, Colors & HD Voices!) */}
+        {/* TAB 1 (DEFAULT): 3D STUDIO (Avatar, Hairstyles, Colors, Accessories & HD Voices) */}
         {tab === "wardrobe" && (
           <PcDressUpStudio
             settings={settings}
+            avatars={avatars}
             activeAvatar={activeAvatar}
             onUpdateSettings={updateSettings}
             onDispatchControl={dispatchRemoteControl}
             onWardrobeChange={handleWardrobeChange}
+            onUploadVrm={(file) => {
+              void saveCustomAvatar(file).then((entry) => {
+                setAvatars((prev) => [...prev, entry]);
+                updateSettings({ ...settingsRef.current, avatarId: entry.id });
+                showToast(`✅ Avatar ${entry.name} carregado no Estúdio PC!`);
+              });
+            }}
+            onAddRemoteVrmUrl={(name, url) => {
+              void saveRemoteAvatarUrl(name, url)
+                .then((entry) => {
+                  setAvatars((prev) => [...prev, entry]);
+                  updateSettings({ ...settingsRef.current, avatarId: entry.id });
+                  showToast(`✅ Avatar URL ${entry.name} adicionado!`);
+                })
+                .catch((err) => {
+                  showToast(err instanceof Error ? err.message : "URL .VRM inválida");
+                });
+            }}
+            onDeleteCustomAvatar={(id) => {
+              void deleteCustomAvatar(id).then(() => {
+                setAvatars((prev) => prev.filter((a) => a.id !== id));
+                if (settingsRef.current.avatarId === id) {
+                  updateSettings({ ...settingsRef.current, avatarId: BUILTIN_AVATARS[0].id });
+                }
+                showToast("Avatar customizado removido.");
+              });
+            }}
             onApplyAndTestPhoneVoice={() => {
               void handleApplyAndSyncAll().then(() =>
                 sendRemoteSpeak(
                   `Oi! Eu sou a ${displayName}. Minha voz e meu visual foram atualizados no seu celular!`,
                 ),
               );
+            }}
+            onShowToast={showToast}
+          />
+        )}
+
+        {/* TAB 2: INTEGRATIONS (Calendar .ICS/iCal, API Keys, Optional CRM, Local PC Control Bridge) */}
+        {tab === "integrations" && (
+          <PcIntegrationsPanel
+            settings={settings}
+            onUpdateSettings={(next) => {
+              updateSettings(next);
+              void pushNow();
+            }}
+            onAgendaImported={async () => {
+              await refreshLocal();
+              await pushNow();
             }}
             onShowToast={showToast}
           />
@@ -540,11 +601,19 @@ export function PcControllerClient() {
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 <button
                   type="button"
-                  data-testid="pc-action-wake"
-                  onClick={() => dispatchRemoteControl({ idleAction: "wake" })}
-                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-emerald-400/35 bg-emerald-400/15 text-xs font-medium text-emerald-100"
+                  data-testid="pc-action-sit"
+                  onClick={() => dispatchRemoteControl({ idleAction: "sit" })}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-pink-400/35 bg-pink-400/15 text-xs font-medium text-pink-100"
                 >
-                  <Sun size={16} /> Acordar
+                  <Armchair size={16} /> Sentar (Cadeira)
+                </button>
+                <button
+                  type="button"
+                  data-testid="pc-action-nap"
+                  onClick={() => dispatchRemoteControl({ idleAction: "nap" })}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-violet-400/35 bg-violet-400/15 text-xs font-medium text-violet-100"
+                >
+                  <Moon size={16} /> Cochilo
                 </button>
                 <button
                   type="button"
@@ -552,7 +621,7 @@ export function PcControllerClient() {
                   onClick={() => dispatchRemoteControl({ idleAction: "sleep" })}
                   className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-indigo-400/35 bg-indigo-400/15 text-xs font-medium text-indigo-100"
                 >
-                  <Moon size={16} /> Dormir (Zzz)
+                  <Bed size={16} /> Cama (Dormir)
                 </button>
                 <button
                   type="button"
@@ -564,31 +633,23 @@ export function PcControllerClient() {
                 </button>
                 <button
                   type="button"
+                  data-testid="pc-action-wake"
+                  onClick={() => dispatchRemoteControl({ idleAction: "wake" })}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-emerald-400/35 bg-emerald-400/15 text-xs font-medium text-emerald-100"
+                >
+                  <Sun size={16} /> Acordar
+                </button>
+                <button
+                  type="button"
                   onClick={() => dispatchRemoteControl({ idleAction: "wave" })}
-                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-pink-400/35 bg-pink-400/15 text-xs font-medium text-pink-100"
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-amber-400/35 bg-amber-400/15 text-xs font-medium text-amber-100"
                 >
                   <HandWaving size={16} /> Acenar
                 </button>
                 <button
                   type="button"
-                  data-testid="pc-action-orb"
-                  onClick={() =>
-                    dispatchRemoteControl({
-                      wardrobePatch: { orbMode: !settings.wardrobe.orbMode },
-                    })
-                  }
-                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border text-xs font-medium ${
-                    settings.wardrobe.orbMode
-                      ? "border-pink-400 bg-pink-400/25 text-pink-100"
-                      : "border-white/15 bg-white/5 text-zinc-200"
-                  }`}
-                >
-                  <Atom size={16} /> {settings.wardrobe.orbMode ? "Orbe ON" : "Modo Orbe"}
-                </button>
-                <button
-                  type="button"
                   onClick={() => dispatchRemoteControl({ gamingMode: !settings.gamingMode })}
-                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border text-xs font-medium ${
+                  className={`col-span-2 flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border text-xs font-medium sm:col-span-3 ${
                     settings.gamingMode
                       ? "border-emerald-400 bg-emerald-400 text-zinc-950 font-semibold"
                       : "border-white/15 bg-white/5 text-zinc-200"
@@ -1161,7 +1222,7 @@ export function PcControllerClient() {
                   type="text"
                   value={joinCode}
                   onChange={(e) => setDraftRoom(e.target.value.toUpperCase())}
-                  placeholder="KORA-XXXXXX"
+                  placeholder="AINE-XXXXXX"
                   className="min-h-[44px] flex-1 rounded-xl border border-white/15 bg-black/50 px-3 font-mono text-sm uppercase text-white outline-none focus:border-cyan-400"
                 />
                 <button

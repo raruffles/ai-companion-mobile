@@ -1,20 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import {
+  Armchair,
   ArrowCounterClockwise,
+  Bed,
   Camera,
   Check,
   Compass,
-  LinkSimple,
+  Desktop,
   Moon,
   MusicNotes,
   PersonSimpleWalk,
   Shuffle,
   SpeakerHigh,
   Sun,
-  Trash,
-  UploadSimple,
   X,
 } from "@phosphor-icons/react";
 import type {
@@ -65,9 +65,6 @@ interface AvatarPersonaSheetProps {
   onPreviewEmotion: (emotion: EmotionTag) => void;
   onPreviewAction: (clip: VrmaClipId) => void;
   onRandomize: () => void;
-  onUploadVrm: (file: File) => void;
-  onAddRemoteVrmUrl: (name: string, url: string) => void;
-  onDeleteCustomAvatar: (id: string) => void;
   onToggleMusicReactive: () => void;
   onTriggerDemoBeat: () => void;
 }
@@ -108,17 +105,10 @@ export function AvatarPersonaSheet({
   onPreviewEmotion,
   onPreviewAction,
   onRandomize,
-  onUploadVrm,
-  onAddRemoteVrmUrl,
-  onDeleteCustomAvatar,
   onToggleMusicReactive,
   onTriggerDemoBeat,
 }: AvatarPersonaSheetProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [urlFormOpen, setUrlFormOpen] = useState(false);
-  const [remoteName, setRemoteName] = useState("");
-  const [remoteUrl, setRemoteUrl] = useState("");
   const t = UI_COPY[language];
 
   useEffect(() => {
@@ -202,82 +192,21 @@ export function AvatarPersonaSheet({
           </div>
         </div>
 
-        {/* Avatars Grid + Voice Style Badges + Upload + URL */}
+        {/* Avatars Grid (VRM Upload is PC-only on /pc to keep mobile ultra-fast) */}
         <div className="mb-5">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
-              VRM Avatars ({avatars.length})
+              {language === "pt-BR" ? `Personagens (${avatars.length})` : `Characters (${avatars.length})`}
             </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setUrlFormOpen((v) => !v)}
-                className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
-              >
-                <LinkSimple size={15} />
-                <span>{t.addVrmUrl}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10 active:scale-[0.97]"
-              >
-                <UploadSimple size={15} />
-                <span>{t.uploadVrm}</span>
-              </button>
-            </div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".vrm,model/gltf-binary"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) onUploadVrm(file);
-                e.currentTarget.value = "";
-              }}
-            />
+            <span className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-[10px] text-zinc-400">
+              <Desktop size={12} className="text-cyan-400" />
+              {language === "pt-BR" ? "Upload .VRM somente no PC (/pc)" : "VRM upload on PC (/pc)"}
+            </span>
           </div>
-
-          {urlFormOpen && (
-            <div className="mb-3 space-y-2 rounded-2xl border border-cyan-400/25 bg-cyan-400/5 p-3">
-              <input
-                type="text"
-                value={remoteName}
-                onChange={(e) => setRemoteName(e.target.value)}
-                placeholder={language === "pt-BR" ? "Nome do avatar" : "Avatar name"}
-                className="min-h-[40px] w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none focus:border-cyan-400"
-              />
-              <div className="flex gap-2">
-                <input
-                  type="url"
-                  value={remoteUrl}
-                  onChange={(e) => setRemoteUrl(e.target.value)}
-                  placeholder="https://.../avatar.vrm"
-                  className="min-h-[40px] min-w-0 flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-zinc-100 outline-none focus:border-cyan-400"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!remoteUrl.trim()) return;
-                    onAddRemoteVrmUrl(remoteName || "Custom URL", remoteUrl.trim());
-                    setRemoteName("");
-                    setRemoteUrl("");
-                    setUrlFormOpen(false);
-                  }}
-                  className="min-h-[40px] shrink-0 rounded-xl bg-cyan-400 px-3.5 text-xs font-semibold text-zinc-950"
-                >
-                  {t.labels.save}
-                </button>
-              </div>
-            </div>
-          )}
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {avatars.map((avatar) => {
               const selected = avatar.id === activeAvatarId;
-              const isRobot =
-                avatar.voiceProfile?.fx === "robot" || avatar.voiceProfile?.fx === "cyber-ai";
               return (
                 <div
                   key={avatar.id}
@@ -301,14 +230,8 @@ export function AvatarPersonaSheet({
                       <span className="text-sm font-medium text-zinc-100">
                         {avatar.name}
                       </span>
-                      <span
-                        className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] ${
-                          isRobot
-                            ? "bg-emerald-400/20 text-emerald-300"
-                            : "bg-white/10 text-zinc-300"
-                        }`}
-                      >
-                        {avatar.voiceProfile?.styleLabel[language] ?? avatar.sizeLabel}
+                      <span className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                        {avatar.sizeLabel}
                       </span>
                     </div>
                     <span className="mt-0.5 text-xs text-zinc-400">
@@ -316,19 +239,7 @@ export function AvatarPersonaSheet({
                     </span>
                   </button>
 
-                  <div className="flex items-center gap-1">
-                    {selected && <Check size={18} className="text-cyan-400" weight="bold" />}
-                    {avatar.isCustom && (
-                      <button
-                        type="button"
-                        aria-label={`Remove ${avatar.name}`}
-                        onClick={() => onDeleteCustomAvatar(avatar.id)}
-                        className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-zinc-400 hover:text-rose-400"
-                      >
-                        <Trash size={16} />
-                      </button>
-                    )}
-                  </div>
+                  {selected && <Check size={18} className="shrink-0 text-cyan-400" weight="bold" />}
                 </div>
               );
             })}
@@ -373,11 +284,10 @@ export function AvatarPersonaSheet({
           </div>
         </div>
 
-        {/* Wardrobe, 3D Gear & Capsule Studio */}
+        {/* Wardrobe, 3D Hairstyles & Accessories */}
         <div className="mb-5">
           <WardrobePanel
             language={language}
-            gender={avatars.find((a) => a.id === activeAvatarId)?.gender ?? "female"}
             wardrobe={wardrobe}
             detectedMeshes={detectedMeshes}
             onChange={onUpdateWardrobe}
@@ -426,7 +336,16 @@ export function AvatarPersonaSheet({
             ))}
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+            <button
+              type="button"
+              data-testid="studio-action-sit"
+              onClick={() => onTriggerIdleAction("sit")}
+              className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-pink-400/35 bg-pink-500/15 text-xs text-pink-200"
+            >
+              <Armchair size={15} />
+              <span>{language === "pt-BR" ? "Cadeira" : "Chair"}</span>
+            </button>
             <button
               type="button"
               data-testid="studio-action-roam"
@@ -438,12 +357,21 @@ export function AvatarPersonaSheet({
             </button>
             <button
               type="button"
+              data-testid="studio-action-nap"
+              onClick={() => onTriggerIdleAction("nap")}
+              className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-violet-400/35 bg-violet-500/15 text-xs text-violet-200"
+            >
+              <Moon size={15} />
+              <span>{language === "pt-BR" ? "Cochilo" : "Nap"}</span>
+            </button>
+            <button
+              type="button"
               data-testid="studio-action-sleep"
               onClick={() => onTriggerIdleAction("sleep")}
               className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-indigo-400/35 bg-indigo-500/15 text-xs text-indigo-200"
             >
-              <Moon size={15} />
-              <span>Dormir Zzz</span>
+              <Bed size={15} />
+              <span>{language === "pt-BR" ? "Cama" : "Bed"}</span>
             </button>
             <button
               type="button"

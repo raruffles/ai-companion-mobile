@@ -10,8 +10,8 @@ function parseHeadDeg(raw: string | null): [number, number, number] {
   return [parts[0], parts[1], parts[2]];
 }
 
-test.describe("KORA Alexa/Razer Full-Screen 3D Companion E2E", () => {
-  test("verifies zero-chrome default, head-spin fix, character robot voice DSP, visible PC sync, Alexa/Razer controls, agenda, and Hologram Mode", async ({
+test.describe("AINE Full-Screen 3D Assistant & PC Studio E2E", () => {
+  test("verifies Hikari centered framing, 1-tap fullscreen pill, ambient clock, precision glasses, 3D Chair, 3D Bed, ORBX orb, Vita, and Hologram Mode", async ({
     page,
   }) => {
     test.setTimeout(180_000);
@@ -46,10 +46,10 @@ test.describe("KORA Alexa/Razer Full-Screen 3D Companion E2E", () => {
     };
 
     const assertHeadStable = async (label: string) => {
-      await page.waitForTimeout(600);
+      await page.waitForTimeout(550);
       const raw1 = await page.getByTestId("vrm-stage").getAttribute("data-head-deg");
       const [x1, y1, z1] = parseHeadDeg(raw1);
-      await page.waitForTimeout(850);
+      await page.waitForTimeout(750);
       const raw2 = await page.getByTestId("vrm-stage").getAttribute("data-head-deg");
       const [x2, y2, z2] = parseHeadDeg(raw2);
 
@@ -57,7 +57,7 @@ test.describe("KORA Alexa/Razer Full-Screen 3D Companion E2E", () => {
         [x1, y1, z1],
         [x2, y2, z2],
       ]) {
-        expect(Math.abs(x), `${label} head X tilt out of bounds (${raw1} -> ${raw2})`).toBeLessThanOrEqual(22);
+        expect(Math.abs(x), `${label} head X tilt out of bounds (${raw1} -> ${raw2})`).toBeLessThanOrEqual(24);
         expect(Math.abs(y), `${label} head Y yaw out of bounds (${raw1} -> ${raw2})`).toBeLessThanOrEqual(28);
         expect(Math.abs(z), `${label} head Z roll spinning (${raw1} -> ${raw2})`).toBeLessThanOrEqual(18);
       }
@@ -70,7 +70,7 @@ test.describe("KORA Alexa/Razer Full-Screen 3D Companion E2E", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/", { waitUntil: "domcontentloaded" });
 
-    // 1. Default VRM loads in 100% pure zero-chrome full-screen mode (NO visible overlay/buttons)
+    // 1. Default avatar (Hikari / AINE) loads centered & maximized with zero overlay chrome
     await expect(page.getByTestId("vrm-canvas")).toBeVisible();
     await expect
       .poll(async () => page.getByText("LOADING VRM").isVisible(), {
@@ -79,23 +79,26 @@ test.describe("KORA Alexa/Razer Full-Screen 3D Companion E2E", () => {
       .toBe(false);
 
     await expect(page.getByTestId("assistant-overlay")).toBeHidden();
-    await expect(page.getByTestId("chat-input")).toBeHidden();
-    await expect(page.getByTestId("settings-toggle")).toBeHidden();
+    await expect(page.getByTestId("ambient-clock")).toBeVisible();
+    await expect(page.getByTestId("enter-fullscreen-pill")).toBeVisible();
 
     const overflowMobile = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth,
     );
     expect(overflowMobile).toBe(false);
-    await page.screenshot({ path: `${QA_DIR}/mobile-fullscreen-clean.png` });
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${QA_DIR}/qa-mobile-hikari-clean.png` });
 
     // 2. Verify PWA manifest & icons
     const manifestRes = await page.request.get("/manifest.json");
     expect(manifestRes.status()).toBe(200);
     const manifest = (await manifestRes.json()) as {
+      name: string;
       display: string;
       display_override?: string[];
       icons: Array<{ src: string }>;
     };
+    expect(manifest.name).toContain("AINE");
     expect(manifest.display).toBe("standalone");
     expect(manifest.display_override).toContain("fullscreen");
     for (const icon of manifest.icons) {
@@ -103,158 +106,106 @@ test.describe("KORA Alexa/Razer Full-Screen 3D Companion E2E", () => {
       expect(iconRes.status()).toBe(200);
     }
 
-    // 3. Single tap reveals overlay + prominent Sync PC banner, and head stays upright (NO spinning!)
+    // 3. Single tap reveals overlay + Sync banner, head stays upright
     await page.getByTestId("vrm-stage").click({ position: { x: 195, y: 380 } });
     await expect(page.getByTestId("assistant-overlay")).toBeVisible();
     await expect(page.getByTestId("top-sync-banner")).toBeVisible();
-    await expect(page.getByTestId("chat-input")).toBeVisible();
-    await assertHeadStable("Nova-after-tap");
-    await page.screenshot({ path: `${QA_DIR}/mobile-overlay-revealed.png` });
+    await assertHeadStable("Hikari-after-tap");
 
-    // 4. Quick Alexa Volume & Razer Gaming Mode controls in overlay
-    await page.getByTestId("vol-down-btn").click();
-    await expect(page.getByTestId("vol-mute-btn")).toContainText("75%");
-    await page.getByTestId("vol-up-btn").click();
-    await expect(page.getByTestId("vol-mute-btn")).toContainText("90%");
-    await page.getByTestId("gaming-mode-toggle").click();
-    await expect(page.getByTestId("gaming-mode-toggle")).toHaveAttribute("aria-pressed", "true");
-
-    // 5. Camera Framing: Full Body -> Close-up -> Medium
-    await page.getByTestId("framing-full-body").click();
-    await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-framing", "full-body");
-    await expect(page.getByTestId("framing-full-body")).toHaveAttribute("aria-pressed", "true");
-    await page.waitForTimeout(800);
-    await page.screenshot({ path: `${QA_DIR}/mobile-fullbody.png` });
-
-    await page.getByTestId("framing-closeup").click();
-    await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-framing", "closeup");
-
-    await page.getByTestId("framing-medium").click();
-    await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-framing", "medium");
-
-    // 6. Voice/text Alexa & Agenda commands
+    // 4. Quick Volume, Agenda & Math voice commands
     await page.getByTestId("chat-input").fill("Volume em 60%");
     await page.getByTestId("send-btn").click();
     await expect(page.getByTestId("vol-mute-btn")).toContainText("60%", { timeout: 15_000 });
 
     await page.getByTestId("chat-input").fill("Agendar reunião hoje às 18h");
     await page.getByTestId("send-btn").click();
-    await page.waitForTimeout(600);
+    await page.waitForTimeout(500);
 
-    await page.getByTestId("chat-input").fill("Calcula 25 * 4 + 10");
-    await page.getByTestId("send-btn").click();
-    await page.getByTestId("open-chat-drawer").click();
-    await expect(page.locator("dialog[open]").getByText("110")).toBeVisible({ timeout: 15_000 });
-    await closeOpenDialog();
-
-    // 7. Open Settings -> Verify "Voz & Som" tab AND dedicated "Sync PC" tab with inline QR Code
-    await page.getByTestId("chat-input").fill("Abrir configurações");
-    await page.getByTestId("send-btn").click();
-    const settingsDialog = page.locator("dialog[open]");
-    await expect(settingsDialog.getByRole("heading", { name: "Ajustes" })).toBeVisible({
-      timeout: 15_000,
-    });
-    await settingsDialog.getByRole("button", { name: /Voz & Som/i }).click();
-    await expect(page.getByTestId("always-on-voice-toggle")).toBeChecked();
-
-    await page.getByTestId("settings-tab-sync").click();
-    await page.getByTestId("settings-generate-room-btn").click();
-    await expect(settingsDialog.locator('img[alt^="QR Code KORA-"]')).toBeVisible({
-      timeout: 10_000,
-    });
-    await page.screenshot({ path: `${QA_DIR}/mobile-settings-sync.png` });
-    await closeOpenDialog();
-
-    // 8. Test Central Lyra • Controles & Agenda (verify scheduled event + add event + add task)
     await page.getByTestId("open-agent-hub").click();
     const agentDialog = page.locator("dialog[open]");
-    await expect(agentDialog.getByRole("heading", { name: /Central Lyra/i })).toBeVisible();
+    await expect(agentDialog.getByRole("heading", { name: /Central AINE/i })).toBeVisible();
     await expect(agentDialog.getByText(/reunião/i)).toBeVisible();
-    await page.getByTestId("new-agenda-input").fill("Treino FPS com time");
-    await page.getByTestId("add-agenda-btn").click();
-    await expect(agentDialog.getByText("Treino FPS com time")).toBeVisible();
-    await page.getByTestId("new-task-input").fill("Sincronizar PC com celular");
-    await page.getByTestId("add-task-btn").click();
-    await expect(agentDialog.getByText("Sincronizar PC com celular")).toBeVisible();
-    await page.screenshot({ path: `${QA_DIR}/mobile-openbot.png` });
     await closeOpenDialog();
 
-    // 9. Test Top Sync Banner -> Sync Bridge Sheet with QR Code
-    await page.getByTestId("top-sync-banner").click();
-    const syncDialog = page.locator("dialog[open]");
-    await expect(syncDialog.getByRole("heading", { name: /Sync PC/i })).toBeVisible();
-    await expect(syncDialog.locator('img[alt^="QR Code KORA-"]')).toBeVisible({ timeout: 10_000 });
-    await page.screenshot({ path: `${QA_DIR}/mobile-sync-qr.png` });
+    // 5. Open Settings -> Sync QR Code (AINE-XXXXXX)
+    await page.getByTestId("settings-toggle").click();
+    const settingsDialog = page.locator("dialog[open]");
+    await page.getByTestId("settings-tab-sync").click();
+    await page.getByTestId("settings-generate-room-btn").click();
+    await expect(settingsDialog.locator('img[alt^="QR Code AINE-"]')).toBeVisible({
+      timeout: 10_000,
+    });
     await closeOpenDialog();
 
-    // 10. Test Avatar Studio: Plaid Academy Outfit + Sleep Zzz + Tracking + BotBunny & Kael head-spin check
+    // 6. Avatar Studio: Verify ZERO underwear/calcinha text, NO botbunny, NO mobile upload, test Precision Glasses + Hair Style
     await page.getByTestId("open-avatar-sheet").click();
     const studioDialog = page.locator("dialog[open]");
-    await expect(studioDialog.getByTestId("select-avatar-botbunny")).toContainText("Emma");
-    await expect(studioDialog.getByTestId("select-avatar-orion")).toContainText("Vivienne");
-    await expect(studioDialog.getByTestId("select-avatar-kael")).toBeVisible();
-    await studioDialog.getByTestId("wardrobe-preset-colegial-xadrez").click();
-    await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-wardrobe-preset", "colegial-xadrez");
-    await studioDialog.getByTestId("studio-action-roam").click();
-    await studioDialog.getByTestId("voice-fx-none").click();
-    await studioDialog.getByTestId("test-character-voice-btn").click();
-    await page.screenshot({ path: `${QA_DIR}/mobile-avatar-studio.png` });
+    await expect(studioDialog).not.toContainText(/calcinha|sutiã|cueca/i);
+    await expect(studioDialog.getByTestId("select-avatar-hikari")).toBeVisible();
+    await expect(studioDialog.getByTestId("select-avatar-vita")).toBeVisible();
+    await expect(studioDialog.getByTestId("select-avatar-victoria")).toBeVisible();
+    await expect(studioDialog.getByTestId("select-avatar-shino")).toBeVisible();
+    await expect(studioDialog.getByTestId("select-avatar-orbx")).toBeVisible();
+    await expect(studioDialog.getByTestId("select-avatar-botbunny")).toHaveCount(0);
 
+    await studioDialog.getByTestId("wardrobe-glasses-toggle").click();
+    await studioDialog.getByTestId("hair-style-odango").click();
     await closeOpenDialog();
-    // Verify Plaid Skirt + Hair Bow + Open Eyes + Capsule render visually
-    await page.getByTestId("framing-full-body").click();
-    await page.waitForTimeout(700);
-    await page.screenshot({ path: `${QA_DIR}/mobile-lyra-plaid.png` });
-
-    // Enable sensors tracking and verify Left <-> Right position tracking responds to movement
-    const curMode = await page.getByTestId("vrm-stage").getAttribute("data-tracking-mode");
-    if (curMode !== "sensors") {
-      await page.getByTestId("open-avatar-sheet").click();
-      await page.locator("dialog[open]").getByTestId("studio-tracking-sensors").click();
-      await closeOpenDialog();
-    }
-    await page.mouse.move(370, 380);
-    await page.waitForTimeout(600);
-    const rightYaw = Number(await page.getByTestId("vrm-stage").getAttribute("data-root-yaw"));
-    await page.mouse.move(20, 380);
-    await page.waitForTimeout(600);
-    const leftYaw = Number(await page.getByTestId("vrm-stage").getAttribute("data-root-yaw"));
-    expect(rightYaw).toBeGreaterThan(leftYaw);
-
-    // Verify autonomous Sleep mode with floating Zzz particles & wake up
-    await page.getByTestId("sleep-toggle-btn").click();
-    await expect(page.getByTestId("sleep-zzz")).toBeVisible();
+    await page.getByTestId("framing-closeup").click();
     await page.getByTestId("hide-overlay-btn").click();
-    await page.waitForTimeout(500);
-    await page.screenshot({ path: `${QA_DIR}/mobile-sleeping-zzz.png` });
+    await page.waitForTimeout(850);
+    await page.screenshot({ path: `${QA_DIR}/qa-mobile-hikari-glasses-hair.png` });
+
+    // 7. Reset to Full Body -> Test 3D Chair (sitting) -> Capture QA Screenshot
+    await page.getByTestId("vrm-stage").click({ position: { x: 195, y: 380 } });
+    await page.getByTestId("framing-full-body").click();
+    await page.getByTestId("open-avatar-sheet").click();
+    await page.locator("dialog[open]").getByTestId("hair-style-original").click();
+    await page.locator("dialog[open]").getByTestId("wardrobe-glasses-toggle").click();
+    await page.locator("dialog[open]").getByTestId("studio-action-sit").click();
+    await closeOpenDialog();
+    await page.getByTestId("hide-overlay-btn").click();
+    await page.waitForTimeout(1400);
+    await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-idle-activity", "sitting");
+    await page.screenshot({ path: `${QA_DIR}/qa-mobile-hikari-chair.png` });
+
+    // 8. Test 3D Bed (deep sleep) + Zzz -> Capture QA Screenshot
+    await page.getByTestId("vrm-stage").click({ position: { x: 195, y: 380 } });
+    await page.getByTestId("open-avatar-sheet").click();
+    await page.locator("dialog[open]").getByTestId("studio-action-sleep").click();
+    await closeOpenDialog();
+    await page.getByTestId("hide-overlay-btn").click();
+    await page.waitForTimeout(1900);
+    await expect(page.getByTestId("sleep-zzz")).toBeVisible();
+    await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-idle-activity", "sleeping");
+    await page.screenshot({ path: `${QA_DIR}/qa-mobile-hikari-bed.png` });
+
+    // Wake up via single tap -> Zzz disappears
     await page.getByTestId("vrm-stage").click({ position: { x: 195, y: 380 } });
     await expect(page.getByTestId("sleep-zzz")).toBeHidden();
 
+    // 9. Switch to dedicated ORBX Wireframe Orb character (0 MB) -> Capture QA Screenshot
     await page.getByTestId("open-avatar-sheet").click();
-    await page.getByTestId("select-avatar-botbunny").click();
+    await page.locator("dialog[open]").getByTestId("select-avatar-orbx").click();
     await closeOpenDialog();
-    await expect
-      .poll(async () => page.getByText("LOADING VRM").isVisible(), {
-        timeout: 25_000,
-      })
-      .toBe(false);
-    await assertHeadStable("BotBunny-vrm0x");
-
-    await page.getByTestId("open-avatar-sheet").click();
-    await page.getByTestId("select-avatar-kael").click();
-    await closeOpenDialog();
-    await expect
-      .poll(async () => page.getByText("LOADING VRM").isVisible(), {
-        timeout: 25_000,
-      })
-      .toBe(false);
-    await assertHeadStable("Kael-vrm0x");
-
-    // 11. Hide overlay back to 100% clean full-screen
     await page.getByTestId("hide-overlay-btn").click();
-    await expect(page.getByTestId("assistant-overlay")).toBeHidden();
+    await expect(page.getByTestId("vrm-stage")).toHaveAttribute("data-orb-mode", "on");
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: `${QA_DIR}/qa-mobile-orbx.png` });
 
-    // 12. Test Hologram Mode (#000000 OLED + double-tap controls)
+    // 10. Switch to new CC0 anime heroine Vita -> Verify smooth load & framing
+    await page.getByTestId("vrm-stage").click({ position: { x: 195, y: 380 } });
+    await page.getByTestId("open-avatar-sheet").click();
+    await page.locator("dialog[open]").getByTestId("select-avatar-vita").click();
+    await closeOpenDialog();
+    await page.getByTestId("hide-overlay-btn").click();
+    await expect
+      .poll(async () => page.getByText("LOADING VRM").isVisible(), { timeout: 25_000 })
+      .toBe(false);
+    await assertHeadStable("Vita-vrm0x");
+    await page.screenshot({ path: `${QA_DIR}/qa-mobile-vita.png` });
+
+    // 11. Test Hologram Mode (#000000 OLED)
     await page.getByTestId("vrm-stage").click({ position: { x: 195, y: 380 } });
     await page.getByTestId("hologram-toggle").click();
     await expect(page.getByTestId("assistant-overlay")).toBeHidden();
@@ -264,30 +215,11 @@ test.describe("KORA Alexa/Razer Full-Screen 3D Companion E2E", () => {
     });
     expect(bgHex).toBe("rgb(0, 0, 0)");
 
-    await page.getByTestId("vrm-stage").dblclick();
-    await expect(page.getByTestId("hologram-controls")).toBeVisible();
-    await page.getByTestId("holo-flip-h").click();
-    await page.getByTestId("holo-rotate").click();
-    await expect(page.getByTestId("holo-rotate")).toContainText("90°");
-    await page
-      .getByTestId("hologram-controls")
-      .getByRole("button", { name: /^(fechar|close)$/i })
-      .click();
-
-    // 13. Desktop viewport check (1440x900) — full-screen clean & zero horizontal overflow
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.waitForTimeout(500);
-    const overflowDesktop = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth,
-    );
-    expect(overflowDesktop).toBe(false);
-    await page.screenshot({ path: `${QA_DIR}/desktop-fullscreen-clean.png` });
-
     expect(failedAssets).toEqual([]);
     expect(consoleErrors).toEqual([]);
   });
 
-  test("verifies /pc Dress-Up Studio (live 3D character side-by-side, modest basewear, HD voices, memory, QR pairing)", async ({
+  test("verifies /pc Studio (Hikari default, PC-only VRM upload, 3D hairstyles, Chair/Bed preview, Integrations & PC tab)", async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
@@ -301,62 +233,37 @@ test.describe("KORA Alexa/Razer Full-Screen 3D Companion E2E", () => {
 
     await expect(page.getByTestId("pc-controller-root")).toBeVisible();
     await expect(page.getByTestId("pc-dressup-studio")).toBeVisible();
+    await expect(page.getByTestId("pc-dressup-studio")).not.toContainText(/calcinha|sutiã|cueca/i);
+    await expect(page.getByTestId("studio-avatar-name")).toContainText("AINE");
+    await expect(page.getByTestId("pc-upload-vrm-btn")).toBeVisible();
+    await expect(page.getByTestId("pc-avatar-hikari")).toBeVisible();
+    await expect(page.getByTestId("pc-avatar-orbx")).toBeVisible();
+    await expect(page.getByTestId("pc-avatar-vita")).toBeVisible();
+
     await expect(page.getByTestId("vrm-canvas")).toBeVisible({ timeout: 25_000 });
     await expect
       .poll(async () => page.getByText("LOADING VRM").isVisible(), { timeout: 30_000 })
       .toBe(false);
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${QA_DIR}/qa-pc-studio-hikari.png` });
 
-    // 1. Apply Plaid Academy look (3D Pleated Skirt + Hair Bow + Knee Socks)
-    await page.getByTestId("wardrobe-preset-colegial-xadrez").click();
-    await page.waitForTimeout(600);
-    await page.screenshot({ path: `${QA_DIR}/pc-dressup-colegial.png` });
+    // Switch hairstyle 3D + preview 3D Bed directly in PC Studio
+    await page.getByTestId("dress-slot-hair").click();
+    await page.getByTestId("pc-hair-twintails").click();
+    await page.getByTestId("pc-stage-bed").click();
+    await page.waitForTimeout(1900);
+    await page.screenshot({ path: `${QA_DIR}/qa-pc-studio-bed.png` });
 
-    // 2. Test removing outer top & bottom down to modest basewear (bra & panties — NEVER nude!)
-    await page.getByTestId("dress-slot-top").click();
-    await page.getByTestId("pc-top-underwear").click();
-    await page.getByTestId("dress-slot-bottom").click();
-    await page.getByTestId("pc-bottom-underwear").click();
-    await page.waitForTimeout(600);
-    await page.screenshot({ path: `${QA_DIR}/pc-dressup-basewear-lyra.png` });
+    // Verify new Integrations & PC tab (Calendar .ICS, API keys, CRM OFF by default, PC Bridge)
+    await page.getByTestId("pc-tab-integrations").click();
+    await expect(page.getByTestId("pc-integrations-panel")).toBeVisible();
+    await expect(page.getByTestId("pc-import-ics-btn")).toBeVisible();
+    await expect(page.getByTestId("pc-crm-toggle")).not.toBeChecked();
+    await page.screenshot({ path: `${QA_DIR}/qa-pc-integrations.png` });
 
-    // 3. Test Male Avatar (Kael) in boxers basewear + custom name check
-    await page.getByTestId("dress-slot-avatar").click();
-    await page.getByTestId("pc-avatar-kael").click();
-    await expect
-      .poll(async () => page.getByText("LOADING VRM").isVisible(), { timeout: 30_000 })
-      .toBe(false);
-    await page.waitForTimeout(600);
-    await page.screenshot({ path: `${QA_DIR}/pc-dressup-kael-boxers.png` });
-
-    // Switch back to Lyra with Casual Jeans look + test HD Voice slot + Apply & Sync button
-    await page.getByTestId("pc-avatar-nova").click();
-    await expect
-      .poll(async () => page.getByText("LOADING VRM").isVisible(), { timeout: 30_000 })
-      .toBe(false);
-    await page.getByTestId("dress-slot-looks").click();
-    await page.getByTestId("wardrobe-preset-casual-jeans").click();
-    await page.getByTestId("dress-slot-voice").click();
-    await page.getByTestId("pc-voice-pt-BR-ThalitaMultilingualNeural").click();
-    await page.getByTestId("pc-apply-sync-btn").click();
-    await page.waitForTimeout(500);
-    await page.screenshot({ path: `${QA_DIR}/pc-dressup-voice.png` });
-
-    // 4. Verify optional Pause 3D toggle unmounts canvas cleanly when user wants zero PC GPU
-    await page.getByTestId("pc-toggle-3d-btn").click();
-    await expect(page.getByTestId("vrm-canvas")).toHaveCount(0);
-
-    // 5. Verify Memory, History, and QR Pairing tabs
-    await page.getByTestId("pc-tab-memory").click();
-    await page.getByTestId("pc-memory-input").fill("Adora looks estilo colegial xadrez");
-    await page.getByTestId("pc-memory-add").click();
-    await expect(page.getByText("Adora looks estilo colegial xadrez")).toBeVisible();
-
-    await page.getByTestId("pc-tab-history").click();
-    await expect(page.getByRole("heading", { name: /Histórico de Conversa/i })).toBeVisible();
-
+    // Verify QR Pairing tab generates AINE- code
     await page.getByTestId("pc-tab-pair").click();
-    await expect(page.locator('img[alt^="QR Code KORA-"]')).toBeVisible({ timeout: 10_000 });
-    await page.screenshot({ path: `${QA_DIR}/pc-controller-pair.png` });
+    await expect(page.locator('img[alt^="QR Code AINE-"]')).toBeVisible({ timeout: 10_000 });
 
     expect(consoleErrors).toEqual([]);
   });

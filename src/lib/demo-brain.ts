@@ -164,14 +164,10 @@ function formatToolSummary(
     }
     if (applied.wardrobePatch && typeof applied.wardrobePatch === "object") {
       const patch = applied.wardrobePatch as Record<string, unknown>;
-      if (typeof patch.orbMode === "boolean") {
+      if (typeof patch.hairStyle === "string") {
         return lang === "pt-BR"
-          ? patch.orbMode
-            ? "[emotion:happy] Modo Orbe de Energia ativado!"
-            : "[emotion:happy] Voltei para a forma de avatar 3D!"
-          : patch.orbMode
-            ? "[emotion:happy] Energy Orb mode engaged!"
-            : "[emotion:happy] Back in 3D avatar form!";
+          ? `[emotion:happy] Penteado trocado para ${patch.hairStyle}!`
+          : `[emotion:happy] Hairstyle switched to ${patch.hairStyle}!`;
       }
       if (typeof patch.catHeadset === "boolean") {
         return lang === "pt-BR"
@@ -183,24 +179,34 @@ function formatToolSummary(
             : "[emotion:relaxed] Headset removed.";
       }
       return lang === "pt-BR"
-        ? "[emotion:happy] Visual do guarda-roupa atualizado!"
-        : "[emotion:happy] Wardrobe updated!";
+        ? "[emotion:happy] Visual atualizado!"
+        : "[emotion:happy] Look updated!";
     }
     if (applied.idleAction) {
       if (applied.idleAction === "sleep") {
         return lang === "pt-BR"
-          ? "[emotion:relaxed] Vou tirar um cochilo aqui dentro da cápsula... Zzz."
-          : "[emotion:relaxed] Taking a quick nap inside the capsule... Zzz.";
+          ? "[emotion:relaxed] Puxando minha cama... Boa noite! Zzz."
+          : "[emotion:relaxed] Pulling out my bed... Good night! Zzz.";
+      }
+      if (applied.idleAction === "nap") {
+        return lang === "pt-BR"
+          ? "[emotion:relaxed] Vou tirar um cochilo rápido e já volto..."
+          : "[emotion:relaxed] Taking a quick power nap...";
+      }
+      if (applied.idleAction === "sit") {
+        return lang === "pt-BR"
+          ? "[emotion:happy] Puxando uma cadeira para sentar!"
+          : "[emotion:happy] Pulling up a chair to sit down!";
       }
       if (applied.idleAction === "wake") {
         return lang === "pt-BR"
           ? "[emotion:happy] Acordei! Tô de olho em você de novo!"
-          : "[emotion:happy] I'm awake and tracking you again!";
+          : "[emotion:happy] I'm awake and ready!";
       }
       if (applied.idleAction === "roam") {
         return lang === "pt-BR"
-          ? "[emotion:happy] Dando uma voltinha pela cápsula!"
-          : "[emotion:happy] Taking a stroll around the capsule!";
+          ? "[emotion:happy] Dando uma voltinha por aqui!"
+          : "[emotion:happy] Taking a stroll around!";
       }
     }
     if (applied.trackingMode) {
@@ -604,8 +610,8 @@ export function decideDemoResponse(
     };
   }
 
-  // Autonomous Capsule Life (sleep Zzz, wake, walk/roam, wave)
-  if (/(vai dormir|dormir|cochilo|modo sono|go to sleep|take a nap|sleep mode)/i.test(lower)) {
+  // Autonomous Mini-Life (Chair sit, Quick Nap, 3D Bed Deep Sleep, Wake, Roam)
+  if (/(puxar cama|deitar|vai dormir|dormir na cama|modo sono|go to sleep|pull.*bed|sleep mode)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
@@ -614,7 +620,25 @@ export function decideDemoResponse(
       },
     };
   }
-  if (/(acorda|acordar|wake up)/i.test(lower)) {
+  if (/(cochilo|cochilar|soneca|take a nap|power nap)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { idleAction: "nap" },
+      },
+    };
+  }
+  if (/(sentar|senta|puxar cadeira|cadeira|sit down|pull.*chair)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { idleAction: "sit" },
+      },
+    };
+  }
+  if (/(acorda|acordar|levantar|wake up|stand up)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
@@ -633,53 +657,89 @@ export function decideDemoResponse(
     };
   }
 
-  // Dress-Up Wardrobe & Outfit Controls
-  if (/(roupa cyber|outfit cyber|roupa verde|cyber neon)/i.test(lower)) {
+  // 3D Hairstyles & Color Presets
+  if (/(maria[\s-]?chiquinha|twintails)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
         name: "control_companion",
-        arguments: { wardrobePreset: "cyber-neon" },
+        arguments: { hairStyle: "twintails" },
       },
     };
   }
-  if (/(roupa colegial|roupa xadrez|saia xadrez|plaid outfit)/i.test(lower)) {
+  if (/(rabo de cavalo|ponytail)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
         name: "control_companion",
-        arguments: { wardrobePreset: "colegial-xadrez" },
+        arguments: { hairStyle: "ponytail" },
       },
     };
   }
-  if (/(roupa jeans|casual jeans|short jeans|casual outfit)/i.test(lower)) {
+  if (/(coque|odango|space buns)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
         name: "control_companion",
-        arguments: { wardrobePreset: "casual-jeans" },
+        arguments: { hairStyle: "odango" },
       },
     };
   }
-  if (/(roupa street|roupa preta|roupa roxa|roupa violeta|street outfit)/i.test(lower)) {
+  if (/(coroa|halo|mechas neon)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
         name: "control_companion",
-        arguments: { wardrobePreset: "street-violet" },
+        arguments: { hairStyle: "crown-braid" },
       },
     };
   }
-  if (/(roupa sakura|roupa rosa|sakura outfit)/i.test(lower)) {
+  if (/(roupa cyber|outfit cyber|esmeralda|emerald)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
         name: "control_companion",
-        arguments: { wardrobePreset: "sakura-pop" },
+        arguments: { wardrobePreset: "emerald-pulse" },
       },
     };
   }
-  if (/(roupa original|roupa padrão|roupa padrao|resetar roupa|original outfit)/i.test(lower)) {
+  if (/(roupa ciano|ciano estelar|midnight cyan)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { wardrobePreset: "midnight-cyan" },
+      },
+    };
+  }
+  if (/(roupa violeta|roupa roxa|violet holo)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { wardrobePreset: "violet-star" },
+      },
+    };
+  }
+  if (/(roupa sakura|roupa rosa|sakura)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { wardrobePreset: "sakura-dream" },
+      },
+    };
+  }
+  if (/(roupa dourada|âmbar|ambar|sunset gold)/i.test(lower)) {
+    return {
+      toolCall: {
+        id: `demo_tool_${Date.now()}`,
+        name: "control_companion",
+        arguments: { wardrobePreset: "sunset-gold" },
+      },
+    };
+  }
+  if (/(roupa original|roupa padrão|roupa padrao|resetar visual|original look)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
@@ -698,13 +758,12 @@ export function decideDemoResponse(
       },
     };
   }
-  if (/(modo orbe|virar orbe|energy orb|voltar avatar)/i.test(lower)) {
-    const off = /(sair|voltar|desativ|deslig|off)/i.test(lower);
+  if (/(modo orbe|virar orbe|personagem orbe|\borbx\b|energy orb)/i.test(lower)) {
     return {
       toolCall: {
         id: `demo_tool_${Date.now()}`,
         name: "control_companion",
-        arguments: { orbMode: !off },
+        arguments: { avatarId: "orbx" },
       },
     };
   }
@@ -816,11 +875,12 @@ export function decideDemoResponse(
     };
   }
   if (/(troca|trocar|muda|mudar|switch|change).*(avatar|personagem|modelo)/i.test(lower)) {
-    const named = lower.match(/\b(nova|orion|kael|seedsan|seed-san|hikari|botbunny|aleat[oó]rio|random)\b/i);
+    const named = lower.match(/\b(hikari|vita|victoria|shino|nova|kael|seedsan|seed-san|orion|orbx|orbe|aleat[oó]rio|random)\b/i);
     if (named) {
       const picked = named[1]
         .toLowerCase()
         .replace("seed-san", "seedsan")
+        .replace("orbe", "orbx")
         .replace(/aleat[oó]rio/, "random");
       return {
         toolCall: {
@@ -1018,15 +1078,15 @@ export function decideDemoResponse(
   if (lang === "pt-BR") {
     if (persona === "gamer") {
       return {
-        text: "[emotion:happy] Lyra Gamer Pro online! Posso controlar volume, brilho, timers de jogo, som de foco, agenda, trocar looks ou sincronizar com seu PC.",
+        text: "[emotion:happy] AINE Gamer Pro online! Posso controlar volume, brilho, timers de jogo, som de foco, agenda, trocar cabelo ou sincronizar com seu PC.",
       };
     }
     return {
-      text: "[emotion:happy] Oi! Eu sou a Lyra! Experimente dizer 'aumentar som', 'diminuir brilho', 'agendar reunião hoje às 18h', 'roupa colegial', 'modo gamer' ou 'sincronizar com o PC'.",
+      text: "[emotion:happy] Oi! Eu sou a AINE! Experimente dizer 'sentar na cadeira', 'puxar cama', 'aumentar som', 'agendar reunião hoje às 18h', 'rabo de cavalo' ou 'sincronizar com o PC'.",
     };
   }
 
   return {
-    text: "[emotion:happy] Hi! I'm Lyra! Try 'volume up', 'dim brightness', 'schedule meeting at 18:00', 'plaid outfit', 'gaming mode', or 'sync PC'.",
+    text: "[emotion:happy] Hi! I'm AINE! Try 'sit down', 'pull bed', 'volume up', 'schedule meeting at 18:00', 'ponytail', or 'sync PC'.",
   };
 }

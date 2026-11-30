@@ -684,7 +684,7 @@ export function SettingsDrawer({
                     type="text"
                     value={joinCode}
                     onChange={(e) => setDraftJoinCode(e.target.value.toUpperCase())}
-                    placeholder="KORA-XXXXXX"
+                    placeholder="AINE-XXXXXX"
                     className="min-h-[42px] min-w-0 flex-1 rounded-xl border border-white/15 bg-zinc-900 px-3 font-mono text-sm uppercase text-zinc-100 outline-none focus:border-cyan-400"
                   />
                   <button

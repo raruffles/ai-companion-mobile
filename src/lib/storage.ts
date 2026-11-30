@@ -10,7 +10,7 @@ import type {
   MemoryFact,
 } from "@/types/companion";
 import { DEFAULT_APPEARANCE, DEFAULT_CUSTOM_VOICE_PROFILE } from "./avatars";
-import { DEFAULT_IDLE_LIFE, DEFAULT_WARDROBE } from "./wardrobe";
+import { DEFAULT_IDLE_LIFE, DEFAULT_INTEGRATIONS, DEFAULT_WARDROBE } from "./wardrobe";
 
 const DB_NAME = "kora-companion-db";
 const DB_VERSION = 3;
@@ -81,7 +81,7 @@ export function generateRoomCode(): string {
     for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
   }
   const part = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
-  return `KORA-${part}`;
+  return `AINE-${part}`;
 }
 
 export function detectLowPowerMobile(): boolean {
@@ -101,13 +101,13 @@ export function getTodayIsoDate(): string {
   return `${y}-${m}-${day}`;
 }
 
-export const SETTINGS_VERSION = 2;
+export const SETTINGS_VERSION = 3;
 
 export const DEFAULT_SETTINGS: CompanionSettings = {
   settingsVersion: SETTINGS_VERSION,
-  companionName: "Lyra",
+  companionName: "AINE",
   language: "pt-BR",
-  avatarId: "nova",
+  avatarId: "hikari",
   personaId: "openbot",
   llmProvider: "demo",
   llmModel: "",
@@ -132,11 +132,13 @@ export const DEFAULT_SETTINGS: CompanionSettings = {
   continuousListening: true,
   musicReactive: false,
   showSubtitles: true,
+  showAmbientClock: true,
   lowPowerGraphics: false,
   autoFullscreen: true,
   appearance: { ...DEFAULT_APPEARANCE },
   wardrobe: { ...DEFAULT_WARDROBE },
   idleLife: { ...DEFAULT_IDLE_LIFE },
+  integrations: { ...DEFAULT_INTEGRATIONS },
   sync: {
     enabled: false,
     roomCode: "",
@@ -220,9 +222,9 @@ export function loadSettings(): CompanionSettings {
     }
     const parsed = JSON.parse(raw) as Omit<Partial<CompanionSettings>, "personaId" | "wardrobe"> & {
       personaId?: string;
-      wardrobe?: Partial<CompanionSettings["wardrobe"]> & { preset?: string };
+      wardrobe?: Partial<CompanionSettings["wardrobe"]> & { preset?: string; orbMode?: boolean };
     };
-    const needsVoiceMigration = !parsed.settingsVersion || parsed.settingsVersion < SETTINGS_VERSION;
+    const needsMigration = !parsed.settingsVersion || parsed.settingsVersion < SETTINGS_VERSION;
     const rawPersona = parsed.personaId === "razer" ? "gamer" : parsed.personaId;
     const validPersona =
       rawPersona === "openbot" ||
@@ -233,17 +235,51 @@ export function loadSettings(): CompanionSettings {
         ? rawPersona
         : DEFAULT_SETTINGS.personaId;
 
+    const validPresets = new Set<CompanionSettings["wardrobe"]["preset"]>([
+      "original",
+      "sakura-dream",
+      "midnight-cyan",
+      "violet-star",
+      "emerald-pulse",
+      "sunset-gold",
+      "custom",
+    ]);
     const legacyPresetMap: Record<string, CompanionSettings["wardrobe"]["preset"]> = {
-      "razer-cyber": "cyber-neon",
-      "gatebox-neon": "colegial-xadrez",
-      "sakura-gold": "sakura-pop",
-      "stealth-violet": "street-violet",
+      "razer-cyber": "emerald-pulse",
+      "cyber-neon": "emerald-pulse",
+      "gatebox-neon": "midnight-cyan",
+      "colegial-xadrez": "midnight-cyan",
+      "sakura-gold": "sakura-dream",
+      "sakura-pop": "sakura-dream",
+      "stealth-violet": "violet-star",
+      "street-violet": "violet-star",
+      "casual-jeans": "original",
+      esportivo: "emerald-pulse",
+      "intimo-casa": "original",
     };
     const rawPreset = parsed.wardrobe?.preset;
-    const migratedPreset =
-      (rawPreset && legacyPresetMap[rawPreset]) ||
-      (rawPreset as CompanionSettings["wardrobe"]["preset"]) ||
-      DEFAULT_WARDROBE.preset;
+    const mappedPreset = rawPreset
+      ? legacyPresetMap[rawPreset] ??
+        (validPresets.has(rawPreset as CompanionSettings["wardrobe"]["preset"])
+          ? (rawPreset as CompanionSettings["wardrobe"]["preset"])
+          : DEFAULT_WARDROBE.preset)
+      : DEFAULT_WARDROBE.preset;
+
+    // Migrate removed robot (botbunny) -> hikari, and legacy orbMode -> dedicated ORBX character
+    let migratedAvatarId = parsed.avatarId || DEFAULT_SETTINGS.avatarId;
+    if (migratedAvatarId === "botbunny") {
+      migratedAvatarId = "hikari";
+    } else if (needsMigration && migratedAvatarId === "nova") {
+      migratedAvatarId = "hikari";
+    }
+    if (parsed.wardrobe?.orbMode === true) {
+      migratedAvatarId = "orbx";
+    }
+
+    const migratedName =
+      needsMigration && (!parsed.companionName || parsed.companionName === "Lyra")
+        ? "AINE"
+        : (parsed.companionName || DEFAULT_SETTINGS.companionName).trim() || "AINE";
 
     const safeVolume =
       typeof parsed.masterVolume === "number" && Number.isFinite(parsed.masterVolume)
@@ -253,20 +289,26 @@ export function loadSettings(): CompanionSettings {
       typeof parsed.screenBrightness === "number" && Number.isFinite(parsed.screenBrightness)
         ? Math.min(1, Math.max(0.35, parsed.screenBrightness))
         : DEFAULT_SETTINGS.screenBrightness;
+
     const migrated: CompanionSettings = {
       ...DEFAULT_SETTINGS,
       ...parsed,
       settingsVersion: SETTINGS_VERSION,
-      companionName: (parsed.companionName || DEFAULT_SETTINGS.companionName).trim() || "Lyra",
+      companionName: migratedName,
+      avatarId: migratedAvatarId,
       personaId: validPersona,
-      voiceFx: needsVoiceMigration ? "none" : (parsed.voiceFx ?? "none"),
-      ttsVoice: needsVoiceMigration
+      voiceFx: needsMigration ? "none" : (parsed.voiceFx ?? "none"),
+      ttsVoice: needsMigration
         ? DEFAULT_SETTINGS.ttsVoice
         : (parsed.ttsVoice || DEFAULT_SETTINGS.ttsVoice),
       geminiVoice: parsed.geminiVoice || DEFAULT_SETTINGS.geminiVoice,
       masterVolume: safeVolume,
       screenBrightness: safeBrightness,
       muted: typeof parsed.muted === "boolean" ? parsed.muted : DEFAULT_SETTINGS.muted,
+      showAmbientClock:
+        typeof parsed.showAmbientClock === "boolean"
+          ? parsed.showAmbientClock
+          : DEFAULT_SETTINGS.showAmbientClock,
       apiKeys: {
         ...DEFAULT_SETTINGS.apiKeys,
         ...(parsed.apiKeys ?? {}),
@@ -277,13 +319,27 @@ export function loadSettings(): CompanionSettings {
       },
       wardrobe: {
         ...DEFAULT_WARDROBE,
-        ...(parsed.wardrobe ?? {}),
-        preset: migratedPreset,
+        preset: needsMigration ? "original" : mappedPreset,
+        hairStyle: parsed.wardrobe?.hairStyle ?? DEFAULT_WARDROBE.hairStyle,
+        topColor: needsMigration ? "" : (parsed.wardrobe?.topColor ?? ""),
+        bottomColor: needsMigration ? "" : (parsed.wardrobe?.bottomColor ?? ""),
+        shoesColor: needsMigration ? "" : (parsed.wardrobe?.shoesColor ?? ""),
+        hairColor: needsMigration ? "" : (parsed.wardrobe?.hairColor ?? ""),
+        accentColor: parsed.wardrobe?.accentColor ?? DEFAULT_WARDROBE.accentColor,
         neonGlow:
           typeof parsed.wardrobe?.neonGlow === "number" &&
           Number.isFinite(parsed.wardrobe.neonGlow)
             ? Math.min(1, Math.max(0, parsed.wardrobe.neonGlow))
             : DEFAULT_WARDROBE.neonGlow,
+        hairBow: Boolean(parsed.wardrobe?.hairBow),
+        glasses: Boolean(parsed.wardrobe?.glasses),
+        choker: Boolean(parsed.wardrobe?.choker),
+        backpack: Boolean(parsed.wardrobe?.backpack),
+        catHeadset: Boolean(parsed.wardrobe?.catHeadset),
+        cyberVisor: Boolean(parsed.wardrobe?.cyberVisor),
+        holoWings: Boolean(parsed.wardrobe?.holoWings),
+        holoCubes: parsed.wardrobe?.holoCubes ?? DEFAULT_WARDROBE.holoCubes,
+        capsuleFrame: parsed.wardrobe?.capsuleFrame ?? DEFAULT_WARDROBE.capsuleFrame,
         hiddenMeshes: Array.isArray(parsed.wardrobe?.hiddenMeshes)
           ? parsed.wardrobe.hiddenMeshes.filter((m): m is string => typeof m === "string")
           : [],
@@ -291,9 +347,15 @@ export function loadSettings(): CompanionSettings {
       idleLife: {
         ...DEFAULT_IDLE_LIFE,
         ...(parsed.idleLife ?? {}),
-        sleepAfterSec:
-          typeof parsed.idleLife?.sleepAfterSec === "number" &&
-          Number.isFinite(parsed.idleLife.sleepAfterSec)
+        napAfterSec:
+          typeof parsed.idleLife?.napAfterSec === "number" &&
+          Number.isFinite(parsed.idleLife.napAfterSec)
+            ? Math.min(300, Math.max(0, parsed.idleLife.napAfterSec))
+            : DEFAULT_IDLE_LIFE.napAfterSec,
+        sleepAfterSec: needsMigration
+          ? DEFAULT_IDLE_LIFE.sleepAfterSec
+          : typeof parsed.idleLife?.sleepAfterSec === "number" &&
+              Number.isFinite(parsed.idleLife.sleepAfterSec)
             ? Math.min(600, Math.max(0, parsed.idleLife.sleepAfterSec))
             : DEFAULT_IDLE_LIFE.sleepAfterSec,
         trackingStrength:
@@ -301,6 +363,10 @@ export function loadSettings(): CompanionSettings {
           Number.isFinite(parsed.idleLife.trackingStrength)
             ? Math.min(1.5, Math.max(0.2, parsed.idleLife.trackingStrength))
             : DEFAULT_IDLE_LIFE.trackingStrength,
+      },
+      integrations: {
+        ...DEFAULT_INTEGRATIONS,
+        ...(parsed.integrations ?? {}),
       },
       sync: {
         ...DEFAULT_SETTINGS.sync,
@@ -310,7 +376,7 @@ export function loadSettings(): CompanionSettings {
         deviceLabel: parsed.sync?.deviceLabel || defaultDeviceLabel,
       },
     };
-    if (needsVoiceMigration) {
+    if (needsMigration) {
       saveSettings(migrated);
     }
     return migrated;

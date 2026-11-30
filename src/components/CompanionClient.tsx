@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CornersOut, X } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import type {
   AgendaEvent,
@@ -47,7 +48,6 @@ import {
   clearMessages,
   DEFAULT_SETTINGS,
   deleteAgendaEvent,
-  deleteCustomAvatar,
   deleteMemory,
   deleteNote,
   deleteTask,
@@ -63,9 +63,7 @@ import {
   loadSettings,
   markAgendaReminded,
   markTimerTriggered,
-  saveCustomAvatar,
   saveMessage,
-  saveRemoteAvatarUrl,
   saveSettings,
   toggleNote,
   toggleTask,
@@ -137,6 +135,9 @@ export function CompanionClient() {
   const [inputText, setInputText] = useState("");
   const [isListening, setIsListening] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isStandalonePwa, setIsStandalonePwa] = useState(false);
+  const [fsPromptDismissed, setFsPromptDismissed] = useState(false);
+  const [clockDisplay, setClockDisplay] = useState<{ time: string; date: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const [overlayVisible, setOverlayVisible] = useState(false);
@@ -305,6 +306,25 @@ export function CompanionClient() {
   }, []);
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    const updateClock = () => {
+      const now = new Date();
+      const loc = settingsRef.current.language === "pt-BR" ? "pt-BR" : "en-US";
+      setClockDisplay({
+        time: new Intl.DateTimeFormat(loc, { hour: "2-digit", minute: "2-digit" }).format(now),
+        date: new Intl.DateTimeFormat(loc, { weekday: "short", day: "2-digit", month: "short" }).format(now),
+      });
+    };
+    const rafId = window.requestAnimationFrame(() => {
+      const standalone =
+        window.matchMedia?.("(display-mode: standalone)").matches ||
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+      setIsStandalonePwa(standalone);
+      setIsFullscreen(Boolean(document.fullscreenElement));
+      updateClock();
+    });
+    const clockId = window.setInterval(updateClock, 15000);
+
     const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && overlayVisible && !anyModalOpen) {
@@ -319,6 +339,8 @@ export function CompanionClient() {
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("pointerdown", unlockAudio, { passive: true });
     return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearInterval(clockId);
       document.removeEventListener("fullscreenchange", onFsChange);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("pointerdown", unlockAudio);
@@ -850,6 +872,67 @@ export function CompanionClient() {
         <div className="h-full w-full bg-[#06070A]" />
       )}
 
+      {/* Whisper-quiet Ambient Clock & Status Pill (when HUD is hidden) */}
+      {hydrated &&
+        settings.showAmbientClock &&
+        clockDisplay &&
+        !hologram.enabled &&
+        !overlayVisible &&
+        !anyModalOpen && (
+          <div
+            data-testid="ambient-clock"
+            className="pointer-events-none fixed left-3.5 top-[calc(env(safe-area-inset-top)+0.75rem)] z-20 select-none rounded-2xl border border-white/[0.08] bg-black/35 px-3 py-1.5 backdrop-blur-md"
+          >
+            <span className="block font-mono text-sm font-semibold leading-none tracking-tight text-zinc-100/90">
+              {clockDisplay.time}
+            </span>
+            <span className="mt-0.5 block text-[10px] capitalize text-zinc-400/90">
+              {clockDisplay.date}
+            </span>
+          </div>
+        )}
+
+      {/* 1-Tap True Fullscreen Prompt Pill (auto-hides once in Fullscreen or installed PWA) */}
+      {hydrated &&
+        settings.autoFullscreen &&
+        !isFullscreen &&
+        !isStandalonePwa &&
+        !fsPromptDismissed &&
+        !overlayVisible &&
+        !anyModalOpen &&
+        !hologram.enabled && (
+          <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+1.1rem)] z-30 flex justify-center px-4">
+            <div className="flex items-center gap-1 rounded-full border border-cyan-400/35 bg-black/80 p-1 pl-3.5 shadow-2xl backdrop-blur-xl">
+              <button
+                type="button"
+                data-testid="enter-fullscreen-pill"
+                onClick={() => {
+                  voiceUnlockedRef.current = true;
+                  analyzer.ensureContext();
+                  void toggleFullscreen(true);
+                  setFsPromptDismissed(true);
+                }}
+                className="flex min-h-[36px] items-center gap-1.5 pr-1 text-xs font-semibold text-cyan-100 active:scale-[0.98]"
+              >
+                <CornersOut size={15} className="text-cyan-400" weight="bold" />
+                <span>
+                  {settings.language === "pt-BR"
+                    ? "Tocar para Tela Cheia"
+                    : "Tap for Fullscreen"}
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-label="Fechar aviso tela cheia"
+                onClick={() => setFsPromptDismissed(true)}
+                className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 hover:bg-white/10 hover:text-zinc-200"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+        )}
+
       {/* Alexa/Google Hardware-Safe Screen Dimmer Layer */}
       {dimmerOpacity > 0.01 && (
         <div
@@ -1048,32 +1131,6 @@ export function CompanionClient() {
           onPreviewEmotion={setEmotion}
           onPreviewAction={(clip) => stageRef.current?.triggerAction(clip)}
           onRandomize={handleRandomize}
-          onUploadVrm={(file) => {
-            void saveCustomAvatar(file).then((entry) => {
-              setAvatars((prev) => [...prev, entry]);
-              updateSettings({ ...settingsRef.current, avatarId: entry.id });
-              showToast(`${entry.name} loaded`);
-            });
-          }}
-          onAddRemoteVrmUrl={(name, url) => {
-            void saveRemoteAvatarUrl(name, url)
-              .then((entry) => {
-                setAvatars((prev) => [...prev, entry]);
-                updateSettings({ ...settingsRef.current, avatarId: entry.id });
-                showToast(`${entry.name} loaded`);
-              })
-              .catch((err) => {
-                showToast(err instanceof Error ? err.message : "Invalid VRM URL");
-              });
-          }}
-          onDeleteCustomAvatar={(id) => {
-            void deleteCustomAvatar(id).then(() => {
-              setAvatars((prev) => prev.filter((a) => a.id !== id));
-              if (settingsRef.current.avatarId === id) {
-                updateSettings({ ...settingsRef.current, avatarId: BUILTIN_AVATARS[0].id });
-              }
-            });
-          }}
           onToggleMusicReactive={() => void toggleMusicReactive()}
           onTriggerDemoBeat={playDemoBeat}
         />

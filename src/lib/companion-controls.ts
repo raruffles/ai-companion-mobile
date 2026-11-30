@@ -228,13 +228,20 @@ export function applyCompanionControlCommand(
       },
     };
     appearanceChanged = true;
-    if (typeof cmd.wardrobePatch.orbMode === "boolean") {
-      hudFeedback = cmd.wardrobePatch.orbMode ? "✨ Orbe de Energia ON" : "✨ Avatar 3D ON";
+    if (cmd.wardrobePatch.hairStyle) {
+      hudFeedback = `💇 Estilo de cabelo: ${cmd.wardrobePatch.hairStyle}`;
     } else if (typeof cmd.wardrobePatch.catHeadset === "boolean") {
       hudFeedback = cmd.wardrobePatch.catHeadset ? "🎧 Headset Gato ON" : "🎧 Headset OFF";
+    } else if (typeof cmd.wardrobePatch.glasses === "boolean") {
+      hudFeedback = cmd.wardrobePatch.glasses ? "👓 Óculos ON" : "👓 Óculos OFF";
     } else if (typeof cmd.wardrobePatch.capsuleFrame === "boolean") {
-      hudFeedback = cmd.wardrobePatch.capsuleFrame ? "💎 Cápsula Luminosa ON" : "Cápsula OFF";
+      hudFeedback = cmd.wardrobePatch.capsuleFrame ? "💎 Base Luminosa ON" : "Base OFF";
     }
+  }
+
+  if (typeof cmd.showAmbientClock === "boolean") {
+    next = { ...next, showAmbientClock: cmd.showAmbientClock };
+    appearanceChanged = true;
   }
 
   if (cmd.trackingMode) {
@@ -270,23 +277,17 @@ export function applyCompanionControlCommand(
     appearanceChanged = true;
   }
 
-  let idleAction: IdleActionCommand | undefined = cmd.idleAction;
-  if (cmd.idleAction === "orb-on") {
-    next = { ...next, wardrobe: { ...next.wardrobe, orbMode: true } };
-    appearanceChanged = true;
-    hudFeedback = "✨ Modo Orbe ON";
-    idleAction = undefined;
-  } else if (cmd.idleAction === "orb-off") {
-    next = { ...next, wardrobe: { ...next.wardrobe, orbMode: false } };
-    appearanceChanged = true;
-    hudFeedback = "✨ Avatar 3D ON";
-    idleAction = undefined;
-  } else if (cmd.idleAction === "sleep") {
-    hudFeedback = "💤 Modo Sono (Zzz)";
+  const idleAction: IdleActionCommand | undefined = cmd.idleAction;
+  if (cmd.idleAction === "sleep") {
+    hudFeedback = "🛏️ Puxando cama... Boa noite! (Zzz)";
+  } else if (cmd.idleAction === "nap") {
+    hudFeedback = "💤 Cochilo rápido...";
+  } else if (cmd.idleAction === "sit") {
+    hudFeedback = "🪑 Puxando cadeira para sentar";
   } else if (cmd.idleAction === "wake") {
     hudFeedback = "☀️ Acordada!";
   } else if (cmd.idleAction === "roam") {
-    hudFeedback = "🚶 Passeando na cápsula";
+    hudFeedback = "🚶 Passeando na tela";
   }
 
   if (typeof cmd.alwaysOnVoice === "boolean") {

@@ -1,7 +1,7 @@
 {
-  "name": "Lyra — Assistente 3D & Estúdio Dress-Up",
-  "short_name": "Lyra 3D",
-  "description": "Full-screen mobile-first 3D VRM AI companion with HD natural voices, interactive dress-up wardrobe studio, PC sync, lip-sync, and Pepper's Ghost hologram mode.",
+  "name": "AINE — Assistente IA 3D",
+  "short_name": "AINE",
+  "description": "Full-screen mobile-first 3D VRM AI assistant with HD natural voices, autonomous mini-life (3D chair, nap, 3D bed), PC sync, calendar integration, and hologram mode.",
   "start_url": "/",
   "display": "standalone",
   "display_override": ["fullscreen", "standalone"],

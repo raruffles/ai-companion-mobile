@@ -172,6 +172,7 @@ export function useCompanionSync({
                 screenBrightness: cur.screenBrightness,
                 ambientSound: cur.ambientSound,
                 gamingMode: cur.gamingMode,
+                showAmbientClock: cur.showAmbientClock,
                 appearance: cur.appearance,
                 wardrobe: cur.wardrobe,
                 idleLife: cur.idleLife,
@@ -235,6 +236,10 @@ export function useCompanionSync({
               typeof remote.appearance.gamingMode === "boolean"
                 ? remote.appearance.gamingMode
                 : cur.gamingMode,
+            showAmbientClock:
+              typeof remote.appearance.showAmbientClock === "boolean"
+                ? remote.appearance.showAmbientClock
+                : cur.showAmbientClock,
             appearance: {
               ...cur.appearance,
               ...remote.appearance.appearance,

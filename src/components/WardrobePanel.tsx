@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Atom,
   Backpack,
   Cube,
   Eyeglasses,
@@ -9,25 +8,19 @@ import {
   EyeSlash,
   Headphones,
   Heart,
-  ShieldCheck,
   Sparkle,
   TShirt,
 } from "@phosphor-icons/react";
-import type { AvatarGender, LanguageCode, WardrobeConfig } from "@/types/companion";
+import type { LanguageCode, WardrobeConfig } from "@/types/companion";
 import {
   applyWardrobePreset,
-  BOTTOM_STYLE_OPTIONS,
+  HAIR_STYLE_OPTIONS,
   OUTFIT_PRESETS,
-  PATTERN_OPTIONS,
-  SHOES_STYLE_OPTIONS,
-  SOCKS_STYLE_OPTIONS,
-  TOP_STYLE_OPTIONS,
   WARDROBE_COLOR_SWATCHES,
 } from "@/lib/wardrobe";
 
 interface WardrobePanelProps {
   language: LanguageCode;
-  gender?: AvatarGender;
   wardrobe: WardrobeConfig;
   detectedMeshes: string[];
   onChange: (next: WardrobeConfig) => void;
@@ -35,13 +28,11 @@ interface WardrobePanelProps {
 
 export function WardrobePanel({
   language,
-  gender = "female",
   wardrobe,
   detectedMeshes,
   onChange,
 }: WardrobePanelProps) {
   const isPt = language === "pt-BR";
-  const isMale = gender === "male";
 
   const update = (patch: Partial<WardrobeConfig>) => {
     onChange({
@@ -61,27 +52,13 @@ export function WardrobePanel({
 
   return (
     <div className="space-y-4">
-      {/* Modesty Notice */}
-      <div className="flex items-center gap-2 rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-3 py-2 text-[11px] text-emerald-200">
-        <ShieldCheck size={16} weight="duotone" className="shrink-0" />
-        <span>
-          {isPt
-            ? isMale
-              ? "Troca de roupa segura: cueca boxer base sempre vestida (nunca sem roupa)."
-              : "Troca de roupa segura: sutiã e calcinha base sempre vestidos (nunca sem roupa)."
-            : isMale
-              ? "Safe dress-up: boxer briefs always worn underneath (never nude)."
-              : "Safe dress-up: bra & panties always worn underneath (never nude)."}
-        </span>
-      </div>
-
-      {/* Outfit Presets */}
+      {/* Native-Outfit Color Presets */}
       <div>
         <div className="mb-2 flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-zinc-400">
-          <TShirt size={14} className="text-pink-400" />
-          <span>{isPt ? "Looks Prontos" : "Outfit Looks"}</span>
+          <TShirt size={14} className="text-cyan-400" />
+          <span>{isPt ? "Temas de Visual (1 Clique)" : "Visual Themes"}</span>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {OUTFIT_PRESETS.map((p) => {
             const active = wardrobe.preset === p.id;
             return (
@@ -92,7 +69,7 @@ export function WardrobePanel({
                 onClick={() => onChange(applyWardrobePreset(wardrobe, p.id))}
                 className={`flex min-h-[48px] flex-col items-start justify-center rounded-xl border px-3 py-2 text-left transition active:scale-[0.98] ${
                   active
-                    ? "border-pink-400/70 bg-pink-500/15 text-pink-100"
+                    ? "border-cyan-400/70 bg-cyan-500/15 text-cyan-100"
                     : "border-white/10 bg-white/[0.03] text-zinc-200"
                 }`}
               >
@@ -107,130 +84,42 @@ export function WardrobePanel({
         </div>
       </div>
 
-      {/* Top Garment Style */}
+      {/* 3D Hairstyles */}
       <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.025] p-3">
         <span className="block text-xs font-mono uppercase tracking-wider text-pink-300">
-          {isPt ? "Blusa / Parte de Cima" : "Top Garment"}
+          {isPt ? "Estilos de Cabelo 3D" : "3D Hairstyles"}
         </span>
         <div className="flex flex-wrap gap-1.5">
-          {TOP_STYLE_OPTIONS.map((opt) => (
+          {HAIR_STYLE_OPTIONS.map((opt) => (
             <button
               key={opt.id}
               type="button"
-              data-testid={`top-style-${opt.id}`}
-              onClick={() => update({ topStyle: opt.id })}
+              data-testid={`hair-style-${opt.id}`}
+              onClick={() => update({ hairStyle: opt.id })}
               className={`min-h-[36px] rounded-xl border px-2.5 text-xs font-medium ${
-                wardrobe.topStyle === opt.id
+                wardrobe.hairStyle === opt.id
                   ? "border-pink-400/70 bg-pink-500/20 text-pink-100"
                   : "border-white/10 bg-black/30 text-zinc-300"
               }`}
             >
-              {isMale && opt.maleLabel ? opt.maleLabel[language] : opt.label[language]}
+              {opt.label[language]}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Bottom Garment Style */}
-      <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.025] p-3">
-        <span className="block text-xs font-mono uppercase tracking-wider text-cyan-300">
-          {isPt ? "Calça / Saia / Short" : "Bottom Garment"}
-        </span>
-        <div className="flex flex-wrap gap-1.5">
-          {BOTTOM_STYLE_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              data-testid={`bottom-style-${opt.id}`}
-              onClick={() => update({ bottomStyle: opt.id })}
-              className={`min-h-[36px] rounded-xl border px-2.5 text-xs font-medium ${
-                wardrobe.bottomStyle === opt.id
-                  ? "border-cyan-400/70 bg-cyan-500/20 text-cyan-100"
-                  : "border-white/10 bg-black/30 text-zinc-300"
-              }`}
-            >
-              {isMale && opt.maleLabel ? opt.maleLabel[language] : opt.label[language]}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Socks, Shoes & Fabric Pattern */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.025] p-3">
-          <span className="block text-xs font-mono uppercase tracking-wider text-zinc-400">
-            {isPt ? "Meias & Sapatos" : "Socks & Shoes"}
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {SOCKS_STYLE_OPTIONS.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => update({ socksStyle: s.id })}
-                className={`min-h-[32px] rounded-lg border px-2 text-[11px] ${
-                  wardrobe.socksStyle === s.id
-                    ? "border-violet-400/70 bg-violet-500/20 text-violet-100"
-                    : "border-white/10 bg-black/30 text-zinc-300"
-                }`}
-              >
-                {s.label[language]}
-              </button>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {SHOES_STYLE_OPTIONS.map((sh) => (
-              <button
-                key={sh.id}
-                type="button"
-                onClick={() => update({ shoesStyle: sh.id })}
-                className={`min-h-[32px] rounded-lg border px-2.5 text-[11px] ${
-                  wardrobe.shoesStyle === sh.id
-                    ? "border-amber-400/70 bg-amber-500/20 text-amber-100"
-                    : "border-white/10 bg-black/30 text-zinc-300"
-                }`}
-              >
-                {sh.label[language]}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.025] p-3">
-          <span className="block text-xs font-mono uppercase tracking-wider text-zinc-400">
-            {isPt ? "Estampa / Tecido" : "Fabric Pattern"}
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {PATTERN_OPTIONS.map((pat) => (
-              <button
-                key={pat.id}
-                type="button"
-                onClick={() => update({ pattern: pat.id })}
-                className={`min-h-[34px] rounded-lg border px-2.5 text-xs ${
-                  wardrobe.pattern === pat.id
-                    ? "border-pink-400/70 bg-pink-500/20 text-pink-100"
-                    : "border-white/10 bg-black/30 text-zinc-300"
-                }`}
-              >
-                {pat.label[language]}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Per-Garment Color Controls */}
+      {/* Independent Per-Slot Color Controls */}
       <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.025] p-3">
         <span className="block text-xs font-mono uppercase tracking-wider text-zinc-400">
-          {isPt ? "Cores por Peça" : "Colors per Piece"}
+          {isPt ? "Cores Independentes" : "Independent Colors"}
         </span>
         {(
           [
-            { key: "topColor", label: isPt ? "Blusa / Top" : "Top" },
-            { key: "bottomColor", label: isPt ? "Saia / Calça / Short" : "Bottom" },
-            { key: "underwearColor", label: isPt ? (isMale ? "Cueca Base" : "Sutiã & Calcinha") : "Basewear" },
-            { key: "shoesColor", label: isPt ? "Sapatos" : "Shoes" },
             { key: "hairColor", label: isPt ? "Cabelo" : "Hair" },
-            { key: "accentColor", label: isPt ? "Acessórios / Aura" : "Accessories / Aura" },
+            { key: "topColor", label: isPt ? "Parte de Cima" : "Top" },
+            { key: "bottomColor", label: isPt ? "Parte de Baixo" : "Bottom" },
+            { key: "shoesColor", label: isPt ? "Calçados" : "Shoes" },
+            { key: "accentColor", label: isPt ? "Acessórios & Base LED" : "Accessories & LED" },
           ] as const
         ).map((row) => (
           <div key={row.key} className="space-y-1.5">
@@ -239,7 +128,7 @@ export function WardrobePanel({
               <input
                 type="color"
                 aria-label={row.label}
-                value={wardrobe[row.key] || "#EC4899"}
+                value={wardrobe[row.key] || "#38BDF8"}
                 onChange={(e) => update({ [row.key]: e.target.value })}
                 className="h-6 w-8 cursor-pointer rounded border border-white/20 bg-transparent"
               />
@@ -254,7 +143,7 @@ export function WardrobePanel({
                     onClick={() => update({ [row.key]: sw.hex })}
                     className={`flex min-h-[30px] items-center gap-1 rounded-lg border px-2 text-[11px] ${
                       selected
-                        ? "border-pink-400 bg-pink-400/20 text-pink-100"
+                        ? "border-cyan-400 bg-cyan-400/20 text-cyan-100"
                         : "border-white/10 bg-black/30 text-zinc-300"
                     }`}
                   >
@@ -273,12 +162,26 @@ export function WardrobePanel({
         ))}
       </div>
 
-      {/* 3D Dress-Up Accessories */}
-      <div className="space-y-2 rounded-2xl border border-pink-400/20 bg-pink-400/[0.04] p-3">
-        <span className="block text-xs font-mono uppercase tracking-wider text-pink-300">
-          {isPt ? "Acessórios 3D & Palco" : "3D Accessories & Stage"}
+      {/* Precision 3D Accessories */}
+      <div className="space-y-2 rounded-2xl border border-cyan-400/20 bg-cyan-400/[0.04] p-3">
+        <span className="block text-xs font-mono uppercase tracking-wider text-cyan-300">
+          {isPt ? "Acessórios 3D & Base" : "3D Accessories & Stage"}
         </span>
         <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            data-testid="wardrobe-glasses-toggle"
+            onClick={() => update({ glasses: !wardrobe.glasses })}
+            className={`flex min-h-[42px] items-center gap-2 rounded-xl border px-3 text-xs font-medium ${
+              wardrobe.glasses
+                ? "border-cyan-400/60 bg-cyan-400/20 text-cyan-100"
+                : "border-white/10 bg-black/30 text-zinc-300"
+            }`}
+          >
+            <Eyeglasses size={16} />
+            <span>{isPt ? "Óculos" : "Glasses"}</span>
+          </button>
+
           <button
             type="button"
             data-testid="wardrobe-hairbow-toggle"
@@ -291,20 +194,6 @@ export function WardrobePanel({
           >
             <Heart size={16} />
             <span>{isPt ? "Laço / Tiara" : "Hair Bow"}</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="wardrobe-glasses-toggle"
-            onClick={() => update({ glasses: !wardrobe.glasses })}
-            className={`flex min-h-[42px] items-center gap-2 rounded-xl border px-3 text-xs font-medium ${
-              wardrobe.glasses
-                ? "border-cyan-400/60 bg-cyan-400/20 text-cyan-100"
-                : "border-white/10 bg-black/30 text-zinc-300"
-            }`}
-          >
-            <Eyeglasses size={16} />
-            <span>{isPt ? "Óculos Fashion" : "Glasses"}</span>
           </button>
 
           <button
@@ -394,28 +283,14 @@ export function WardrobePanel({
             type="button"
             data-testid="wardrobe-capsule-toggle"
             onClick={() => update({ capsuleFrame: !wardrobe.capsuleFrame })}
-            className={`flex min-h-[42px] items-center gap-2 rounded-xl border px-3 text-xs font-medium ${
+            className={`col-span-2 flex min-h-[42px] items-center justify-center gap-2 rounded-xl border px-3 text-xs font-medium ${
               wardrobe.capsuleFrame
                 ? "border-emerald-400/60 bg-emerald-400/20 text-emerald-100"
                 : "border-white/10 bg-black/30 text-zinc-300"
             }`}
           >
             <Sparkle size={16} />
-            <span>{isPt ? "Cápsula LED" : "Capsule LED"}</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="wardrobe-orb-toggle"
-            onClick={() => update({ orbMode: !wardrobe.orbMode })}
-            className={`flex min-h-[42px] items-center gap-2 rounded-xl border px-3 text-xs font-medium ${
-              wardrobe.orbMode
-                ? "border-pink-400 bg-pink-400/25 text-pink-100"
-                : "border-white/10 bg-black/30 text-zinc-300"
-            }`}
-          >
-            <Atom size={16} />
-            <span>{wardrobe.orbMode ? "Orbe ON" : isPt ? "Orbe Energia" : "Energy Orb"}</span>
+            <span>{isPt ? "Base Circular Luminosa" : "Glowing Floor Ring"}</span>
           </button>
         </div>
       </div>
@@ -423,7 +298,7 @@ export function WardrobePanel({
       {detectedMeshes.length > 0 && (
         <div className="space-y-1.5">
           <span className="block text-xs font-mono uppercase tracking-wider text-zinc-400">
-            {isPt ? "Camadas Extras do VRM" : "Extra VRM Layers"}
+            {isPt ? "Camadas do VRM" : "VRM Layers"}
           </span>
           <div className="flex flex-wrap gap-1.5">
             {detectedMeshes.map((meshName) => {

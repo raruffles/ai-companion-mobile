@@ -2,23 +2,25 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Armchair,
   Backpack,
+  Bed,
   Check,
   Cube,
   Eyeglasses,
   Headphones,
   Heart,
   Key,
+  LinkSimple,
   Moon,
   Palette,
   Pause,
   Play,
-  ShieldCheck,
-  Sneaker,
   Sparkle,
   SpeakerHigh,
   Sun,
-  TShirt,
+  Trash,
+  UploadSimple,
   UserCircle,
   Waveform,
 } from "@phosphor-icons/react";
@@ -27,38 +29,25 @@ import type {
   CameraFraming,
   CompanionControlCommand,
   CompanionSettings,
-  GarmentPattern,
   HologramConfig,
   IdleActionCommand,
   TTSProviderId,
   VoiceFxMode,
   WardrobeConfig,
 } from "@/types/companion";
-import { BUILTIN_AVATARS, VOICE_FX_OPTIONS } from "@/lib/avatars";
+import { ASSISTANT_NAME_IDEAS, VOICE_FX_OPTIONS } from "@/lib/avatars";
 import { EDGE_VOICES, GEMINI_STUDIO_VOICES, PERSONA_LIST } from "@/lib/personas";
 import { AudioLipSyncAnalyzer } from "@/lib/lip-sync";
 import { TTSQueueManager } from "@/lib/tts-queue";
 import {
   applyWardrobePreset,
-  BOTTOM_STYLE_OPTIONS,
+  HAIR_STYLE_OPTIONS,
   OUTFIT_PRESETS,
-  PATTERN_OPTIONS,
-  SHOES_STYLE_OPTIONS,
-  SOCKS_STYLE_OPTIONS,
-  TOP_STYLE_OPTIONS,
   WARDROBE_COLOR_SWATCHES,
 } from "@/lib/wardrobe";
 import { VrmStage, type VrmStageHandle } from "./VrmStage";
 
-type DressSlot =
-  | "avatar"
-  | "looks"
-  | "top"
-  | "bottom"
-  | "feet"
-  | "hair"
-  | "accessories"
-  | "voice";
+type StudioSlot = "avatar" | "hair" | "colors" | "accessories" | "voice";
 
 const STUDIO_HOLOGRAM_OFF: HologramConfig = {
   enabled: false,
@@ -73,28 +62,40 @@ const STUDIO_HOLOGRAM_OFF: HologramConfig = {
 
 interface PcDressUpStudioProps {
   settings: CompanionSettings;
+  avatars: AvatarEntry[];
   activeAvatar: AvatarEntry;
   onUpdateSettings: (next: CompanionSettings) => void;
   onDispatchControl: (cmd: CompanionControlCommand, label?: string) => void;
   onWardrobeChange: (next: WardrobeConfig) => void;
+  onUploadVrm: (file: File) => void;
+  onAddRemoteVrmUrl: (name: string, url: string) => void;
+  onDeleteCustomAvatar: (id: string) => void;
   onApplyAndTestPhoneVoice: () => void;
   onShowToast: (msg: string) => void;
 }
 
 export function PcDressUpStudio({
   settings,
+  avatars,
   activeAvatar,
   onUpdateSettings,
   onDispatchControl,
   onWardrobeChange,
+  onUploadVrm,
+  onAddRemoteVrmUrl,
+  onDeleteCustomAvatar,
   onApplyAndTestPhoneVoice,
   onShowToast,
 }: PcDressUpStudioProps) {
-  const [slot, setSlot] = useState<DressSlot>("looks");
+  const [slot, setSlot] = useState<StudioSlot>("avatar");
   const [preview3dOn, setPreview3dOn] = useState(true);
   const [auditioning, setAuditioning] = useState(false);
+  const [urlFormOpen, setUrlFormOpen] = useState(false);
+  const [remoteName, setRemoteName] = useState("");
+  const [remoteUrl, setRemoteUrl] = useState("");
 
   const stageRef = useRef<VrmStageHandle | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const analyzer = useMemo(() => new AudioLipSyncAnalyzer(), []);
   const pcTtsRef = useRef<TTSQueueManager | null>(null);
 
@@ -106,8 +107,9 @@ export function PcDressUpStudio({
   }, [analyzer]);
 
   const isMale = activeAvatar.gender === "male";
+  const isOrb = activeAvatar.gender === "orb" || Boolean(activeAvatar.isOrb);
   const displayName =
-    activeAvatar.id === "nova" ? settings.companionName || activeAvatar.name : activeAvatar.name;
+    activeAvatar.id === "hikari" ? settings.companionName || activeAvatar.name : activeAvatar.name;
 
   const updateWardrobe = (patch: Partial<WardrobeConfig>) => {
     onWardrobeChange({
@@ -117,7 +119,11 @@ export function PcDressUpStudio({
     });
   };
 
-  const auditionVoiceOnPc = (customVoice?: string, customProvider?: TTSProviderId, customGeminiVoice?: string) => {
+  const auditionVoiceOnPc = (
+    customVoice?: string,
+    customProvider?: TTSProviderId,
+    customGeminiVoice?: string,
+  ) => {
     const provider = customProvider ?? settings.ttsProvider;
     const voice = customVoice ?? settings.ttsVoice;
     const geminiVoice = customGeminiVoice ?? settings.geminiVoice;
@@ -133,10 +139,11 @@ export function PcDressUpStudio({
       });
     }
     pcTtsRef.current.stop();
-    const phrase =
-      isMale
-        ? `Fala! Eu sou o ${displayName}. Essa é a minha voz natural em alta definição.`
-        : `Oi! Eu sou a ${displayName}. Gostou da minha voz e desse look que você escolheu?`;
+    const phrase = isMale
+      ? `Fala! Eu sou o ${displayName}. Essa é a minha voz natural em alta definição.`
+      : isOrb
+        ? `Núcleo ${displayName} online em modo Orbe de Energia.`
+        : `Oi! Eu sou a ${displayName}, sua assistente pessoal. Gostou da minha voz e desse visual?`;
 
     pcTtsRef.current.enqueue(phrase, {
       provider,
@@ -160,19 +167,41 @@ export function PcDressUpStudio({
   };
 
   const slotButtons: Array<{
-    id: DressSlot;
+    id: StudioSlot;
     label: string;
     icon: React.ReactNode;
     accent: string;
   }> = [
-    { id: "avatar", label: "Avatar", icon: <UserCircle size={22} weight="duotone" />, accent: "from-fuchsia-500 to-pink-500" },
-    { id: "looks", label: "Looks", icon: <Sparkle size={22} weight="duotone" />, accent: "from-pink-500 to-rose-500" },
-    { id: "top", label: "Blusa", icon: <TShirt size={22} weight="duotone" />, accent: "from-violet-500 to-purple-600" },
-    { id: "bottom", label: "Baixo", icon: <Palette size={22} weight="duotone" />, accent: "from-blue-500 to-cyan-500" },
-    { id: "feet", label: "Meia/Pé", icon: <Sneaker size={22} weight="duotone" />, accent: "from-cyan-500 to-teal-500" },
-    { id: "hair", label: "Cabelo", icon: <Heart size={22} weight="duotone" />, accent: "from-amber-500 to-pink-500" },
-    { id: "accessories", label: "Acessór.", icon: <Eyeglasses size={22} weight="duotone" />, accent: "from-emerald-500 to-cyan-500" },
-    { id: "voice", label: "Voz HD", icon: <Waveform size={22} weight="duotone" />, accent: "from-indigo-500 to-cyan-400" },
+    {
+      id: "avatar",
+      label: "Avatar",
+      icon: <UserCircle size={22} weight="duotone" />,
+      accent: "from-cyan-500 to-blue-600",
+    },
+    {
+      id: "hair",
+      label: "Cabelo",
+      icon: <Heart size={22} weight="duotone" />,
+      accent: "from-pink-500 to-rose-500",
+    },
+    {
+      id: "colors",
+      label: "Cores",
+      icon: <Palette size={22} weight="duotone" />,
+      accent: "from-violet-500 to-purple-600",
+    },
+    {
+      id: "accessories",
+      label: "Acessór.",
+      icon: <Eyeglasses size={22} weight="duotone" />,
+      accent: "from-emerald-500 to-cyan-500",
+    },
+    {
+      id: "voice",
+      label: "Voz HD",
+      icon: <Waveform size={22} weight="duotone" />,
+      accent: "from-indigo-500 to-cyan-400",
+    },
   ];
 
   const renderColorRow = (
@@ -183,13 +212,15 @@ export function PcDressUpStudio({
   ) => (
     <div className="space-y-2 rounded-2xl border border-white/10 bg-black/30 p-3">
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">{title}</span>
+        <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+          {title}
+        </span>
         <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-300">
           <span>Cor livre</span>
           <input
             type="color"
             aria-label={title}
-            value={selectedHex || "#EC4899"}
+            value={selectedHex || "#38BDF8"}
             onChange={(e) => onSelect(e.target.value)}
             className="h-6 w-7 cursor-pointer rounded border border-white/25 bg-transparent"
           />
@@ -206,7 +237,7 @@ export function PcDressUpStudio({
               onClick={() => onSelect(sw.hex)}
               className={`group relative flex h-9 items-center justify-center rounded-xl border transition active:scale-95 ${
                 active
-                  ? "border-white ring-2 ring-pink-400/70"
+                  ? "border-white ring-2 ring-cyan-400/70"
                   : "border-white/15 hover:border-white/40"
               }`}
               style={{
@@ -220,37 +251,11 @@ export function PcDressUpStudio({
                 <Check
                   size={14}
                   weight="bold"
-                  className={sw.hex === "#F8FAFC" || sw.hex === "#FDE047" ? "text-zinc-950" : "text-white"}
+                  className={
+                    sw.hex === "#F8FAFC" || sw.hex === "#FDE68A" ? "text-zinc-950" : "text-white"
+                  }
                 />
               )}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-
-  const renderPatternRow = () => (
-    <div className="space-y-2 rounded-2xl border border-white/10 bg-black/30 p-3">
-      <span className="block text-[11px] font-mono uppercase tracking-wider text-zinc-400">
-        Estampa / Tecido
-      </span>
-      <div className="grid grid-cols-3 gap-1.5">
-        {PATTERN_OPTIONS.map((pat) => {
-          const active = settings.wardrobe.pattern === pat.id;
-          return (
-            <button
-              key={pat.id}
-              type="button"
-              data-testid={`pc-pattern-${pat.id}`}
-              onClick={() => updateWardrobe({ pattern: pat.id as GarmentPattern })}
-              className={`min-h-[36px] rounded-xl border px-2 text-xs font-medium transition ${
-                active
-                  ? "border-pink-400 bg-pink-500/25 text-pink-100"
-                  : "border-white/10 bg-white/[0.04] text-zinc-300 hover:border-white/25"
-              }`}
-            >
-              {pat.label["pt-BR"]}
             </button>
           );
         })}
@@ -263,8 +268,8 @@ export function PcDressUpStudio({
       data-testid="pc-dressup-studio"
       className="grid grid-cols-1 gap-4 lg:grid-cols-[94px_minmax(340px,1.15fr)_minmax(340px,1fr)]"
     >
-      {/* LEFT VERTICAL DRESS-UP ICON RAIL (Dress-Up Game Style) */}
-      <aside className="flex gap-2 overflow-x-auto rounded-3xl border border-white/10 bg-gradient-to-b from-[#131126] via-[#0E111A] to-[#131126] p-2.5 lg:flex-col lg:overflow-x-visible">
+      {/* LEFT VERTICAL STUDIO ICON RAIL */}
+      <aside className="flex gap-2 overflow-x-auto rounded-3xl border border-white/10 bg-gradient-to-b from-[#0E1324] via-[#0C101A] to-[#0E1324] p-2.5 lg:flex-col lg:overflow-x-visible">
         {slotButtons.map((btn) => {
           const active = slot === btn.id;
           return (
@@ -273,9 +278,9 @@ export function PcDressUpStudio({
               type="button"
               data-testid={`dress-slot-${btn.id}`}
               onClick={() => setSlot(btn.id)}
-              className={`flex min-w-[72px] flex-col items-center justify-center gap-1 rounded-2xl border p-2 text-center transition active:scale-95 lg:min-w-0 ${
+              className={`flex min-w-[74px] flex-col items-center justify-center gap-1 rounded-2xl border p-2.5 text-center transition active:scale-95 lg:min-w-0 ${
                 active
-                  ? `border-white/50 bg-gradient-to-br ${btn.accent} text-white shadow-lg shadow-pink-500/20`
+                  ? `border-white/50 bg-gradient-to-br ${btn.accent} text-white shadow-lg shadow-cyan-500/20`
                   : "border-white/10 bg-white/[0.04] text-zinc-300 hover:border-white/25 hover:bg-white/[0.08]"
               }`}
             >
@@ -286,17 +291,16 @@ export function PcDressUpStudio({
         })}
       </aside>
 
-      {/* CENTER LIVE 3D CHARACTER MANNEQUIN STAGE (Right next to clothes & colors!) */}
-      <section className="relative flex min-h-[540px] flex-col overflow-hidden rounded-3xl border border-pink-400/25 bg-[#070811] shadow-2xl lg:min-h-[650px]">
-        {/* Stage Header Pills */}
+      {/* CENTER LIVE 3D AVATAR STAGE */}
+      <section className="relative flex h-[560px] flex-col overflow-hidden rounded-3xl border border-cyan-400/25 bg-[#070911] shadow-2xl lg:h-[680px]">
         <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex flex-wrap items-center justify-between gap-2">
           <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/15 bg-black/70 px-3 py-1.5 backdrop-blur-md">
-            <span className="h-2.5 w-2.5 rounded-full bg-pink-400" />
+            <span className="h-2.5 w-2.5 rounded-full bg-cyan-400" />
             <span data-testid="studio-avatar-name" className="text-xs font-semibold text-white">
               {displayName}
             </span>
             <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px] text-zinc-300">
-              {isMale ? "Masculino" : "Feminino"}
+              {isOrb ? "Orbe 3D" : isMale ? "Masculino" : "Feminino"}
             </span>
           </div>
 
@@ -304,14 +308,13 @@ export function PcDressUpStudio({
             type="button"
             data-testid="pc-toggle-3d-btn"
             onClick={() => setPreview3dOn((v) => !v)}
-            className="pointer-events-auto flex min-h-[34px] items-center gap-1.5 rounded-full border border-white/15 bg-black/70 px-3 text-[11px] font-medium text-zinc-200 backdrop-blur-md hover:border-pink-400/50"
+            className="pointer-events-auto flex min-h-[34px] items-center gap-1.5 rounded-full border border-white/15 bg-black/70 px-3 text-[11px] font-medium text-zinc-200 backdrop-blur-md hover:border-cyan-400/50"
           >
             {preview3dOn ? <Pause size={13} /> : <Play size={13} />}
             <span>{preview3dOn ? "Pausar 3D no PC" : "Mostrar 3D no PC"}</span>
           </button>
         </div>
 
-        {/* Live 3D Stage */}
         <div className="relative flex-1">
           {preview3dOn ? (
             <VrmStage
@@ -334,15 +337,15 @@ export function PcDressUpStudio({
             />
           ) : (
             <div className="flex h-full min-h-[520px] flex-col items-center justify-center gap-3 p-6 text-center text-zinc-400">
-              <Sparkle size={36} className="text-pink-400" weight="duotone" />
-              <p className="text-sm font-medium text-zinc-200">Prévia 3D pausada (modo economia GPU)</p>
+              <Sparkle size={36} className="text-cyan-400" weight="duotone" />
+              <p className="text-sm font-medium text-zinc-200">Prévia 3D pausada (economia GPU)</p>
               <p className="max-w-xs text-xs">
-                Todas as mudanças de roupa, cor e voz continuam sendo enviadas ao celular normalmente.
+                Todas as mudanças continuam sendo enviadas ao celular normalmente.
               </p>
               <button
                 type="button"
                 onClick={() => setPreview3dOn(true)}
-                className="rounded-xl bg-pink-500 px-4 py-2 text-xs font-semibold text-white"
+                className="rounded-xl bg-cyan-400 px-4 py-2 text-xs font-semibold text-zinc-950"
               >
                 Reativar Prévia 3D
               </button>
@@ -350,13 +353,13 @@ export function PcDressUpStudio({
           )}
         </div>
 
-        {/* Stage Bottom Quick Framing & Pose Bar */}
+        {/* Stage Bottom Quick Framing & 3D Mini-Life Furniture Triggers */}
         <div className="z-20 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#0B0D16]/95 px-3 py-2.5">
           <div className="flex items-center gap-1">
             {(
               [
                 { id: "full-body", label: "Corpo Inteiro" },
-                { id: "medium", label: "Blusa / Cintura" },
+                { id: "medium", label: "Meio Corpo" },
                 { id: "closeup", label: "Rosto" },
               ] as Array<{ id: CameraFraming; label: string }>
             ).map((cam) => (
@@ -366,7 +369,7 @@ export function PcDressUpStudio({
                 onClick={() => onDispatchControl({ cameraFraming: cam.id })}
                 className={`min-h-[32px] rounded-lg px-2.5 text-[11px] font-medium transition ${
                   settings.appearance.cameraFraming === cam.id
-                    ? "bg-pink-500 text-white"
+                    ? "bg-cyan-400 text-zinc-950 font-semibold"
                     : "bg-white/5 text-zinc-300 hover:bg-white/10"
                 }`}
               >
@@ -375,32 +378,44 @@ export function PcDressUpStudio({
             ))}
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             <button
               type="button"
-              onClick={() => triggerStageAction("wave")}
-              className="min-h-[32px] rounded-lg border border-white/10 bg-white/5 px-2.5 text-[11px] text-zinc-200 hover:border-pink-400/40"
+              data-testid="pc-stage-sit"
+              onClick={() => triggerStageAction("sit")}
+              className="flex min-h-[32px] items-center gap-1 rounded-lg border border-pink-400/35 bg-pink-500/15 px-2.5 text-[11px] text-pink-200 hover:bg-pink-500/25"
             >
-              Acenar
+              <Armchair size={13} /> Cadeira
             </button>
             <button
               type="button"
+              data-testid="pc-stage-nap"
+              onClick={() => triggerStageAction("nap")}
+              className="flex min-h-[32px] items-center gap-1 rounded-lg border border-violet-400/35 bg-violet-500/15 px-2 text-[11px] text-violet-200"
+            >
+              <Moon size={12} /> Cochilo
+            </button>
+            <button
+              type="button"
+              data-testid="pc-stage-bed"
+              onClick={() => triggerStageAction("sleep")}
+              className="flex min-h-[32px] items-center gap-1 rounded-lg border border-indigo-400/40 bg-indigo-500/20 px-2.5 text-[11px] text-indigo-100"
+            >
+              <Bed size={13} /> Cama
+            </button>
+            <button
+              type="button"
+              data-testid="pc-stage-roam"
               onClick={() => triggerStageAction("roam")}
-              className="min-h-[32px] rounded-lg border border-white/10 bg-white/5 px-2.5 text-[11px] text-zinc-200 hover:border-cyan-400/40"
+              className="min-h-[32px] rounded-lg border border-white/10 bg-white/5 px-2 text-[11px] text-zinc-200 hover:border-cyan-400/40"
             >
               Andar
             </button>
             <button
               type="button"
-              onClick={() => triggerStageAction("sleep")}
-              className="flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 text-[11px] text-indigo-200"
-            >
-              <Moon size={12} /> Zzz
-            </button>
-            <button
-              type="button"
+              data-testid="pc-stage-wake"
               onClick={() => triggerStageAction("wake")}
-              className="flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 text-[11px] text-emerald-200"
+              className="flex min-h-[32px] items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 text-[11px] text-emerald-200"
             >
               <Sun size={12} /> Acordar
             </button>
@@ -408,24 +423,14 @@ export function PcDressUpStudio({
         </div>
       </section>
 
-      {/* RIGHT CATEGORY GARMENT, COLOR & VOICE PANEL */}
+      {/* RIGHT CATEGORY CUSTOMIZATION PANEL */}
       <section className="flex max-h-[680px] flex-col gap-3 overflow-y-auto rounded-3xl border border-white/10 bg-[#0D1019] p-4 thin-scroll">
-        {/* Always-Visible Modesty Protection Badge */}
-        <div className="flex items-center gap-2 rounded-2xl border border-emerald-400/25 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-200">
-          <ShieldCheck size={16} weight="duotone" className="shrink-0" />
-          <span>
-            {isMale
-              ? "Regra de vestuário ativa: Kael pode ficar de cueca boxer, mas nunca sem roupa."
-              : "Regra de vestuário ativa: pode tirar peças até sutiã e calcinha, mas nunca sem roupa."}
-          </span>
-        </div>
-
-        {/* SLOT: AVATAR & CUSTOM NAME */}
+        {/* SLOT 1: AVATAR, ABBREVIATED NAME & PC-ONLY VRM UPLOAD */}
         {slot === "avatar" && (
           <div className="space-y-4">
-            <div className="space-y-2 rounded-2xl border border-pink-400/25 bg-pink-500/[0.05] p-3">
-              <label htmlFor="companion-name-input" className="block text-xs font-semibold text-pink-200">
-                Nome da sua Avatar Principal
+            <div className="space-y-2.5 rounded-2xl border border-cyan-400/25 bg-cyan-500/[0.05] p-3">
+              <label htmlFor="companion-name-input" className="block text-xs font-semibold text-cyan-200">
+                Nome / Sigla da Assistente
               </label>
               <div className="flex gap-2">
                 <input
@@ -437,55 +442,164 @@ export function PcDressUpStudio({
                   onChange={(e) =>
                     onUpdateSettings({ ...settings, companionName: e.target.value })
                   }
-                  placeholder="Ex.: Lyra, Luna, Yuki..."
-                  className="min-h-[40px] flex-1 rounded-xl border border-white/15 bg-black/50 px-3 text-sm text-white outline-none focus:border-pink-400"
+                  placeholder="Ex.: AINE, HEAI, NYX, SCRW..."
+                  className="min-h-[40px] flex-1 rounded-xl border border-white/15 bg-black/50 px-3 text-sm text-white outline-none focus:border-cyan-400"
                 />
                 <button
                   type="button"
                   onClick={() =>
                     onDispatchControl(
-                      { companionName: settings.companionName || "Lyra" },
-                      `Nome → ${settings.companionName || "Lyra"}`,
+                      { companionName: settings.companionName || "AINE" },
+                      `Nome → ${settings.companionName || "AINE"}`,
                     )
                   }
-                  className="rounded-xl bg-pink-500 px-3 text-xs font-semibold text-white"
+                  className="rounded-xl bg-cyan-400 px-3.5 text-xs font-semibold text-zinc-950"
                 >
                   Salvar
                 </button>
               </div>
+              <div className="flex flex-wrap gap-1.5">
+                {ASSISTANT_NAME_IDEAS.map((idea) => (
+                  <button
+                    key={idea.name}
+                    type="button"
+                    title={idea.hint}
+                    onClick={() =>
+                      onDispatchControl({ companionName: idea.name }, `Nome → ${idea.name}`)
+                    }
+                    className={`rounded-lg border px-2 py-1 font-mono text-[10px] transition ${
+                      settings.companionName.toUpperCase() === idea.name
+                        ? "border-cyan-400 bg-cyan-400/20 text-cyan-100"
+                        : "border-white/10 bg-black/40 text-zinc-300 hover:border-white/25"
+                    }`}
+                  >
+                    {idea.name}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div className="space-y-2">
-              <span className="block text-xs font-mono uppercase tracking-wider text-zinc-400">
-                Personagens Disponíveis (6 VRM)
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                {BUILTIN_AVATARS.map((av) => {
+            {/* PC-Only Avatar Upload (.VRM file or HTTPS URL) */}
+            <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.025] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-mono uppercase tracking-wider text-zinc-400">
+                  Avatares ({avatars.length})
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="pc-upload-vrm-btn"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex min-h-[34px] items-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-2.5 text-[11px] font-semibold text-cyan-100 hover:bg-cyan-500/25"
+                  >
+                    <UploadSimple size={14} weight="bold" />
+                    <span>Upload .VRM</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="pc-url-vrm-btn"
+                    onClick={() => setUrlFormOpen((v) => !v)}
+                    className="flex min-h-[34px] items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2.5 text-[11px] font-medium text-zinc-200 hover:bg-white/10"
+                  >
+                    <LinkSimple size={14} />
+                    <span>URL</span>
+                  </button>
+                </div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".vrm,model/gltf-binary"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) onUploadVrm(file);
+                    e.currentTarget.value = "";
+                  }}
+                />
+              </div>
+
+              {urlFormOpen && (
+                <div className="space-y-2 rounded-xl border border-cyan-400/25 bg-black/40 p-2.5">
+                  <input
+                    type="text"
+                    value={remoteName}
+                    onChange={(e) => setRemoteName(e.target.value)}
+                    placeholder="Nome do avatar"
+                    className="min-h-[36px] w-full rounded-lg border border-white/15 bg-zinc-900 px-2.5 text-xs text-white outline-none focus:border-cyan-400"
+                  />
+                  <div className="flex gap-1.5">
+                    <input
+                      type="url"
+                      value={remoteUrl}
+                      onChange={(e) => setRemoteUrl(e.target.value)}
+                      placeholder="https://.../avatar.vrm"
+                      className="min-h-[36px] min-w-0 flex-1 rounded-lg border border-white/15 bg-zinc-900 px-2.5 text-xs text-white outline-none focus:border-cyan-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!remoteUrl.trim()) return;
+                        onAddRemoteVrmUrl(remoteName || "Custom VRM", remoteUrl.trim());
+                        setRemoteName("");
+                        setRemoteUrl("");
+                        setUrlFormOpen(false);
+                      }}
+                      className="rounded-lg bg-cyan-400 px-3 text-xs font-semibold text-zinc-950"
+                    >
+                      Adicionar
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                {avatars.map((av) => {
                   const selected = settings.avatarId === av.id;
                   return (
-                    <button
+                    <div
                       key={av.id}
-                      type="button"
-                      data-testid={`pc-avatar-${av.id}`}
-                      onClick={() => onDispatchControl({ avatarId: av.id }, `Personagem → ${av.name}`)}
-                      className={`rounded-2xl border p-3 text-left transition ${
+                      className={`relative rounded-2xl border p-2.5 transition ${
                         selected
-                          ? "border-pink-400 bg-pink-500/20 text-white"
-                          : "border-white/10 bg-white/[0.03] text-zinc-200 hover:border-white/25"
+                          ? "border-cyan-400 bg-cyan-500/20 text-white"
+                          : "border-white/10 bg-black/35 text-zinc-200 hover:border-white/25"
                       }`}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-semibold">
-                          {av.id === "nova" ? settings.companionName || av.name : av.name}
-                        </span>
-                        <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px]">
-                          {av.gender === "male" ? "M" : "F"} • {av.sizeLabel}
-                        </span>
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-[10px] text-zinc-400">
-                        {av.subtitle["pt-BR"]}
-                      </p>
-                    </button>
+                      <button
+                        type="button"
+                        data-testid={`pc-avatar-${av.id}`}
+                        onClick={() =>
+                          onDispatchControl({ avatarId: av.id }, `Personagem → ${av.name}`)
+                        }
+                        className="w-full text-left"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="truncate text-xs font-semibold">
+                            {av.id === "hikari" ? settings.companionName || av.name : av.name}
+                          </span>
+                          <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px]">
+                            {av.gender === "orb"
+                              ? "ORBE"
+                              : av.gender === "male"
+                                ? "M"
+                                : "F"}{" "}
+                            • {av.sizeLabel}
+                          </span>
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-[10px] text-zinc-400">
+                          {av.subtitle["pt-BR"]}
+                        </p>
+                      </button>
+                      {av.isCustom && (
+                        <button
+                          type="button"
+                          aria-label={`Remover ${av.name}`}
+                          onClick={() => onDeleteCustomAvatar(av.id)}
+                          className="absolute right-1.5 top-1.5 rounded-md p-1 text-zinc-400 hover:text-rose-400"
+                        >
+                          <Trash size={12} />
+                        </button>
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -493,7 +607,7 @@ export function PcDressUpStudio({
 
             <div className="space-y-2">
               <span className="block text-xs font-mono uppercase tracking-wider text-zinc-400">
-                Personalidade
+                Personalidade da Assistente
               </span>
               <div className="grid grid-cols-1 gap-1.5">
                 {PERSONA_LIST.map((p) => (
@@ -516,10 +630,41 @@ export function PcDressUpStudio({
           </div>
         )}
 
-        {/* SLOT: LOOKS PRONTOS */}
-        {slot === "looks" && (
+        {/* SLOT 2: 3D HAIRSTYLES & HAIR COLOR */}
+        {slot === "hair" && (
           <div className="space-y-3">
-            <h2 className="text-sm font-semibold text-white">Looks Prontos (1 Clique)</h2>
+            <h2 className="text-sm font-semibold text-white">Estilos de Cabelo 3D & Cor</h2>
+            <div className="grid grid-cols-1 gap-2">
+              {HAIR_STYLE_OPTIONS.map((opt) => {
+                const active = settings.wardrobe.hairStyle === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`pc-hair-${opt.id}`}
+                    onClick={() => updateWardrobe({ hairStyle: opt.id })}
+                    className={`flex min-h-[48px] flex-col items-start justify-center rounded-2xl border px-3.5 py-2 text-left transition ${
+                      active
+                        ? "border-pink-400 bg-pink-500/20 text-white"
+                        : "border-white/10 bg-white/[0.03] text-zinc-200 hover:border-white/25"
+                    }`}
+                  >
+                    <span className="text-xs font-semibold">{opt.label["pt-BR"]}</span>
+                    <span className="text-[10px] text-zinc-400">{opt.hint["pt-BR"]}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {renderColorRow("Cor do Cabelo (Independente)", settings.wardrobe.hairColor, (hex) =>
+              updateWardrobe({ hairColor: hex }),
+            )}
+          </div>
+        )}
+
+        {/* SLOT 3: CLEAN INDEPENDENT COLOR THEMES */}
+        {slot === "colors" && (
+          <div className="space-y-3">
+            <h2 className="text-sm font-semibold text-white">Temas & Cores Independentes</h2>
             <div className="grid grid-cols-2 gap-2">
               {OUTFIT_PRESETS.map((p) => {
                 const active = settings.wardrobe.preset === p.id;
@@ -529,9 +674,9 @@ export function PcDressUpStudio({
                     type="button"
                     data-testid={`wardrobe-preset-${p.id}`}
                     onClick={() => onWardrobeChange(applyWardrobePreset(settings.wardrobe, p.id))}
-                    className={`flex min-h-[64px] flex-col justify-between rounded-2xl border p-3 text-left transition active:scale-[0.98] ${
+                    className={`flex min-h-[58px] flex-col justify-between rounded-2xl border p-3 text-left transition active:scale-[0.98] ${
                       active
-                        ? "border-pink-400 bg-pink-500/20 text-white shadow-md shadow-pink-500/15"
+                        ? "border-cyan-400 bg-cyan-500/20 text-white shadow-md shadow-cyan-500/15"
                         : "border-white/10 bg-white/[0.03] text-zinc-200 hover:border-white/25"
                     }`}
                   >
@@ -549,185 +694,43 @@ export function PcDressUpStudio({
                 );
               })}
             </div>
-            {renderPatternRow()}
-          </div>
-        )}
-
-        {/* SLOT: BLUSA / TOP */}
-        {slot === "top" && (
-          <div className="space-y-3">
-            <h2 className="text-sm font-semibold text-white">Blusa / Parte de Cima</h2>
-            <div className="grid grid-cols-2 gap-2">
-              {TOP_STYLE_OPTIONS.map((opt) => {
-                const active = settings.wardrobe.topStyle === opt.id;
-                const label = isMale && opt.maleLabel ? opt.maleLabel["pt-BR"] : opt.label["pt-BR"];
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    data-testid={`pc-top-${opt.id}`}
-                    onClick={() => updateWardrobe({ topStyle: opt.id })}
-                    className={`flex min-h-[48px] flex-col items-start justify-center rounded-2xl border px-3 py-2 text-left text-xs font-semibold transition ${
-                      active
-                        ? "border-pink-400 bg-pink-500/25 text-white"
-                        : opt.id === "underwear"
-                          ? "border-rose-400/30 bg-rose-500/10 text-rose-200 hover:border-rose-400/60"
-                          : "border-white/10 bg-white/[0.03] text-zinc-200 hover:border-white/25"
-                    }`}
-                  >
-                    <span>{label}</span>
-                    {opt.badge && (
-                      <span className="mt-0.5 text-[10px] font-normal text-rose-300">
-                        {opt.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-            {renderColorRow("Cor da Blusa / Top", settings.wardrobe.topColor, (hex) =>
+            {renderColorRow("Parte de Cima (só esta peça)", settings.wardrobe.topColor, (hex) =>
               updateWardrobe({ topColor: hex }),
             )}
-            {renderPatternRow()}
-          </div>
-        )}
-
-        {/* SLOT: CALÇA / SAIA / SHORT */}
-        {slot === "bottom" && (
-          <div className="space-y-3">
-            <h2 className="text-sm font-semibold text-white">Saia, Calça & Short</h2>
-            <div className="grid grid-cols-2 gap-2">
-              {BOTTOM_STYLE_OPTIONS.map((opt) => {
-                const active = settings.wardrobe.bottomStyle === opt.id;
-                const label = isMale && opt.maleLabel ? opt.maleLabel["pt-BR"] : opt.label["pt-BR"];
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    data-testid={`pc-bottom-${opt.id}`}
-                    onClick={() => updateWardrobe({ bottomStyle: opt.id })}
-                    className={`flex min-h-[48px] flex-col items-start justify-center rounded-2xl border px-3 py-2 text-left text-xs font-semibold transition ${
-                      active
-                        ? "border-cyan-400 bg-cyan-500/25 text-white"
-                        : opt.id === "underwear"
-                          ? "border-rose-400/30 bg-rose-500/10 text-rose-200 hover:border-rose-400/60"
-                          : "border-white/10 bg-white/[0.03] text-zinc-200 hover:border-white/25"
-                    }`}
-                  >
-                    <span>{label}</span>
-                    {opt.badge && (
-                      <span className="mt-0.5 text-[10px] font-normal text-cyan-200">
-                        {opt.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-            {renderColorRow("Cor da Saia / Calça / Short", settings.wardrobe.bottomColor, (hex) =>
+            {renderColorRow("Parte de Baixo (só esta peça)", settings.wardrobe.bottomColor, (hex) =>
               updateWardrobe({ bottomColor: hex }),
             )}
-            {renderPatternRow()}
-          </div>
-        )}
-
-        {/* SLOT: MEIAS & SAPATOS */}
-        {slot === "feet" && (
-          <div className="space-y-3">
-            <h2 className="text-sm font-semibold text-white">Meias & Calçados</h2>
-            <div className="space-y-2 rounded-2xl border border-white/10 bg-black/30 p-3">
-              <span className="block text-[11px] font-mono uppercase tracking-wider text-zinc-400">
-                Meias / Meia-Calça
-              </span>
-              <div className="grid grid-cols-2 gap-1.5">
-                {SOCKS_STYLE_OPTIONS.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    data-testid={`pc-socks-${s.id}`}
-                    onClick={() => updateWardrobe({ socksStyle: s.id })}
-                    className={`min-h-[38px] rounded-xl border px-2.5 text-xs font-medium ${
-                      settings.wardrobe.socksStyle === s.id
-                        ? "border-violet-400 bg-violet-500/25 text-white"
-                        : "border-white/10 bg-white/[0.04] text-zinc-300"
-                    }`}
-                  >
-                    {s.label["pt-BR"]}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-2 rounded-2xl border border-white/10 bg-black/30 p-3">
-              <span className="block text-[11px] font-mono uppercase tracking-wider text-zinc-400">
-                Calçados (Colocar ou Tirar)
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                {SHOES_STYLE_OPTIONS.map((sh) => (
-                  <button
-                    key={sh.id}
-                    type="button"
-                    data-testid={`pc-shoes-${sh.id}`}
-                    onClick={() => updateWardrobe({ shoesStyle: sh.id })}
-                    className={`min-h-[42px] rounded-xl border px-3 text-xs font-semibold ${
-                      settings.wardrobe.shoesStyle === sh.id
-                        ? "border-amber-400 bg-amber-500/25 text-white"
-                        : "border-white/10 bg-white/[0.04] text-zinc-300"
-                    }`}
-                  >
-                    {sh.label["pt-BR"]}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {renderColorRow("Cor das Meias", settings.wardrobe.socksColor, (hex) =>
-              updateWardrobe({ socksColor: hex || "#0F172A" }),
-              false,
-            )}
-            {renderColorRow("Cor dos Sapatos", settings.wardrobe.shoesColor, (hex) =>
+            {renderColorRow("Calçados", settings.wardrobe.shoesColor, (hex) =>
               updateWardrobe({ shoesColor: hex }),
             )}
-          </div>
-        )}
-
-        {/* SLOT: CABELO & ROUPA ÍNTIMA BASE */}
-        {slot === "hair" && (
-          <div className="space-y-3">
-            <h2 className="text-sm font-semibold text-white">Cabelo & Conjunto Íntimo Base</h2>
-            {renderColorRow("Cor do Cabelo", settings.wardrobe.hairColor, (hex) =>
-              updateWardrobe({ hairColor: hex }),
-            )}
             {renderColorRow(
-              isMale ? "Cor da Cueca Boxer (Fixa)" : "Cor do Sutiã & Calcinha (Fixo)",
-              settings.wardrobe.underwearColor,
-              (hex) => updateWardrobe({ underwearColor: hex || "#18181B" }),
-              false,
-            )}
-            {renderColorRow("Cor da Aura / Acessórios", settings.wardrobe.accentColor, (hex) =>
-              updateWardrobe({ accentColor: hex || "#EC4899" }),
+              "Aura, Base LED & Móveis",
+              settings.wardrobe.accentColor,
+              (hex) => updateWardrobe({ accentColor: hex || "#38BDF8" }),
               false,
             )}
           </div>
         )}
 
-        {/* SLOT: ACESSÓRIOS 3D */}
+        {/* SLOT 4: PRECISION 3D ACCESSORIES */}
         {slot === "accessories" && (
           <div className="space-y-3">
-            <h2 className="text-sm font-semibold text-white">Acessórios 3D & Cenário</h2>
+            <h2 className="text-sm font-semibold text-white">Acessórios 3D Calibrados</h2>
+            <p className="text-[11px] text-zinc-400">
+              Posicionados automaticamente pelas medidas reais de olhos, cabeça e costas de cada modelo VRM.
+            </p>
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
-                  { key: "hairBow", label: "Laço / Tiara", icon: <Heart size={16} /> },
                   { key: "glasses", label: "Óculos Fashion", icon: <Eyeglasses size={16} /> },
+                  { key: "hairBow", label: "Laço / Tiara", icon: <Heart size={16} /> },
                   { key: "choker", label: "Choker / Colar", icon: <Sparkle size={16} /> },
                   { key: "backpack", label: "Mochila 3D", icon: <Backpack size={16} /> },
                   { key: "catHeadset", label: "Headset Gato", icon: <Headphones size={16} /> },
                   { key: "cyberVisor", label: "Visor Cyber", icon: <Sparkle size={16} /> },
                   { key: "holoWings", label: "Asas Holo 3D", icon: <Sparkle size={16} /> },
                   { key: "holoCubes", label: "Cubos Holo", icon: <Cube size={16} /> },
-                  { key: "capsuleFrame", label: "Cápsula LED", icon: <Sparkle size={16} /> },
-                  { key: "orbMode", label: "Orbe Energia", icon: <Sparkle size={16} /> },
+                  { key: "capsuleFrame", label: "Base Circular LED", icon: <Sparkle size={16} /> },
                 ] as const
               ).map((acc) => {
                 const on = Boolean(settings.wardrobe[acc.key]);
@@ -739,7 +742,7 @@ export function PcDressUpStudio({
                     onClick={() => updateWardrobe({ [acc.key]: !on })}
                     className={`flex min-h-[46px] items-center gap-2 rounded-2xl border px-3 text-xs font-semibold transition ${
                       on
-                        ? "border-pink-400 bg-pink-500/25 text-white"
+                        ? "border-cyan-400 bg-cyan-500/20 text-white"
                         : "border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25"
                     }`}
                   >
@@ -749,14 +752,16 @@ export function PcDressUpStudio({
                 );
               })}
             </div>
-            {renderColorRow("Cor dos Acessórios", settings.wardrobe.accentColor, (hex) =>
-              updateWardrobe({ accentColor: hex || "#EC4899" }),
+            {renderColorRow(
+              "Cor dos Acessórios & Base",
+              settings.wardrobe.accentColor,
+              (hex) => updateWardrobe({ accentColor: hex || "#38BDF8" }),
               false,
             )}
           </div>
         )}
 
-        {/* SLOT: VOZES HD (STUDIO QUALITY!) */}
+        {/* SLOT 5: HD VOICES */}
         {slot === "voice" && (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -783,7 +788,6 @@ export function PcDressUpStudio({
               </div>
             </div>
 
-            {/* Motor TTS */}
             <div className="grid grid-cols-3 gap-1.5">
               {(
                 [
@@ -797,7 +801,10 @@ export function PcDressUpStudio({
                   type="button"
                   data-testid={`pc-tts-engine-${eng.id}`}
                   onClick={() =>
-                    onDispatchControl({ ttsProvider: eng.id, voiceFx: "none" }, `Motor → ${eng.label}`)
+                    onDispatchControl(
+                      { ttsProvider: eng.id, voiceFx: "none" },
+                      `Motor → ${eng.label}`,
+                    )
                   }
                   className={`flex flex-col items-start rounded-xl border p-2 text-left transition ${
                     settings.ttsProvider === eng.id
@@ -811,7 +818,6 @@ export function PcDressUpStudio({
               ))}
             </div>
 
-            {/* Gemini Studio Voices + Free Key input */}
             {settings.ttsProvider === "gemini" && (
               <div className="space-y-2 rounded-2xl border border-emerald-400/30 bg-emerald-500/[0.06] p-3">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-200">
@@ -836,7 +842,10 @@ export function PcDressUpStudio({
                       key={gv.id}
                       type="button"
                       onClick={() => {
-                        onDispatchControl({ geminiVoice: gv.id, ttsProvider: "gemini", voiceFx: "none" }, `Voz Studio → ${gv.id}`);
+                        onDispatchControl(
+                          { geminiVoice: gv.id, ttsProvider: "gemini", voiceFx: "none" },
+                          `Voz Studio → ${gv.id}`,
+                        );
                         auditionVoiceOnPc(undefined, "gemini", gv.id);
                       }}
                       className={`flex min-h-[40px] items-center justify-between rounded-xl border px-3 text-left text-xs ${
@@ -853,7 +862,6 @@ export function PcDressUpStudio({
               </div>
             )}
 
-            {/* Neural HD 96k Voices */}
             <div className="space-y-1.5">
               <span className="block text-[11px] font-mono uppercase tracking-wider text-zinc-400">
                 Vozes Neurais 96kbps (Clique para aplicar e ouvir)
@@ -887,7 +895,6 @@ export function PcDressUpStudio({
               })}
             </div>
 
-            {/* Optional Voice Filter (Default: Natural Clean) */}
             <div className="space-y-1.5 rounded-2xl border border-white/10 bg-black/30 p-3">
               <span className="block text-[11px] font-mono uppercase tracking-wider text-zinc-400">
                 Filtro de Voz (Padrão: Natural Estúdio)
@@ -900,7 +907,7 @@ export function PcDressUpStudio({
                     onClick={() => onDispatchControl({ voiceFx: fx.id as VoiceFxMode })}
                     className={`min-h-[34px] rounded-xl border px-2 text-[11px] font-medium ${
                       settings.voiceFx === fx.id
-                        ? "border-pink-400 bg-pink-500/20 text-pink-100"
+                        ? "border-cyan-400 bg-cyan-500/20 text-cyan-100"
                         : "border-white/10 bg-white/[0.04] text-zinc-300"
                     }`}
                   >

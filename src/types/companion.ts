@@ -46,72 +46,45 @@ export type IdleActivity =
   | "entering"
   | "present"
   | "roaming"
+  | "sitting"
   | "stretching"
   | "curious"
+  | "napping"
   | "sleeping";
 
 export type IdleActionCommand =
   | "wake"
+  | "nap"
   | "sleep"
+  | "sit"
   | "roam"
   | "stretch"
-  | "wave"
-  | "orb-on"
-  | "orb-off";
+  | "wave";
 
-export type AvatarGender = "female" | "male";
+export type AvatarGender = "female" | "male" | "orb";
 
-export type TopGarmentStyle =
+export type HairStyleId =
   | "original"
-  | "cropped"
-  | "tank"
-  | "tshirt"
-  | "longsleeve"
-  | "dress"
-  | "underwear";
-
-export type BottomGarmentStyle =
-  | "original"
-  | "pleated-skirt"
-  | "shorts"
-  | "leggings"
-  | "underwear";
-
-export type SocksStyle = "none" | "ankle" | "knee" | "thigh" | "tights";
-
-export type ShoesStyle = "original" | "barefoot";
-
-export type GarmentPattern =
-  | "solid"
-  | "plaid"
-  | "denim"
-  | "stripes"
-  | "polka"
-  | "cyber";
+  | "twintails"
+  | "ponytail"
+  | "odango"
+  | "crown-braid";
 
 export type OutfitPresetId =
   | "original"
-  | "casual-jeans"
-  | "colegial-xadrez"
-  | "cyber-neon"
-  | "sakura-pop"
-  | "street-violet"
-  | "esportivo"
-  | "intimo-casa"
+  | "sakura-dream"
+  | "midnight-cyan"
+  | "violet-star"
+  | "emerald-pulse"
+  | "sunset-gold"
   | "custom";
 
 export interface WardrobeConfig {
   preset: OutfitPresetId;
-  topStyle: TopGarmentStyle;
-  bottomStyle: BottomGarmentStyle;
-  socksStyle: SocksStyle;
-  shoesStyle: ShoesStyle;
-  pattern: GarmentPattern;
+  hairStyle: HairStyleId;
   topColor: string;
   bottomColor: string;
   shoesColor: string;
-  socksColor: string;
-  underwearColor: string;
   hairColor: string;
   accentColor: string;
   neonGlow: number;
@@ -124,15 +97,26 @@ export interface WardrobeConfig {
   holoWings: boolean;
   holoCubes: boolean;
   capsuleFrame: boolean;
-  orbMode: boolean;
   hiddenMeshes: string[];
 }
 
 export interface IdleLifeConfig {
   enabled: boolean;
+  napAfterSec: number;
   sleepAfterSec: number;
   trackingMode: PresenceTrackingMode;
   trackingStrength: number;
+}
+
+export interface IntegrationsConfig {
+  icalUrl: string;
+  crmEnabled: boolean;
+  crmProvider: "webhook" | "n8n" | "hubspot" | "pipedrive" | "kommo";
+  crmWebhookUrl: string;
+  crmApiToken: string;
+  pcBridgeEnabled: boolean;
+  pcBridgeUrl: string;
+  pcBridgeToken: string;
 }
 
 export type StudioThemeId =
@@ -198,12 +182,13 @@ export interface AvatarEntry {
   };
   url: string;
   license: string;
-  vrmVersion: "1.0" | "0.x" | "custom";
+  vrmVersion: "1.0" | "0.x" | "custom" | "procedural";
   sizeLabel: string;
   defaultVoicePt: string;
   defaultVoiceEn: string;
   accentHint: string;
   voiceProfile: AvatarVoiceProfile;
+  isOrb?: boolean;
   isCustom?: boolean;
   isRemoteUrl?: boolean;
 }
@@ -270,11 +255,13 @@ export interface CompanionSettings {
   continuousListening: boolean;
   musicReactive: boolean;
   showSubtitles: boolean;
+  showAmbientClock: boolean;
   lowPowerGraphics: boolean;
   autoFullscreen: boolean;
   appearance: AvatarAppearanceConfig;
   wardrobe: WardrobeConfig;
   idleLife: IdleLifeConfig;
+  integrations: IntegrationsConfig;
   sync: SyncConfig;
 }
 
@@ -370,6 +357,7 @@ export interface CompanionControlCommand {
   trackingMode?: PresenceTrackingMode;
   idleLifeEnabled?: boolean;
   sleepAfterSec?: number;
+  showAmbientClock?: boolean;
 }
 
 export interface DeviceActionRequest {
@@ -431,6 +419,7 @@ export interface SyncSnapshotPayload {
     screenBrightness?: number;
     ambientSound?: AmbientSoundId;
     gamingMode?: boolean;
+    showAmbientClock?: boolean;
     appearance: AvatarAppearanceConfig;
     wardrobe?: WardrobeConfig;
     idleLife?: IdleLifeConfig;

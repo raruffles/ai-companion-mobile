@@ -13,14 +13,14 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Lyra — Assistente IA 3D & Estúdio Dress-Up",
+  title: "AINE — Assistente IA 3D & Estúdio PC",
   description:
-    "Assistente companheira 3D em VRM mobile-first com vozes neurais HD, estúdio interativo de troca de roupas, memória persistente, sync PC e modo holograma.",
+    "AINE (AI Neural Entity): assistente pessoal 3D mobile-first em VRM com vozes neurais HD, vida autônoma com cadeira/cama, agenda iCal, memória persistente e controle PC.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Lyra 3D",
+    title: "AINE 3D",
   },
   icons: {
     icon: [

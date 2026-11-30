@@ -4,8 +4,10 @@ import { GET as syncGet, POST as syncPost } from "@/app/api/sync/route";
 import { BUILTIN_AVATARS, resolveEffectiveVoiceFx } from "@/lib/avatars";
 import { applyCompanionControlCommand } from "@/lib/companion-controls";
 import { decideDemoResponse } from "@/lib/demo-brain";
+import { parseIcsEvents } from "@/lib/ics-parser";
 import { convertUnit, evaluateSafeMath } from "@/lib/math-eval";
 import { validateLocalServiceUrl } from "@/lib/safe-url";
+import { assertPublicHttpsUrl } from "@/lib/ssrf-guard";
 import { DEFAULT_SETTINGS, exportAgendaToIcs } from "@/lib/storage";
 import { decryptSyncPayload, encryptSyncPayload } from "@/lib/sync-crypto";
 import {
@@ -66,18 +68,29 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     expect(calc.toolCall?.arguments.mode).toBe("math");
   });
 
-  it("ships at least 6 built-in VRM avatars with natural female voices and optional robot FX override", () => {
-    expect(BUILTIN_AVATARS.length).toBeGreaterThanOrEqual(6);
-    const botbunny = BUILTIN_AVATARS.find((a) => a.id === "botbunny");
+  it("ships Hikari as default + 3 new CC0 anime heroines + ORBX orb character (robot removed)", () => {
+    expect(BUILTIN_AVATARS.length).toBeGreaterThanOrEqual(9);
+    expect(BUILTIN_AVATARS[0].id).toBe("hikari");
+    expect(DEFAULT_SETTINGS.avatarId).toBe("hikari");
+    expect(DEFAULT_SETTINGS.companionName).toBe("AINE");
+    expect(BUILTIN_AVATARS.find((a) => a.id === "botbunny")).toBeUndefined();
+
+    const hikari = BUILTIN_AVATARS.find((a) => a.id === "hikari");
+    const vita = BUILTIN_AVATARS.find((a) => a.id === "vita");
+    const victoria = BUILTIN_AVATARS.find((a) => a.id === "victoria");
+    const shino = BUILTIN_AVATARS.find((a) => a.id === "shino");
+    const orbx = BUILTIN_AVATARS.find((a) => a.id === "orbx");
     const orion = BUILTIN_AVATARS.find((a) => a.id === "orion");
-    const nova = BUILTIN_AVATARS.find((a) => a.id === "nova");
-    expect(resolveEffectiveVoiceFx("auto", botbunny)).toBe("none");
+
+    expect(vita).toBeDefined();
+    expect(victoria).toBeDefined();
+    expect(shino).toBeDefined();
+    expect(orbx?.url).toBe("procedural://orb");
+    expect(orbx?.isOrb).toBe(true);
+    expect(resolveEffectiveVoiceFx("auto", hikari)).toBe("none");
     expect(resolveEffectiveVoiceFx("auto", orion)).toBe("none");
-    expect(resolveEffectiveVoiceFx("auto", nova)).toBe("none");
-    expect(resolveEffectiveVoiceFx("robot", nova)).toBe("robot");
-    // Ensure distinct neural voices across characters
-    expect(nova?.defaultVoicePt).not.toBe(botbunny?.defaultVoicePt);
-    expect(nova?.defaultVoicePt).not.toBe(orion?.defaultVoicePt);
+    expect(resolveEffectiveVoiceFx("robot", hikari)).toBe("robot");
+    expect(hikari?.defaultVoicePt).not.toBe(orion?.defaultVoicePt);
   });
 
   it("routes voice controls (volume, mute, brightness, robot voice, gaming mode, ambient, agenda)", () => {
@@ -214,7 +227,7 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     expect(nanResult.nextSettings.screenBrightness).toBe(DEFAULT_SETTINGS.screenBrightness);
   });
 
-  it("classifies VRM wardrobe materials protecting skin/face/eyes and applies Dress-Up outfits & modest basewear", () => {
+  it("classifies VRM wardrobe materials protecting skin/face/eyes, applies hairstyles & 3D furniture actions, and parses .ICS", async () => {
     // Strictly protect skin, face, eyes across all bundled VRMs
     expect(classifyVrmMaterial("Face_00_SKIN")).toBe("protected");
     expect(classifyVrmMaterial("Body_00_SKIN")).toBe("protected");
@@ -230,38 +243,43 @@ describe("Open Bot Demo Commands & Voice Controls", () => {
     expect(classifyVrmMaterial("huku_bake")).toBe("top");
     expect(classifyVrmMaterial("backpack_metal")).toBe("accessory");
 
-    // Dress-Up presets apply immutably (Plaid Academy & Modest Basewear)
-    const plaidOutfit = applyWardrobePreset(DEFAULT_WARDROBE, "colegial-xadrez");
-    expect(plaidOutfit.preset).toBe("colegial-xadrez");
-    expect(plaidOutfit.bottomStyle).toBe("pleated-skirt");
-    expect(plaidOutfit.socksStyle).toBe("knee");
-    expect(plaidOutfit.pattern).toBe("plaid");
-    expect(DEFAULT_WARDROBE.bottomStyle).toBe("original");
+    // Color themes apply immutably without mutating defaults
+    const sakura = applyWardrobePreset(DEFAULT_WARDROBE, "sakura-dream");
+    expect(sakura.preset).toBe("sakura-dream");
+    expect(sakura.hairBow).toBe(true);
+    expect(DEFAULT_WARDROBE.hairBow).toBe(false);
 
-    const basewearOutfit = applyWardrobePreset(DEFAULT_WARDROBE, "intimo-casa");
-    expect(basewearOutfit.topStyle).toBe("underwear");
-    expect(basewearOutfit.bottomStyle).toBe("underwear");
-    expect(basewearOutfit.underwearColor).toBeTruthy();
-
-    // Demo voice commands for sleep Zzz, wake, walk, outfit, headset, orb, camera tracking
-    expect(decideDemoResponse("Vai dormir um pouco", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("sleep");
+    // Demo voice commands for Chair sit, quick nap, 3D bed sleep, wake, walk, 3D hairstyle, ORBX orb
+    expect(decideDemoResponse("Sentar na cadeira", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("sit");
+    expect(decideDemoResponse("Tirar um cochilo", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("nap");
+    expect(decideDemoResponse("Puxar cama e dormir", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("sleep");
     expect(decideDemoResponse("Acorda!", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("wake");
-    expect(decideDemoResponse("Anda aí na cápsula", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("roam");
-    expect(decideDemoResponse("Coloca roupa colegial xadrez", "openbot", "pt-BR").toolCall?.arguments.wardrobePreset).toBe("colegial-xadrez");
+    expect(decideDemoResponse("Anda aí", "openbot", "pt-BR").toolCall?.arguments.idleAction).toBe("roam");
+    expect(decideDemoResponse("Colocar rabo de cavalo", "openbot", "pt-BR").toolCall?.arguments.hairStyle).toBe("ponytail");
     expect(decideDemoResponse("Colocar fone de gato", "openbot", "pt-BR").toolCall?.arguments.catHeadset).toBe(true);
-    expect(decideDemoResponse("Ativar modo orbe", "openbot", "pt-BR").toolCall?.arguments.orbMode).toBe(true);
+    expect(decideDemoResponse("Ativar modo orbe", "openbot", "pt-BR").toolCall?.arguments.avatarId).toBe("orbx");
     expect(decideDemoResponse("Ativar rastreamento de rosto", "openbot", "pt-BR").toolCall?.arguments.trackingMode).toBe("camera");
 
-    // Control reducer handles wardrobePreset, trackingMode, and idleAction immutably
+    // Control reducer handles wardrobePreset, hairStyle, trackingMode, and idleAction immutably
     const applied = applyCompanionControlCommand(
       DEFAULT_SETTINGS,
-      { wardrobePreset: "cyber-neon", trackingMode: "camera", idleAction: "sleep" },
+      { wardrobePreset: "emerald-pulse", wardrobePatch: { hairStyle: "twintails" }, trackingMode: "camera", idleAction: "sit" },
       BUILTIN_AVATARS,
     );
-    expect(applied.nextSettings.wardrobe.preset).toBe("cyber-neon");
     expect(applied.nextSettings.wardrobe.catHeadset).toBe(true);
+    expect(applied.nextSettings.wardrobe.hairStyle).toBe("twintails");
     expect(applied.nextSettings.idleLife.trackingMode).toBe("camera");
-    expect(applied.idleAction).toBe("sleep");
+    expect(applied.idleAction).toBe("sit");
+
+    // RFC 5545 .ics parser + SSRF guard
+    const parsedIcs = parseIcsEvents(
+      "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:abc@cal\r\nDTSTART:20261201T143000Z\r\nSUMMARY:Reuni\\,ão AINE\r\nEND:VEVENT\r\nEND:VCALENDAR",
+    );
+    expect(parsedIcs).toHaveLength(1);
+    expect(parsedIcs[0]).toMatchObject({ title: "Reuni,ão AINE", date: "2026-12-01", time: "14:30" });
+    await expect(assertPublicHttpsUrl("http://example.com/a.ics")).rejects.toThrow();
+    await expect(assertPublicHttpsUrl("https://127.0.0.1/secret.ics")).rejects.toThrow();
+    await expect(assertPublicHttpsUrl("https://169.254.169.254/latest")).rejects.toThrow();
   });
 });
 

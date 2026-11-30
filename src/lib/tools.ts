@@ -5,6 +5,7 @@ import type {
   CompanionPanelId,
   CompanionTask,
   DeviceActionRequest,
+  HairStyleId,
   IdleActionCommand,
   LanguageCode,
   OutfitPresetId,
@@ -256,14 +257,16 @@ export const COMPANION_TOOL_SCHEMAS = [
             type: "string",
             enum: [
               "original",
-              "casual-jeans",
-              "colegial-xadrez",
-              "cyber-neon",
-              "sakura-pop",
-              "street-violet",
-              "esportivo",
-              "intimo-casa",
+              "midnight-cyan",
+              "sakura-dream",
+              "violet-star",
+              "emerald-pulse",
+              "sunset-gold",
             ],
+          },
+          hairStyle: {
+            type: "string",
+            enum: ["original", "twintails", "ponytail", "odango", "crown-braid"],
           },
           catHeadset: { type: "boolean" },
           cyberVisor: { type: "boolean" },
@@ -274,10 +277,9 @@ export const COMPANION_TOOL_SCHEMAS = [
           holoWings: { type: "boolean" },
           holoCubes: { type: "boolean" },
           capsuleFrame: { type: "boolean" },
-          orbMode: { type: "boolean" },
           idleAction: {
             type: "string",
-            enum: ["wake", "sleep", "roam", "stretch", "wave", "orb-on", "orb-off"],
+            enum: ["wake", "nap", "sleep", "sit", "roam", "stretch", "wave"],
           },
           trackingMode: {
             type: "string",
@@ -708,17 +710,24 @@ export async function executeCompanionTool(
         if (typeof args.gamingMode === "boolean") command.gamingMode = args.gamingMode;
         if (
           args.wardrobePreset === "original" ||
-          args.wardrobePreset === "casual-jeans" ||
-          args.wardrobePreset === "colegial-xadrez" ||
-          args.wardrobePreset === "cyber-neon" ||
-          args.wardrobePreset === "sakura-pop" ||
-          args.wardrobePreset === "street-violet" ||
-          args.wardrobePreset === "esportivo" ||
-          args.wardrobePreset === "intimo-casa"
+          args.wardrobePreset === "midnight-cyan" ||
+          args.wardrobePreset === "sakura-dream" ||
+          args.wardrobePreset === "violet-star" ||
+          args.wardrobePreset === "emerald-pulse" ||
+          args.wardrobePreset === "sunset-gold"
         ) {
           command.wardrobePreset = args.wardrobePreset as OutfitPresetId;
         }
         const wPatch: Partial<NonNullable<CompanionControlCommand["wardrobePatch"]>> = {};
+        if (
+          args.hairStyle === "original" ||
+          args.hairStyle === "twintails" ||
+          args.hairStyle === "ponytail" ||
+          args.hairStyle === "odango" ||
+          args.hairStyle === "crown-braid"
+        ) {
+          wPatch.hairStyle = args.hairStyle as HairStyleId;
+        }
         if (typeof args.catHeadset === "boolean") wPatch.catHeadset = args.catHeadset;
         if (typeof args.cyberVisor === "boolean") wPatch.cyberVisor = args.cyberVisor;
         if (typeof args.hairBow === "boolean") wPatch.hairBow = args.hairBow;
@@ -728,16 +737,15 @@ export async function executeCompanionTool(
         if (typeof args.holoWings === "boolean") wPatch.holoWings = args.holoWings;
         if (typeof args.holoCubes === "boolean") wPatch.holoCubes = args.holoCubes;
         if (typeof args.capsuleFrame === "boolean") wPatch.capsuleFrame = args.capsuleFrame;
-        if (typeof args.orbMode === "boolean") wPatch.orbMode = args.orbMode;
         if (Object.keys(wPatch).length > 0) command.wardrobePatch = wPatch;
         if (
           args.idleAction === "wake" ||
+          args.idleAction === "nap" ||
           args.idleAction === "sleep" ||
+          args.idleAction === "sit" ||
           args.idleAction === "roam" ||
           args.idleAction === "stretch" ||
-          args.idleAction === "wave" ||
-          args.idleAction === "orb-on" ||
-          args.idleAction === "orb-off"
+          args.idleAction === "wave"
         ) {
           command.idleAction = args.idleAction as IdleActionCommand;
         }

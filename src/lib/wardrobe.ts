@@ -1,11 +1,8 @@
 import type {
-  BottomGarmentStyle,
-  GarmentPattern,
+  HairStyleId,
   IdleLifeConfig,
+  IntegrationsConfig,
   OutfitPresetId,
-  ShoesStyle,
-  SocksStyle,
-  TopGarmentStyle,
   WardrobeConfig,
 } from "@/types/companion";
 
@@ -19,18 +16,12 @@ export type WardrobeMaterialSlot =
 
 export const DEFAULT_WARDROBE: WardrobeConfig = {
   preset: "original",
-  topStyle: "original",
-  bottomStyle: "original",
-  socksStyle: "none",
-  shoesStyle: "original",
-  pattern: "solid",
+  hairStyle: "original",
   topColor: "",
   bottomColor: "",
   shoesColor: "",
-  socksColor: "#18181B",
-  underwearColor: "#18181B",
   hairColor: "",
-  accentColor: "#EC4899",
+  accentColor: "#38BDF8",
   neonGlow: 0,
   hairBow: false,
   glasses: false,
@@ -41,16 +32,59 @@ export const DEFAULT_WARDROBE: WardrobeConfig = {
   holoWings: false,
   holoCubes: true,
   capsuleFrame: true,
-  orbMode: false,
   hiddenMeshes: [],
 };
 
 export const DEFAULT_IDLE_LIFE: IdleLifeConfig = {
   enabled: true,
-  sleepAfterSec: 45,
+  napAfterSec: 32,
+  sleepAfterSec: 90, // 1.5 min -> pulls out 3D bed for deep sleep!
   trackingMode: "sensors",
   trackingStrength: 1,
 };
+
+export const DEFAULT_INTEGRATIONS: IntegrationsConfig = {
+  icalUrl: "",
+  crmEnabled: false,
+  crmProvider: "webhook",
+  crmWebhookUrl: "",
+  crmApiToken: "",
+  pcBridgeEnabled: false,
+  pcBridgeUrl: "http://127.0.0.1:8765",
+  pcBridgeToken: "",
+};
+
+export const HAIR_STYLE_OPTIONS: Array<{
+  id: HairStyleId;
+  label: { "pt-BR": string; "en-US": string };
+  hint: { "pt-BR": string; "en-US": string };
+}> = [
+  {
+    id: "original",
+    label: { "pt-BR": "Original do Avatar", "en-US": "Native Hair" },
+    hint: { "pt-BR": "Penteado original da personagem", "en-US": "Default avatar hairstyle" },
+  },
+  {
+    id: "twintails",
+    label: { "pt-BR": "Maria-Chiquinha 3D", "en-US": "Long Twintails 3D" },
+    hint: { "pt-BR": "Chiquinhas longas estilizadas com movimento", "en-US": "Stylized animated twintails" },
+  },
+  {
+    id: "ponytail",
+    label: { "pt-BR": "Rabo de Cavalo Alto", "en-US": "High Ponytail" },
+    hint: { "pt-BR": "Rabo de cavalo longo com laço", "en-US": "High ponytail with ribbon" },
+  },
+  {
+    id: "odango",
+    label: { "pt-BR": "Coque Duplo (Buns)", "en-US": "Double Space Buns" },
+    hint: { "pt-BR": "Coques laterais anime fofos", "en-US": "Cute twin anime buns" },
+  },
+  {
+    id: "crown-braid",
+    label: { "pt-BR": "Coroa & Mechas Neon", "en-US": "Halo Crown & Strands" },
+    hint: { "pt-BR": "Aro luminoso + mechas laterais", "en-US": "Luminous crown + side accents" },
+  },
+];
 
 export interface OutfitPresetMeta {
   id: Exclude<OutfitPresetId, "custom">;
@@ -60,26 +94,24 @@ export interface OutfitPresetMeta {
   patch: Partial<WardrobeConfig>;
 }
 
+/**
+ * Clean native-texture color & accessory presets (zero crude painted overlaps).
+ * Preserves each avatar's gorgeous native VRM dress/outfit geometry cleanly.
+ */
 export const OUTFIT_PRESETS: OutfitPresetMeta[] = [
   {
     id: "original",
     label: { "pt-BR": "Original", "en-US": "Original" },
-    hint: { "pt-BR": "Roupa padrão do personagem", "en-US": "Default avatar outfit" },
+    hint: { "pt-BR": "Visual nativo da personagem", "en-US": "Native character look" },
     swatch: "#E2E8F0",
     patch: {
       preset: "original",
-      topStyle: "original",
-      bottomStyle: "original",
-      socksStyle: "none",
-      shoesStyle: "original",
-      pattern: "solid",
+      hairStyle: "original",
       topColor: "",
       bottomColor: "",
       shoesColor: "",
-      socksColor: "#18181B",
-      underwearColor: "#18181B",
       hairColor: "",
-      accentColor: "#22D3EE",
+      accentColor: "#38BDF8",
       neonGlow: 0,
       hairBow: false,
       glasses: false,
@@ -88,278 +120,94 @@ export const OUTFIT_PRESETS: OutfitPresetMeta[] = [
       catHeadset: false,
       cyberVisor: false,
       holoWings: false,
-      orbMode: false,
     },
   },
   {
-    id: "casual-jeans",
-    label: { "pt-BR": "Casual Jeans", "en-US": "Casual Denim" },
-    hint: { "pt-BR": "Cropped lilás + short jeans + óculos", "en-US": "Lilac cropped + denim shorts + glasses" },
-    swatch: "#60A5FA",
+    id: "midnight-cyan",
+    label: { "pt-BR": "Ciano Estelar", "en-US": "Starlight Cyan" },
+    hint: { "pt-BR": "Tons azul/ciano + cubos + choker", "en-US": "Cyan accents + cubes + choker" },
+    swatch: "#38BDF8",
     patch: {
-      preset: "casual-jeans",
-      topStyle: "cropped",
-      bottomStyle: "shorts",
-      socksStyle: "ankle",
-      shoesStyle: "original",
-      pattern: "denim",
-      topColor: "#A855F7",
-      bottomColor: "#2563EB",
-      shoesColor: "#F8FAFC",
-      socksColor: "#F8FAFC",
-      underwearColor: "#EC4899",
-      accentColor: "#A855F7",
-      neonGlow: 0.08,
-      hairBow: false,
-      glasses: true,
-      choker: true,
-      backpack: true,
-      catHeadset: false,
-      cyberVisor: false,
-      holoWings: false,
-      orbMode: false,
-    },
-  },
-  {
-    id: "colegial-xadrez",
-    label: { "pt-BR": "Colegial Xadrez", "en-US": "Plaid Academy" },
-    hint: { "pt-BR": "Blusa branca + saia xadrez 3D + meia 3/4", "en-US": "White blouse + 3D plaid skirt + knee socks" },
-    swatch: "#3B82F6",
-    patch: {
-      preset: "colegial-xadrez",
-      topStyle: "tshirt",
-      bottomStyle: "pleated-skirt",
-      socksStyle: "knee",
-      shoesStyle: "original",
-      pattern: "plaid",
-      topColor: "#F8FAFC",
-      bottomColor: "#1D4ED8",
-      shoesColor: "#18181B",
-      socksColor: "#0F172A",
-      underwearColor: "#18181B",
+      preset: "midnight-cyan",
+      topColor: "",
+      bottomColor: "",
+      shoesColor: "",
+      hairColor: "",
       accentColor: "#38BDF8",
-      neonGlow: 0.05,
-      hairBow: true,
-      glasses: false,
+      neonGlow: 0.14,
       choker: true,
-      backpack: true,
-      catHeadset: false,
-      cyberVisor: false,
-      holoWings: false,
-      orbMode: false,
-    },
-  },
-  {
-    id: "sakura-pop",
-    label: { "pt-BR": "Sakura Pop", "en-US": "Sakura Pop" },
-    hint: { "pt-BR": "Cropped rosa + saia pregueada + laço", "en-US": "Pink cropped + pleated skirt + hair bow" },
-    swatch: "#F472B6",
-    patch: {
-      preset: "sakura-pop",
-      topStyle: "cropped",
-      bottomStyle: "pleated-skirt",
-      socksStyle: "thigh",
-      shoesStyle: "original",
-      pattern: "polka",
-      topColor: "#F472B6",
-      bottomColor: "#831843",
-      shoesColor: "#F472B6",
-      socksColor: "#FFF1F2",
-      underwearColor: "#F472B6",
-      hairColor: "#F9A8D4",
-      accentColor: "#F43F5E",
-      neonGlow: 0.16,
-      hairBow: true,
-      glasses: false,
-      choker: true,
-      backpack: false,
-      catHeadset: false,
-      cyberVisor: false,
-      holoWings: false,
-      orbMode: false,
-    },
-  },
-  {
-    id: "cyber-neon",
-    label: { "pt-BR": "Cyber Neon", "en-US": "Cyber Neon" },
-    hint: { "pt-BR": "Preto tech + esmeralda + headset gato", "en-US": "Tech black + emerald + cat headset" },
-    swatch: "#10B981",
-    patch: {
-      preset: "cyber-neon",
-      topStyle: "cropped",
-      bottomStyle: "leggings",
-      socksStyle: "none",
-      shoesStyle: "original",
-      pattern: "cyber",
-      topColor: "#0F172A",
-      bottomColor: "#090D16",
-      shoesColor: "#10B981",
-      underwearColor: "#10B981",
-      accentColor: "#10B981",
-      neonGlow: 0.36,
-      hairBow: false,
-      glasses: false,
-      choker: true,
-      backpack: false,
-      catHeadset: true,
-      cyberVisor: false,
-      holoWings: true,
       holoCubes: true,
       capsuleFrame: true,
-      orbMode: false,
     },
   },
   {
-    id: "street-violet",
-    label: { "pt-BR": "Street Violet", "en-US": "Street Violet" },
-    hint: { "pt-BR": "Blusa manga longa + legging + visor", "en-US": "Long sleeve + leggings + cyber visor" },
+    id: "sakura-dream",
+    label: { "pt-BR": "Sakura Pop", "en-US": "Sakura Pop" },
+    hint: { "pt-BR": "Rosa suave + cabelo rosado + laço", "en-US": "Soft rose tint + pink hair + bow" },
+    swatch: "#F472B6",
+    patch: {
+      preset: "sakura-dream",
+      topColor: "#FCE7F3",
+      bottomColor: "#9D174D",
+      shoesColor: "#F472B6",
+      hairColor: "#F9A8D4",
+      accentColor: "#F472B6",
+      neonGlow: 0.12,
+      hairBow: true,
+      choker: true,
+    },
+  },
+  {
+    id: "violet-star",
+    label: { "pt-BR": "Violeta Holo", "en-US": "Violet Holo" },
+    hint: { "pt-BR": "Lavanda + asas holográficas + óculos", "en-US": "Lavender + holo wings + glasses" },
     swatch: "#A855F7",
     patch: {
-      preset: "street-violet",
-      topStyle: "longsleeve",
-      bottomStyle: "leggings",
-      socksStyle: "none",
-      shoesStyle: "original",
-      pattern: "stripes",
-      topColor: "#4C1D95",
-      bottomColor: "#18181B",
-      shoesColor: "#A855F7",
-      underwearColor: "#7C3AED",
+      preset: "violet-star",
+      topColor: "#EDE9FE",
+      bottomColor: "#4C1D95",
+      shoesColor: "#7C3AED",
+      hairColor: "#C4B5FD",
       accentColor: "#A855F7",
-      neonGlow: 0.28,
-      hairBow: false,
-      glasses: false,
-      choker: false,
-      backpack: true,
-      catHeadset: false,
-      cyberVisor: true,
-      holoWings: false,
-      orbMode: false,
+      neonGlow: 0.22,
+      glasses: true,
+      holoWings: true,
     },
   },
   {
-    id: "esportivo",
-    label: { "pt-BR": "Fitness / Sport", "en-US": "Sport / Fitness" },
-    hint: { "pt-BR": "Regata esportiva + shortinho + tênis", "en-US": "Sport tank + shorts + sneakers" },
-    swatch: "#22D3EE",
+    id: "emerald-pulse",
+    label: { "pt-BR": "Cyber Esmeralda", "en-US": "Emerald Cyber" },
+    hint: { "pt-BR": "Escuro tech + headset gato + visor", "en-US": "Dark tech + cat headset + visor" },
+    swatch: "#10B981",
     patch: {
-      preset: "esportivo",
-      topStyle: "tank",
-      bottomStyle: "shorts",
-      socksStyle: "ankle",
-      shoesStyle: "original",
-      pattern: "solid",
-      topColor: "#0EA5E9",
-      bottomColor: "#0F172A",
-      shoesColor: "#22D3EE",
-      socksColor: "#F8FAFC",
-      underwearColor: "#0284C7",
-      accentColor: "#22D3EE",
-      neonGlow: 0.1,
-      hairBow: false,
-      glasses: false,
-      choker: false,
-      backpack: false,
+      preset: "emerald-pulse",
+      topColor: "#D1FAE5",
+      bottomColor: "#064E3B",
+      shoesColor: "#10B981",
+      hairColor: "",
+      accentColor: "#10B981",
+      neonGlow: 0.28,
       catHeadset: true,
       cyberVisor: false,
-      holoWings: false,
-      orbMode: false,
     },
   },
   {
-    id: "intimo-casa",
-    label: { "pt-BR": "Íntimo / Praia", "en-US": "Basewear / Lounge" },
-    hint: { "pt-BR": "Sutiã + calcinha (ou cueca) — nunca sem roupa", "en-US": "Bra & panties (or boxers) — always modest" },
-    swatch: "#FB7185",
+    id: "sunset-gold",
+    label: { "pt-BR": "Âmbar & Ouro", "en-US": "Amber Gold" },
+    hint: { "pt-BR": "Dourado quente + óculos + mochila", "en-US": "Warm gold + glasses + backpack" },
+    swatch: "#F59E0B",
     patch: {
-      preset: "intimo-casa",
-      topStyle: "underwear",
-      bottomStyle: "underwear",
-      socksStyle: "none",
-      shoesStyle: "barefoot",
-      pattern: "solid",
-      underwearColor: "#18181B",
-      accentColor: "#FB7185",
-      neonGlow: 0,
-      hairBow: false,
-      glasses: false,
-      choker: false,
-      backpack: false,
-      catHeadset: false,
-      cyberVisor: false,
-      holoWings: false,
-      orbMode: false,
+      preset: "sunset-gold",
+      topColor: "#FEF3C7",
+      bottomColor: "#78350F",
+      shoesColor: "#D97706",
+      hairColor: "#FDE68A",
+      accentColor: "#F59E0B",
+      neonGlow: 0.14,
+      glasses: true,
+      backpack: true,
     },
   },
-];
-
-export const TOP_STYLE_OPTIONS: Array<{
-  id: TopGarmentStyle;
-  label: { "pt-BR": string; "en-US": string };
-  maleLabel?: { "pt-BR": string; "en-US": string };
-  badge?: string;
-}> = [
-  { id: "original", label: { "pt-BR": "Blusa Original", "en-US": "Original Top" } },
-  { id: "cropped", label: { "pt-BR": "Cropped", "en-US": "Cropped Top" }, maleLabel: { "pt-BR": "Regata Curta", "en-US": "Short Tank" } },
-  { id: "tank", label: { "pt-BR": "Regata", "en-US": "Tank Top" } },
-  { id: "tshirt", label: { "pt-BR": "Camiseta", "en-US": "T-Shirt" } },
-  { id: "longsleeve", label: { "pt-BR": "Manga Longa", "en-US": "Long Sleeve" } },
-  { id: "dress", label: { "pt-BR": "Vestido Colado", "en-US": "Fitted Dress" }, maleLabel: { "pt-BR": "Camisa Social", "en-US": "Long Tunic" } },
-  {
-    id: "underwear",
-    label: { "pt-BR": "Tirar Blusa (Só Sutiã)", "en-US": "Remove Top (Bra Only)" },
-    maleLabel: { "pt-BR": "Sem Camisa", "en-US": "Shirtless" },
-    badge: "Base Segura",
-  },
-];
-
-export const BOTTOM_STYLE_OPTIONS: Array<{
-  id: BottomGarmentStyle;
-  label: { "pt-BR": string; "en-US": string };
-  maleLabel?: { "pt-BR": string; "en-US": string };
-  badge?: string;
-}> = [
-  { id: "original", label: { "pt-BR": "Original 3D", "en-US": "Original 3D" } },
-  { id: "pleated-skirt", label: { "pt-BR": "Saia Pregueada 3D", "en-US": "3D Pleated Skirt" }, badge: "3D" },
-  { id: "shorts", label: { "pt-BR": "Shortinho", "en-US": "Shorts" }, maleLabel: { "pt-BR": "Bermuda / Short", "en-US": "Shorts" } },
-  { id: "leggings", label: { "pt-BR": "Calça / Legging", "en-US": "Pants / Leggings" }, maleLabel: { "pt-BR": "Calça Slim", "en-US": "Slim Pants" } },
-  {
-    id: "underwear",
-    label: { "pt-BR": "Tirar Baixo (Calcinha)", "en-US": "Remove Bottom (Panties)" },
-    maleLabel: { "pt-BR": "Só de Cueca Boxer", "en-US": "Boxers Only" },
-    badge: "Base Segura",
-  },
-];
-
-export const SOCKS_STYLE_OPTIONS: Array<{
-  id: SocksStyle;
-  label: { "pt-BR": string; "en-US": string };
-}> = [
-  { id: "none", label: { "pt-BR": "Sem Meia", "en-US": "No Socks" } },
-  { id: "ankle", label: { "pt-BR": "Meia Curta", "en-US": "Ankle Socks" } },
-  { id: "knee", label: { "pt-BR": "Meia 3/4 Escolar", "en-US": "Knee-High Socks" } },
-  { id: "thigh", label: { "pt-BR": "Meia Coxa", "en-US": "Thigh-High" } },
-  { id: "tights", label: { "pt-BR": "Meia-Calça", "en-US": "Sheer Tights" } },
-];
-
-export const SHOES_STYLE_OPTIONS: Array<{
-  id: ShoesStyle;
-  label: { "pt-BR": string; "en-US": string };
-}> = [
-  { id: "original", label: { "pt-BR": "Com Sapatos", "en-US": "Wearing Shoes" } },
-  { id: "barefoot", label: { "pt-BR": "Descalça(o)", "en-US": "Barefoot" } },
-];
-
-export const PATTERN_OPTIONS: Array<{
-  id: GarmentPattern;
-  label: { "pt-BR": string; "en-US": string };
-}> = [
-  { id: "solid", label: { "pt-BR": "Liso", "en-US": "Solid" } },
-  { id: "plaid", label: { "pt-BR": "Xadrez", "en-US": "Plaid" } },
-  { id: "denim", label: { "pt-BR": "Jeans", "en-US": "Denim" } },
-  { id: "stripes", label: { "pt-BR": "Listras", "en-US": "Stripes" } },
-  { id: "polka", label: { "pt-BR": "Poá", "en-US": "Polka" } },
-  { id: "cyber", label: { "pt-BR": "Neon", "en-US": "Cyber" } },
 ];
 
 export const WARDROBE_COLOR_SWATCHES = [
@@ -369,20 +217,16 @@ export const WARDROBE_COLOR_SWATCHES = [
   { label: "Rosa", hex: "#F472B6" },
   { label: "Pink", hex: "#EC4899" },
   { label: "Vinho", hex: "#9F1239" },
-  { label: "Lilás", hex: "#A855F7" },
-  { label: "Roxo", hex: "#6D28D9" },
-  { label: "Jeans", hex: "#2563EB" },
-  { label: "Ciano", hex: "#22D3EE" },
+  { label: "Lilás", hex: "#C084FC" },
+  { label: "Roxo", hex: "#7C3AED" },
+  { label: "Azul", hex: "#38BDF8" },
+  { label: "Marinho", hex: "#1D4ED8" },
   { label: "Esmeralda", hex: "#10B981" },
-  { label: "Amarelo", hex: "#F59E0B" },
-  { label: "Loiro", hex: "#FDE047" },
+  { label: "Dourado", hex: "#F59E0B" },
+  { label: "Loiro", hex: "#FDE68A" },
   { label: "Castanho", hex: "#78350F" },
 ];
 
-/**
- * Classifies any VRM material name into a semantic clothing slot while strictly
- * protecting skin, face, eyes, mouth, and brows from accidental outfit recoloring.
- */
 export function classifyVrmMaterial(materialName: string): WardrobeMaterialSlot {
   const n = materialName.toLowerCase();
   if (
@@ -401,11 +245,11 @@ export function classifyVrmMaterial(materialName: string): WardrobeMaterialSlot 
   if (/shoe|boot|sock|foot|sneaker|heel/.test(n)) {
     return "shoes";
   }
-  if (/top|shirt|jacket|coat|dress|hoodie|huku|wear|upper|chest|torso|orion_body|mat_238$/.test(n)) {
+  if (/top|shirt|jacket|coat|dress|hoodie|huku|wear|upper|chest|torso|orion_body/.test(n)) {
     return "top";
   }
   if (
-    /cloth|acc|backpack|gear|ribbon|bow|hat|wireframe|emit|logo|mat_238_op|armor|cape|scarf|tie|glove|arm_/.test(
+    /cloth|acc|backpack|gear|ribbon|bow|hat|wireframe|emit|logo|armor|cape|scarf|tie|glove|arm_/.test(
       n,
     )
   ) {

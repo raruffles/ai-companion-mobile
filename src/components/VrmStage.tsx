@@ -211,8 +211,9 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
   }, [avatarUrl]);
 
   const loading = loadedUrl !== avatarUrl;
+  const isOrb = avatarUrl === "procedural://orb";
   const theme = STUDIO_THEMES[appearance.studioTheme] ?? STUDIO_THEMES.obsidian;
-  const capsuleAccent = wardrobe.accentColor || appearance.rimColor || "#10B981";
+  const capsuleAccent = wardrobe.accentColor || appearance.rimColor || "#38BDF8";
 
   const hologramTransform = hologram.enabled
     ? `translate3d(${hologram.offsetX}px, ${hologram.offsetY}px, 0) scale(${hologram.scale}) rotate(${hologram.rotationDeg}deg) scaleX(${hologram.flipH ? -1 : 1}) scaleY(${hologram.flipV ? -1 : 1})`
@@ -234,12 +235,12 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
       data-companion-state={state}
       data-framing={appearance.cameraFraming}
       data-wardrobe-preset={wardrobe.preset}
-      data-orb-mode={wardrobe.orbMode ? "on" : "off"}
+      data-orb-mode={isOrb ? "on" : "off"}
       data-tracking-mode={idleLife.trackingMode}
       style={{
         backgroundColor: hologram.enabled ? "#000000" : theme.cssBg,
       }}
-      className="relative h-[100dvh] w-full overflow-hidden select-none touch-none"
+      className="relative h-full w-full overflow-hidden select-none touch-none"
       onPointerDown={(e) => {
         downPosRef.current = { x: e.clientX, y: e.clientY, at: performance.now() };
       }}
@@ -277,15 +278,11 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
         />
       )}
 
-      {/* Subtle glass capsule top & bottom LED ambient rim */}
+      {/* Subtle bottom base ambient LED glow ONLY (top edge removed for clean max headroom) */}
       {!hologram.enabled && wardrobe.capsuleFrame && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10">
           <div
-            className="absolute inset-x-10 top-0 h-[2px] rounded-full opacity-55 blur-[1px]"
-            style={{ backgroundColor: capsuleAccent }}
-          />
-          <div
-            className="absolute inset-x-6 bottom-0 h-[3px] rounded-full opacity-75 blur-[1px]"
+            className="absolute inset-x-10 bottom-0 h-[3px] rounded-full opacity-75 blur-[1px]"
             style={{
               backgroundColor: capsuleAccent,
               boxShadow: `0 0 28px 4px ${capsuleAccent}`,
@@ -311,18 +308,22 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
         />
       </div>
 
-      {/* Floating Zzz sleep particles when avatar falls asleep inside the capsule */}
-      {idleActivity === "sleeping" && !wardrobe.orbMode && (
+      {/* Floating Zzz particles for quick nap (soft z) or deep 3D bed sleep (full Z z z) */}
+      {(idleActivity === "sleeping" || idleActivity === "napping") && !isOrb && (
         <div
           data-testid="sleep-zzz"
-          aria-label="Avatar sleeping"
-          className="pointer-events-none absolute left-1/2 top-[19%] z-20 h-16 w-24 -translate-x-1/2 select-none"
+          aria-label={idleActivity === "sleeping" ? "Avatar sleeping in bed" : "Avatar napping"}
+          className={`pointer-events-none absolute z-20 h-16 w-24 select-none ${
+            idleActivity === "sleeping"
+              ? "left-1/2 top-[22%] -translate-x-1/2"
+              : "left-1/2 top-[16%] -translate-x-1/2"
+          }`}
         >
           <span
             className="zzz-float absolute left-2 bottom-1 font-mono text-2xl font-bold drop-shadow-[0_0_12px_rgba(34,211,238,0.85)]"
             style={{ color: capsuleAccent, animationDelay: "0s" }}
           >
-            Z
+            {idleActivity === "sleeping" ? "Z" : "z"}
           </span>
           <span
             className="zzz-float absolute left-10 bottom-5 font-mono text-lg font-bold opacity-85 drop-shadow-[0_0_10px_rgba(34,211,238,0.8)]"
@@ -330,16 +331,18 @@ export const VrmStage = forwardRef<VrmStageHandle, VrmStageProps>(function VrmSt
           >
             z
           </span>
-          <span
-            className="zzz-float absolute left-16 bottom-9 font-mono text-sm font-semibold opacity-70"
-            style={{ color: capsuleAccent, animationDelay: "1.4s" }}
-          >
-            z
-          </span>
+          {idleActivity === "sleeping" && (
+            <span
+              className="zzz-float absolute left-16 bottom-9 font-mono text-sm font-semibold opacity-70"
+              style={{ color: capsuleAccent, animationDelay: "1.4s" }}
+            >
+              z
+            </span>
+          )}
         </div>
       )}
 
-      {loading && (
+      {loading && !isOrb && (
         <div
           aria-live="polite"
           className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"

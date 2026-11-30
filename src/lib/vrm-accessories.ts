@@ -1,20 +1,20 @@
 import * as THREE from "three";
 import type { VRM } from "@pixiv/three-vrm";
-import type { WardrobeConfig } from "@/types/companion";
-import { createFabricPatternTexture } from "./vrm-body-composer";
+import type { HairStyleId, WardrobeConfig } from "@/types/companion";
 
 /**
- * Procedural 3D Dress-Up garments, fashion accessories, and holographic stage props
- * attached directly to VRM normalized humanoid bones so they follow movement naturally:
- * - 3D Pleated Skirt (hips) with live color + plaid/denim/stripes/polka/cyber patterns
- * - Anime Hair Bow / Ribbon, Fashion Glasses, Cat-Ear Headset, Cyber Visor (head)
- * - Choker Necklace (neck)
- * - Stylized Backpack & Holo Wings (chest/upperChest)
- * - Luminous Capsule Ring, Floating Holo Cubes, Energy Orb (stage)
+ * Precision geometry-measured 3D accessories, 3D hairstyles, glowing base floor,
+ * floating holo cubes, and dedicated ORBX wireframe energy orb character.
+ *
+ * Key upgrades:
+ * - NO top ring (gives maximum vertical screen space for the avatar!)
+ * - Measures real EyeIris/Face/Head/Torso bounding boxes per VRM so glasses, visor,
+ *   hair bow, headset, hairstyles, choker, and backpack fit accurately on EVERY avatar.
+ * - World-aligned bone mounts ensure +Z = forward & -Z = back on both VRM 0.x and VRM 1.0.
  */
 export class VrmAccessoriesRig {
   private scene: THREE.Scene;
-  private capsuleGroup = new THREE.Group();
+  private baseFloorGroup = new THREE.Group();
   private cubesGroup = new THREE.Group();
   private orbGroup = new THREE.Group();
 
@@ -26,11 +26,13 @@ export class VrmAccessoriesRig {
   private chokerGroup: THREE.Group | null = null;
   private backpackGroup: THREE.Group | null = null;
   private wingsGroup: THREE.Group | null = null;
-  private skirtGroup: THREE.Group | null = null;
 
-  private skirtMeshMat: THREE.MeshStandardMaterial | null = null;
-  private skirtTexture: THREE.CanvasTexture | null = null;
-  private skirtSignature = "";
+  private hairGroups = new Map<Exclude<HairStyleId, "original">, THREE.Group>();
+  private hairMaterials: THREE.MeshStandardMaterial[] = [];
+  private nativeHairHex = "#C4B5FD";
+  private twintailLeft: THREE.Object3D | null = null;
+  private twintailRight: THREE.Object3D | null = null;
+  private ponytailTail: THREE.Object3D | null = null;
   private wingLeft: THREE.Mesh | null = null;
   private wingRight: THREE.Mesh | null = null;
 
@@ -40,50 +42,52 @@ export class VrmAccessoriesRig {
   private orbCore: THREE.Mesh | null = null;
   private orbWireOuter: THREE.LineSegments | null = null;
   private orbWireInner: THREE.LineSegments | null = null;
+  private orbCharacterActive = false;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
-    this.buildCapsuleRig();
+    this.buildBaseFloorRig();
     this.buildHoloCubesRig();
     this.buildEnergyOrbRig();
 
-    this.scene.add(this.capsuleGroup);
+    this.scene.add(this.baseFloorGroup);
     this.scene.add(this.cubesGroup);
     this.scene.add(this.orbGroup);
 
-    this.capsuleGroup.visible = true;
+    this.baseFloorGroup.visible = true;
     this.cubesGroup.visible = true;
     this.orbGroup.visible = false;
   }
 
-  private buildCapsuleRig(): void {
-    const ringGeo = new THREE.TorusGeometry(0.56, 0.012, 8, 32);
+  private buildBaseFloorRig(): void {
+    // Sleek glowing circular base ONLY at her feet (top ring removed for max viewport framing!)
+    const ringGeo = new THREE.TorusGeometry(0.42, 0.011, 8, 36);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xec4899,
+      color: 0x38bdf8,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.88,
     });
     this.persistentAccentMaterials.push(ringMat);
     const baseRing = new THREE.Mesh(ringGeo, ringMat);
     baseRing.rotation.x = Math.PI / 2;
-    baseRing.position.y = 0.012;
-    this.capsuleGroup.add(baseRing);
+    baseRing.position.y = 0.01;
+    this.baseFloorGroup.add(baseRing);
 
-    const outerRingGeo = new THREE.TorusGeometry(0.64, 0.005, 6, 32);
+    const outerRingGeo = new THREE.TorusGeometry(0.49, 0.0045, 6, 36);
     const outerRingMat = new THREE.MeshBasicMaterial({
-      color: 0xec4899,
+      color: 0x38bdf8,
       transparent: true,
-      opacity: 0.32,
+      opacity: 0.34,
     });
     this.persistentAccentMaterials.push(outerRingMat);
     const outerRing = new THREE.Mesh(outerRingGeo, outerRingMat);
     outerRing.rotation.x = Math.PI / 2;
-    outerRing.position.y = 0.006;
-    this.capsuleGroup.add(outerRing);
+    outerRing.position.y = 0.005;
+    this.baseFloorGroup.add(outerRing);
 
-    const floorGeo = new THREE.CircleGeometry(0.56, 24);
+    const floorGeo = new THREE.CircleGeometry(0.42, 28);
     const floorMat = new THREE.MeshBasicMaterial({
-      color: 0xec4899,
+      color: 0x38bdf8,
       transparent: true,
       opacity: 0.08,
       side: THREE.DoubleSide,
@@ -91,29 +95,16 @@ export class VrmAccessoriesRig {
     this.persistentAccentMaterials.push(floorMat);
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
-    floor.position.y = 0.004;
-    this.capsuleGroup.add(floor);
-
-    const topRingGeo = new THREE.TorusGeometry(0.46, 0.006, 6, 24);
-    const topRingMat = new THREE.MeshBasicMaterial({
-      color: 0xec4899,
-      transparent: true,
-      opacity: 0.25,
-    });
-    this.persistentAccentMaterials.push(topRingMat);
-    const topRing = new THREE.Mesh(topRingGeo, topRingMat);
-    topRing.rotation.x = Math.PI / 2;
-    topRing.position.y = 1.88;
-    this.capsuleGroup.add(topRing);
+    floor.position.y = 0.003;
+    this.baseFloorGroup.add(floor);
   }
 
   private buildHoloCubesRig(): void {
     const specs = [
-      { pos: new THREE.Vector3(-0.52, 1.48, -0.25), size: 0.095, speed: 0.9, phase: 0.2 },
-      { pos: new THREE.Vector3(0.54, 1.38, -0.18), size: 0.085, speed: 1.15, phase: 1.5 },
-      { pos: new THREE.Vector3(-0.46, 0.92, -0.32), size: 0.075, speed: 0.8, phase: 2.8 },
-      { pos: new THREE.Vector3(0.48, 0.74, -0.28), size: 0.09, speed: 1.05, phase: 4.1 },
-      { pos: new THREE.Vector3(0.18, 1.66, -0.4), size: 0.068, speed: 1.25, phase: 5.3 },
+      { pos: new THREE.Vector3(-0.46, 1.15, -0.25), size: 0.082, speed: 0.9, phase: 0.2 },
+      { pos: new THREE.Vector3(0.48, 1.06, -0.20), size: 0.074, speed: 1.15, phase: 1.5 },
+      { pos: new THREE.Vector3(-0.42, 0.68, -0.30), size: 0.068, speed: 0.8, phase: 2.8 },
+      { pos: new THREE.Vector3(0.44, 0.56, -0.26), size: 0.078, speed: 1.05, phase: 4.1 },
     ];
 
     for (const spec of specs) {
@@ -121,9 +112,9 @@ export class VrmAccessoriesRig {
       const edgesGeo = new THREE.EdgesGeometry(boxGeo);
       boxGeo.dispose();
       const lineMat = new THREE.LineBasicMaterial({
-        color: 0xec4899,
+        color: 0x38bdf8,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.65,
       });
       this.persistentAccentMaterials.push(lineMat);
       const wire = new THREE.LineSegments(edgesGeo, lineMat);
@@ -139,31 +130,31 @@ export class VrmAccessoriesRig {
   }
 
   private buildEnergyOrbRig(): void {
-    const innerGeo = new THREE.IcosahedronGeometry(0.22, 2);
+    const innerGeo = new THREE.IcosahedronGeometry(0.24, 2);
     const innerEdges = new THREE.EdgesGeometry(innerGeo);
     innerGeo.dispose();
     const innerMat = new THREE.LineBasicMaterial({
-      color: 0xec4899,
+      color: 0x38bdf8,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.95,
     });
     this.persistentAccentMaterials.push(innerMat);
     this.orbWireInner = new THREE.LineSegments(innerEdges, innerMat);
 
-    const outerGeo = new THREE.IcosahedronGeometry(0.32, 1);
+    const outerGeo = new THREE.IcosahedronGeometry(0.35, 1);
     const outerEdges = new THREE.EdgesGeometry(outerGeo);
     outerGeo.dispose();
     const outerMat = new THREE.LineBasicMaterial({
-      color: 0xf472b6,
+      color: 0x7dd3fc,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.58,
     });
     this.persistentAccentMaterials.push(outerMat);
     this.orbWireOuter = new THREE.LineSegments(outerEdges, outerMat);
 
-    const coreGeo = new THREE.SphereGeometry(0.13, 20, 20);
+    const coreGeo = new THREE.SphereGeometry(0.15, 24, 24);
     const coreMat = new THREE.MeshBasicMaterial({
-      color: 0xec4899,
+      color: 0x38bdf8,
       transparent: true,
       opacity: 0.38,
     });
@@ -171,16 +162,91 @@ export class VrmAccessoriesRig {
     this.orbCore = new THREE.Mesh(coreGeo, coreMat);
 
     this.orbGroup.add(this.orbCore, this.orbWireInner, this.orbWireOuter);
-    this.orbGroup.position.set(0, 1.18, 0);
+    this.orbGroup.position.set(0, 0.92, 0);
+  }
+
+  public setOrbCharacterMode(active: boolean): void {
+    this.orbCharacterActive = active;
+    if (active) {
+      this.detachVrmGear();
+      this.orbGroup.position.set(0, 0.85, 0);
+    }
+    this.orbGroup.visible = active;
+  }
+
+  /**
+   * Measures exact eye, face, head-top, and torso-back geometry coordinates from the loaded VRM
+   * so glasses, visor, bow, headset, hairstyles, choker, and backpack fit cleanly on every avatar.
+   */
+  private measureLandmarks(vrm: VRM, headWorldPos: THREE.Vector3, chestWorldPos: THREE.Vector3) {
+    const eyeBox = new THREE.Box3();
+    const faceBox = new THREE.Box3();
+    const torsoBox = new THREE.Box3();
+    let hasEyes = false;
+    let hasFace = false;
+    let hasTorso = false;
+
+    vrm.scene.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      const names = mats.map((m) => (m?.name || "").toLowerCase()).join(" ") + " " + obj.name.toLowerCase();
+
+      if (/hair/.test(names)) {
+        const mat = mats[0] as THREE.MeshStandardMaterial | undefined;
+        if (mat?.color && mat.color.getHex() !== 0xffffff) {
+          this.nativeHairHex = `#${mat.color.getHexString()}`;
+        }
+      }
+
+      const b = new THREE.Box3().setFromObject(obj);
+      if (b.isEmpty()) return;
+
+      if (/eyeiris|eyewhite|eye_00|\beye\b/.test(names) && !/eyelash|eyeline|eyebrow/.test(names)) {
+        eyeBox.union(b);
+        hasEyes = true;
+      }
+      if (/face/.test(names)) {
+        faceBox.union(b);
+        hasFace = true;
+      }
+      if (/body|top|wear|huku/.test(names)) {
+        torsoBox.union(b);
+        hasTorso = true;
+      }
+    });
+
+    const faceWidth = hasFace ? Math.max(0.12, Math.min(0.24, faceBox.max.x - faceBox.min.x)) : 0.16;
+    const headTopRelY = hasFace
+      ? Math.max(0.14, Math.min(0.26, faceBox.max.y - headWorldPos.y))
+      : 0.19;
+
+    // Exact eye vertical & forward Z offset relative to headBone origin
+    const eyeRelY = hasEyes
+      ? THREE.MathUtils.clamp((eyeBox.min.y + eyeBox.max.y) * 0.5 - headWorldPos.y, 0.04, 0.14)
+      : headTopRelY * 0.48;
+    const eyeRelZ = hasEyes
+      ? THREE.MathUtils.clamp(eyeBox.max.z - headWorldPos.z, 0.05, 0.13)
+      : 0.09;
+    const eyeSpanX = hasEyes
+      ? THREE.MathUtils.clamp((eyeBox.max.x - eyeBox.min.x) * 0.55, 0.055, 0.11)
+      : faceWidth * 0.45;
+
+    // Exact torso back depth relative to chestBone origin
+    const backRelZ = hasTorso
+      ? THREE.MathUtils.clamp(torsoBox.min.z - chestWorldPos.z, -0.15, -0.065)
+      : -0.095;
+
+    return { faceWidth, headTopRelY, eyeRelY, eyeRelZ, eyeSpanX, backRelZ };
   }
 
   public attachToVrm(vrm: VRM, headY: number): void {
     this.detachVrmGear();
-    this.orbGroup.position.set(0, Math.max(0.85, headY * 0.76), 0);
+    this.orbCharacterActive = false;
+    this.orbGroup.visible = false;
+    this.nativeHairHex = "#C4B5FD";
+
     vrm.scene.updateMatrixWorld(true);
 
-    // Align every bone mount to world-space axes at rest pose (+Z = front toward camera, -Z = back)
-    // so accessories orient identically on BOTH VRM 1.0 (Lyra/Seed-san) and VRM 0.x (Kael/Hikari/BotBunny/Orion)
     const createAlignedMount = (bone: THREE.Object3D, name: string): THREE.Group => {
       const mount = new THREE.Group();
       mount.name = name;
@@ -190,9 +256,6 @@ export class VrmAccessoriesRig {
       this.vrmMounts.push(mount);
       return mount;
     };
-
-    // Scale accessories gently relative to model height (1.45m reference)
-    const scale = Math.max(0.76, Math.min(1.18, headY / 1.44));
 
     const headBone =
       vrm.humanoid?.getNormalizedBoneNode("head") ??
@@ -204,14 +267,20 @@ export class VrmAccessoriesRig {
       vrm.humanoid?.getNormalizedBoneNode("upperChest") ??
       vrm.humanoid?.getNormalizedBoneNode("chest") ??
       vrm.humanoid?.getRawBoneNode("chest");
-    const hipsBone =
-      vrm.humanoid?.getNormalizedBoneNode("hips") ??
-      vrm.humanoid?.getRawBoneNode("hips");
 
-    const headNode = headBone ? createAlignedMount(headBone, "lyra_head_mount") : null;
-    const neckNode = neckBone ? createAlignedMount(neckBone, "lyra_neck_mount") : null;
-    const chestNode = chestBone ? createAlignedMount(chestBone, "lyra_chest_mount") : null;
-    const hipsNode = hipsBone ? createAlignedMount(hipsBone, "lyra_hips_mount") : null;
+    const headWorldPos = headBone
+      ? headBone.getWorldPosition(new THREE.Vector3())
+      : new THREE.Vector3(0, headY - 0.08, 0);
+    const chestWorldPos = chestBone
+      ? chestBone.getWorldPosition(new THREE.Vector3())
+      : new THREE.Vector3(0, headY * 0.78, 0);
+
+    const lm = this.measureLandmarks(vrm, headWorldPos, chestWorldPos);
+    const headRadius = Math.max(0.085, Math.min(0.125, lm.faceWidth * 0.58));
+
+    const headNode = headBone ? createAlignedMount(headBone, "aine_head_mount") : null;
+    const neckNode = neckBone ? createAlignedMount(neckBone, "aine_neck_mount") : null;
+    const chestNode = chestBone ? createAlignedMount(chestBone, "aine_chest_mount") : null;
 
     const darkMat = new THREE.MeshStandardMaterial({
       color: 0x111419,
@@ -219,52 +288,66 @@ export class VrmAccessoriesRig {
       metalness: 0.55,
     });
     const accentMat = new THREE.MeshStandardMaterial({
-      color: 0xec4899,
+      color: 0x38bdf8,
       roughness: 0.35,
       metalness: 0.25,
     });
-    const neonMat = new THREE.MeshBasicMaterial({ color: 0xec4899 });
+    const neonMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
     this.vrmAccentMaterials.push(accentMat, neonMat);
 
-    if (headNode) {
-      // 1. Cat-Ear Headset
-      const headset = new THREE.Group();
-      headset.name = "lyra_cat_headset";
-      headset.scale.setScalar(scale);
+    const hairMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(this.nativeHairHex),
+      roughness: 0.55,
+      metalness: 0.08,
+    });
+    this.hairMaterials.push(hairMat);
 
-      const band = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.011, 10, 28, Math.PI), darkMat);
-      band.position.set(0, 0.095, 0);
-      headset.add(band);
+    if (headNode) {
+      // 1. Precision-Fitted Fashion Glasses (centered directly on real measured EyeIris bounds!)
+      const glasses = new THREE.Group();
+      glasses.name = "aine_fashion_glasses";
+      const lensRadius = Math.max(0.020, Math.min(0.030, lm.eyeSpanX * 0.36));
+      const lensOffsetX = Math.max(lensRadius + 0.008, lm.eyeSpanX * 0.42);
+      const glassZ = lm.eyeRelZ + 0.022;
+      const lensMat = new THREE.MeshBasicMaterial({
+        color: 0x0f172a,
+        transparent: true,
+        opacity: 0.26,
+      });
 
       for (const side of [-1, 1]) {
-        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.022, 16), darkMat);
-        cup.rotation.z = Math.PI / 2;
-        cup.position.set(side * 0.115, 0.075, 0);
-        headset.add(cup);
+        const frame = new THREE.Mesh(
+          new THREE.TorusGeometry(lensRadius, 0.0028, 8, 22),
+          accentMat,
+        );
+        frame.position.set(side * lensOffsetX, lm.eyeRelY, glassZ);
+        glasses.add(frame);
 
-        const cupRing = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.004, 8, 20), neonMat);
-        cupRing.rotation.y = Math.PI / 2;
-        cupRing.position.set(side * 0.127, 0.075, 0);
-        headset.add(cupRing);
+        const lens = new THREE.Mesh(new THREE.CircleGeometry(lensRadius * 0.92, 18), lensMat);
+        lens.position.set(side * lensOffsetX, lm.eyeRelY, glassZ - 0.001);
+        glasses.add(lens);
 
-        const earShell = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.062, 4), darkMat);
-        earShell.position.set(side * 0.072, 0.215, 0.005);
-        earShell.rotation.z = -side * 0.24;
-        headset.add(earShell);
-
-        const earGlow = new THREE.Mesh(new THREE.ConeGeometry(0.017, 0.044, 4), neonMat);
-        earGlow.position.set(side * 0.072, 0.214, 0.014);
-        earGlow.rotation.z = -side * 0.24;
-        headset.add(earGlow);
+        const templeLen = Math.max(0.075, glassZ + 0.01);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.0035, 0.004, templeLen), accentMat);
+        arm.position.set(
+          side * (lensOffsetX + lensRadius * 0.92),
+          lm.eyeRelY + 0.002,
+          glassZ - templeLen * 0.5,
+        );
+        glasses.add(arm);
       }
-      headset.visible = false;
-      headNode.add(headset);
-      this.headsetGroup = headset;
 
-      // 2. Cyber Holographic Visor
+      const bridgeWidth = Math.max(0.01, (lensOffsetX - lensRadius) * 2.1);
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(bridgeWidth, 0.0038, 0.0038), accentMat);
+      bridge.position.set(0, lm.eyeRelY + 0.003, glassZ + 0.001);
+      glasses.add(bridge);
+      glasses.visible = false;
+      headNode.add(glasses);
+      this.glassesGroup = glasses;
+
+      // 2. Precision-Fitted Cyber Visor (wraps around measured eye level)
       const visor = new THREE.Group();
-      visor.name = "lyra_cyber_visor";
-      visor.scale.setScalar(scale);
+      visor.name = "aine_cyber_visor";
       const visorMat = new THREE.MeshBasicMaterial({
         color: 0x22d3ee,
         transparent: true,
@@ -272,37 +355,76 @@ export class VrmAccessoriesRig {
         side: THREE.DoubleSide,
       });
       this.vrmAccentMaterials.push(visorMat);
+      const visorR = Math.max(0.095, lm.eyeRelZ + 0.025);
       const visorMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.118, 0.116, 0.036, 24, 1, true, -0.78, 1.56),
+        new THREE.CylinderGeometry(visorR, visorR * 0.98, 0.032, 24, 1, true, -0.75, 1.5),
         visorMat,
       );
-      visorMesh.position.set(0, 0.088, 0.014);
+      visorMesh.position.set(0, lm.eyeRelY, 0.0);
       visor.add(visorMesh);
       visor.visible = false;
       headNode.add(visor);
       this.visorGroup = visor;
 
-      // 3. Cute Anime Hair Bow / Headband Ribbon (like fashion dress-up games)
+      // 3. Cat-Ear Headset (scaled to real head radius & crown height)
+      const headset = new THREE.Group();
+      headset.name = "aine_cat_headset";
+      const bandR = headRadius + 0.018;
+      const bandBaseY = lm.eyeRelY + 0.01;
+      const band = new THREE.Mesh(
+        new THREE.TorusGeometry(bandR, 0.01, 10, 28, Math.PI),
+        darkMat,
+      );
+      band.position.set(0, bandBaseY, 0);
+      headset.add(band);
+
+      for (const side of [-1, 1]) {
+        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.02, 16), darkMat);
+        cup.rotation.z = Math.PI / 2;
+        cup.position.set(side * bandR, bandBaseY - 0.01, 0);
+        headset.add(cup);
+
+        const cupRing = new THREE.Mesh(new THREE.TorusGeometry(0.025, 0.0038, 8, 20), neonMat);
+        cupRing.rotation.y = Math.PI / 2;
+        cupRing.position.set(side * (bandR + 0.011), bandBaseY - 0.01, 0);
+        headset.add(cupRing);
+
+        const earY = bandBaseY + bandR + 0.018;
+        const earShell = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.056, 4), darkMat);
+        earShell.position.set(side * (bandR * 0.56), earY, 0.005);
+        earShell.rotation.z = -side * 0.24;
+        headset.add(earShell);
+
+        const earGlow = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.038, 4), neonMat);
+        earGlow.position.set(side * (bandR * 0.56), earY - 0.002, 0.014);
+        earGlow.rotation.z = -side * 0.24;
+        headset.add(earGlow);
+      }
+      headset.visible = false;
+      headNode.add(headset);
+      this.headsetGroup = headset;
+
+      // 4. Cute Anime Hair Bow (sits cleanly on measured head crown)
       const bow = new THREE.Group();
-      bow.name = "lyra_hair_bow";
-      bow.scale.setScalar(scale);
-      const ribbonBand = new THREE.Mesh(
-        new THREE.TorusGeometry(0.106, 0.010, 8, 28, Math.PI),
+      bow.name = "aine_hair_bow";
+      const bowBand = new THREE.Mesh(
+        new THREE.TorusGeometry(headRadius + 0.008, 0.0085, 8, 28, Math.PI),
         accentMat,
       );
-      ribbonBand.position.set(0, 0.095, 0.02);
-      ribbonBand.rotation.x = -0.22;
-      bow.add(ribbonBand);
+      bowBand.position.set(0, lm.eyeRelY + 0.01, 0.01);
+      bowBand.rotation.x = -0.16;
+      bow.add(bowBand);
 
-      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.019, 12, 12), accentMat);
-      knot.position.set(0.02, 0.205, 0.05);
+      const crownY = lm.eyeRelY + headRadius + 0.02;
+      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.016, 12, 12), accentMat);
+      knot.position.set(0.018, crownY, 0.032);
       bow.add(knot);
 
       for (const side of [-1, 1]) {
-        const loop = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.082, 12), accentMat);
-        loop.position.set(0.02 + side * 0.048, 0.212, 0.045);
+        const loop = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.072, 12), accentMat);
+        loop.position.set(0.018 + side * 0.042, crownY + 0.006, 0.028);
         loop.rotation.z = side * 1.38;
-        loop.rotation.y = side * 0.25;
+        loop.rotation.y = side * 0.22;
         loop.scale.set(1, 1, 0.45);
         bow.add(loop);
       }
@@ -310,48 +432,22 @@ export class VrmAccessoriesRig {
       headNode.add(bow);
       this.hairBowGroup = bow;
 
-      // 4. Fashion Glasses
-      const glasses = new THREE.Group();
-      glasses.name = "lyra_fashion_glasses";
-      glasses.scale.setScalar(scale);
-      const lensMat = new THREE.MeshBasicMaterial({
-        color: 0x0f172a,
-        transparent: true,
-        opacity: 0.58,
-      });
-      for (const side of [-1, 1]) {
-        const frame = new THREE.Mesh(new THREE.TorusGeometry(0.029, 0.0045, 8, 20), accentMat);
-        frame.position.set(side * 0.036, 0.088, 0.108);
-        glasses.add(frame);
-
-        const lens = new THREE.Mesh(new THREE.CircleGeometry(0.027, 16), lensMat);
-        lens.position.set(side * 0.036, 0.088, 0.107);
-        glasses.add(lens);
-
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.005, 0.095), accentMat);
-        arm.position.set(side * 0.066, 0.090, 0.06);
-        glasses.add(arm);
-      }
-      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.004, 0.004), accentMat);
-      bridge.position.set(0, 0.091, 0.11);
-      glasses.add(bridge);
-      glasses.visible = false;
-      headNode.add(glasses);
-      this.glassesGroup = glasses;
+      // 5. 3D Hair Style Attachments (Twintails, High Ponytail, Odango Space Buns, Crown & Strands)
+      this.buildHairStyles(headNode, headRadius, lm.eyeRelY, hairMat, accentMat, neonMat);
     }
 
     if (neckNode) {
-      // 5. Choker / Necklace with glowing gem charm
+      // 6. Precision Choker
       const choker = new THREE.Group();
-      choker.name = "lyra_choker";
-      choker.scale.setScalar(scale);
-      const strap = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.007, 8, 24), darkMat);
+      choker.name = "aine_choker";
+      const neckR = Math.max(0.042, Math.min(0.056, headRadius * 0.48));
+      const strap = new THREE.Mesh(new THREE.TorusGeometry(neckR, 0.0065, 8, 24), darkMat);
       strap.rotation.x = Math.PI / 2;
-      strap.position.set(0, 0.025, 0.004);
+      strap.position.set(0, 0.022, 0.002);
       choker.add(strap);
 
-      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.013, 0), neonMat);
-      gem.position.set(0, 0.012, 0.058);
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.011, 0), neonMat);
+      gem.position.set(0, 0.011, neckR + 0.006);
       choker.add(gem);
       choker.visible = false;
       neckNode.add(choker);
@@ -359,29 +455,28 @@ export class VrmAccessoriesRig {
     }
 
     if (chestNode) {
-      // 6. Stylized Mini Backpack
+      // 7. Precision Backpack (flush against measured torso back!)
       const pack = new THREE.Group();
-      pack.name = "lyra_backpack";
-      pack.scale.setScalar(scale);
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.09), accentMat);
-      body.position.set(0, 0.04, -0.145);
+      pack.name = "aine_backpack";
+      const packZ = lm.backRelZ - 0.048;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.21, 0.085), accentMat);
+      body.position.set(0, 0.01, packZ);
       pack.add(body);
-      const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.028), darkMat);
-      pocket.position.set(0, -0.01, -0.195);
+      const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.085, 0.025), darkMat);
+      pocket.position.set(0, -0.035, packZ - 0.048);
       pack.add(pocket);
-      const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.018, 0.015), neonMat);
-      clasp.position.set(0, 0.04, -0.205);
+      const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.016, 0.014), neonMat);
+      clasp.position.set(0, 0.015, packZ - 0.056);
       pack.add(clasp);
       pack.visible = false;
       chestNode.add(pack);
       this.backpackGroup = pack;
 
-      // 7. Holographic Twin Wings
+      // 8. Holographic Twin Wings (mounted flush behind upper back)
       const wings = new THREE.Group();
-      wings.name = "lyra_holo_wings";
-      wings.scale.setScalar(scale);
+      wings.name = "aine_holo_wings";
       const wingMat = new THREE.MeshBasicMaterial({
-        color: 0xec4899,
+        color: 0x38bdf8,
         transparent: true,
         opacity: 0.38,
         side: THREE.DoubleSide,
@@ -390,21 +485,20 @@ export class VrmAccessoriesRig {
 
       const wingShape = new THREE.Shape();
       wingShape.moveTo(0, 0);
-      wingShape.quadraticCurveTo(0.24, 0.24, 0.44, 0.14);
-      wingShape.quadraticCurveTo(0.32, -0.06, 0.26, -0.22);
+      wingShape.quadraticCurveTo(0.24, 0.24, 0.42, 0.14);
+      wingShape.quadraticCurveTo(0.30, -0.06, 0.24, -0.20);
       wingShape.quadraticCurveTo(0.10, -0.14, 0, -0.06);
       wingShape.closePath();
 
-      const leftGeo = new THREE.ShapeGeometry(wingShape);
-      const leftMesh = new THREE.Mesh(leftGeo, wingMat);
-      leftMesh.position.set(0.05, 0.08, -0.13);
+      const wingZ = lm.backRelZ - 0.018;
+      const leftMesh = new THREE.Mesh(new THREE.ShapeGeometry(wingShape), wingMat);
+      leftMesh.position.set(0.045, 0.06, wingZ);
       leftMesh.rotation.y = -0.35;
       wings.add(leftMesh);
       this.wingLeft = leftMesh;
 
-      const rightGeo = new THREE.ShapeGeometry(wingShape);
-      const rightMesh = new THREE.Mesh(rightGeo, wingMat);
-      rightMesh.position.set(-0.05, 0.08, -0.13);
+      const rightMesh = new THREE.Mesh(new THREE.ShapeGeometry(wingShape), wingMat);
+      rightMesh.position.set(-0.045, 0.06, wingZ);
       rightMesh.scale.x = -1;
       rightMesh.rotation.y = 0.35;
       wings.add(rightMesh);
@@ -414,71 +508,138 @@ export class VrmAccessoriesRig {
       chestNode.add(wings);
       this.wingsGroup = wings;
     }
+  }
 
-    if (hipsNode) {
-      // 8. Real 3D Corrugated Pleated Skirt attached to hips bone!
-      const skirt = new THREE.Group();
-      skirt.name = "lyra_pleated_skirt";
-      skirt.scale.setScalar(scale);
+  private buildHairStyles(
+    headNode: THREE.Group,
+    headRadius: number,
+    eyeRelY: number,
+    hairMat: THREE.MeshStandardMaterial,
+    accentMat: THREE.MeshStandardMaterial,
+    neonMat: THREE.MeshBasicMaterial,
+  ): void {
+    const crownY = eyeRelY + headRadius * 0.85;
 
-      const radialSegs = 40;
-      const skirtGeo = new THREE.CylinderGeometry(0.125, 0.275, 0.30, radialSegs, 3, true);
-      const posAttr = skirtGeo.attributes.position;
-      for (let i = 0; i < posAttr.count; i++) {
-        const vx = posAttr.getX(i);
-        const vy = posAttr.getY(i);
-        const vz = posAttr.getZ(i);
-        const angle = Math.atan2(vz, vx);
-        const baseR = Math.hypot(vx, vz);
-        // Stronger crisp pleats near bottom hem (vy < 0)
-        const hemWeight = Math.max(0, (0.15 - vy) / 0.3);
-        const pleat = Math.sin(angle * 16) * 0.015 * hemWeight;
-        const rNext = baseR + pleat;
-        // Slightly oval cross-section matching human hips (wider X, flatter Z)
-        posAttr.setX(i, Math.cos(angle) * rNext * 1.12);
-        posAttr.setZ(i, Math.sin(angle) * rNext * 0.90);
-      }
-      skirtGeo.computeVertexNormals();
+    // A. Long Twintails 3D
+    const twintails = new THREE.Group();
+    twintails.name = "aine_hair_twintails";
+    for (const side of [-1, 1]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * (headRadius + 0.018), crownY - 0.015, -0.025);
 
-      const skirtMat = new THREE.MeshStandardMaterial({
-        color: 0x2563eb,
-        roughness: 0.72,
-        metalness: 0.05,
-        side: THREE.DoubleSide,
-      });
-      this.skirtMeshMat = skirtMat;
+      const tie = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.007, 8, 16), accentMat);
+      tie.rotation.y = Math.PI / 2;
+      pivot.add(tie);
 
-      const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
-      skirtMesh.position.set(0, -0.09, -0.005);
-      skirt.add(skirtMesh);
+      const upperTail = new THREE.Mesh(
+        new THREE.ConeGeometry(0.044, 0.24, 12),
+        hairMat,
+      );
+      upperTail.position.set(side * 0.032, -0.10, -0.015);
+      upperTail.rotation.z = side * 0.24;
+      upperTail.rotation.x = Math.PI;
+      pivot.add(upperTail);
 
-      // Matching waistband belt
-      const waistGeo = new THREE.TorusGeometry(0.132, 0.013, 8, 28);
-      const waistMesh = new THREE.Mesh(waistGeo, skirtMat);
-      waistMesh.rotation.x = Math.PI / 2;
-      waistMesh.scale.set(1.12, 0.9, 1);
-      waistMesh.position.set(0, 0.058, -0.005);
-      skirt.add(waistMesh);
+      const lowerTail = new THREE.Mesh(
+        new THREE.ConeGeometry(0.036, 0.26, 12),
+        hairMat,
+      );
+      lowerTail.position.set(side * 0.055, -0.25, -0.025);
+      lowerTail.rotation.z = side * 0.1;
+      lowerTail.rotation.x = Math.PI;
+      pivot.add(lowerTail);
 
-      skirt.visible = false;
-      hipsNode.add(skirt);
-      this.skirtGroup = skirt;
+      twintails.add(pivot);
+      if (side === -1) this.twintailLeft = pivot;
+      else this.twintailRight = pivot;
     }
+    twintails.visible = false;
+    headNode.add(twintails);
+    this.hairGroups.set("twintails", twintails);
+
+    // B. High Ponytail 3D
+    const ponytail = new THREE.Group();
+    ponytail.name = "aine_hair_ponytail";
+    const ponyPivot = new THREE.Group();
+    ponyPivot.position.set(0, crownY + 0.005, -(headRadius + 0.012));
+
+    const ponyTie = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.009, 8, 18), accentMat);
+    ponyPivot.add(ponyTie);
+
+    const ponyVolume = new THREE.Mesh(new THREE.SphereGeometry(0.046, 12, 12), hairMat);
+    ponyVolume.position.set(0, -0.015, -0.032);
+    ponyPivot.add(ponyVolume);
+
+    const ponyCascade = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.38, 14), hairMat);
+    ponyCascade.position.set(0, -0.19, -0.068);
+    ponyCascade.rotation.x = Math.PI + 0.18;
+    ponyPivot.add(ponyCascade);
+
+    ponytail.add(ponyPivot);
+    this.ponytailTail = ponyPivot;
+    ponytail.visible = false;
+    headNode.add(ponytail);
+    this.hairGroups.set("ponytail", ponytail);
+
+    // C. Double Space Buns (Odango)
+    const odango = new THREE.Group();
+    odango.name = "aine_hair_odango";
+    for (const side of [-1, 1]) {
+      const bun = new THREE.Mesh(new THREE.SphereGeometry(0.048, 16, 14), hairMat);
+      bun.position.set(side * (headRadius * 0.84), crownY + 0.022, -0.01);
+      odango.add(bun);
+
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.007, 8, 20), accentMat);
+      ring.position.set(side * (headRadius * 0.78), crownY + 0.008, -0.01);
+      ring.rotation.x = Math.PI / 2;
+      ring.rotation.y = side * 0.45;
+      odango.add(ring);
+    }
+    odango.visible = false;
+    headNode.add(odango);
+    this.hairGroups.set("odango", odango);
+
+    // D. Halo Crown & Neon Side Strands
+    const crown = new THREE.Group();
+    crown.name = "aine_hair_crown";
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(headRadius * 0.92, 0.007, 8, 32),
+      neonMat,
+    );
+    halo.rotation.x = Math.PI / 2 - 0.12;
+    halo.position.set(0, crownY + 0.048, -0.01);
+    crown.add(halo);
+
+    for (const side of [-1, 1]) {
+      const strand = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.24, 10), neonMat);
+      strand.position.set(side * (headRadius + 0.006), eyeRelY - 0.08, 0.035);
+      strand.rotation.x = Math.PI;
+      crown.add(strand);
+    }
+    crown.visible = false;
+    headNode.add(crown);
+    this.hairGroups.set("crown-braid", crown);
   }
 
   public applyConfig(wardrobe: WardrobeConfig, hologramEnabled: boolean): void {
-    const color = new THREE.Color(wardrobe.accentColor || "#EC4899");
+    const color = new THREE.Color(wardrobe.accentColor || "#38BDF8");
     for (const mat of [...this.persistentAccentMaterials, ...this.vrmAccentMaterials]) {
       if ("color" in mat && mat.color) {
         mat.color.copy(color);
       }
     }
 
-    this.capsuleGroup.visible = wardrobe.capsuleFrame && !hologramEnabled;
-    this.cubesGroup.visible = wardrobe.holoCubes;
-    this.orbGroup.visible = wardrobe.orbMode;
+    const hairHex = wardrobe.hairColor || this.nativeHairHex;
+    const hairColor = new THREE.Color(hairHex);
+    for (const hm of this.hairMaterials) {
+      hm.color.copy(hairColor);
+    }
 
-    const showAvatarGear = !wardrobe.orbMode;
+    this.baseFloorGroup.visible = wardrobe.capsuleFrame && !hologramEnabled;
+    this.cubesGroup.visible = wardrobe.holoCubes;
+    this.orbGroup.visible = this.orbCharacterActive;
+
+    const showAvatarGear = !this.orbCharacterActive;
     if (this.headsetGroup) this.headsetGroup.visible = wardrobe.catHeadset && showAvatarGear;
     if (this.visorGroup) this.visorGroup.visible = wardrobe.cyberVisor && showAvatarGear;
     if (this.hairBowGroup) this.hairBowGroup.visible = wardrobe.hairBow && showAvatarGear;
@@ -487,25 +648,8 @@ export class VrmAccessoriesRig {
     if (this.backpackGroup) this.backpackGroup.visible = wardrobe.backpack && showAvatarGear;
     if (this.wingsGroup) this.wingsGroup.visible = wardrobe.holoWings && showAvatarGear;
 
-    const showSkirt = wardrobe.bottomStyle === "pleated-skirt" && showAvatarGear;
-    if (this.skirtGroup) {
-      this.skirtGroup.visible = showSkirt;
-    }
-    if (showSkirt && this.skirtMeshMat) {
-      const skirtHex = wardrobe.bottomColor || "#1D4ED8";
-      const sig = `${wardrobe.pattern}|${skirtHex}|${wardrobe.accentColor}`;
-      if (this.skirtSignature !== sig) {
-        this.skirtTexture?.dispose();
-        this.skirtTexture = createFabricPatternTexture(
-          wardrobe.pattern,
-          skirtHex,
-          wardrobe.accentColor || "#F8FAFC",
-        );
-        this.skirtMeshMat.map = this.skirtTexture;
-        this.skirtMeshMat.color.setHex(0xffffff);
-        this.skirtMeshMat.needsUpdate = true;
-        this.skirtSignature = sig;
-      }
+    for (const [styleId, grp] of this.hairGroups.entries()) {
+      grp.visible = showAvatarGear && wardrobe.hairStyle === styleId;
     }
   }
 
@@ -513,11 +657,21 @@ export class VrmAccessoriesRig {
     if (this.cubesGroup.visible) {
       for (const cube of this.cubes) {
         cube.mesh.position.x =
-          cube.basePos.x + rootOffsetX * 0.35 + Math.sin(elapsed * 0.5 + cube.phase) * 0.04;
-        cube.mesh.position.y = cube.basePos.y + Math.sin(elapsed * cube.speed + cube.phase) * 0.045;
+          cube.basePos.x + rootOffsetX * 0.3 + Math.sin(elapsed * 0.5 + cube.phase) * 0.035;
+        cube.mesh.position.y = cube.basePos.y + Math.sin(elapsed * cube.speed + cube.phase) * 0.04;
         cube.mesh.rotation.x = elapsed * 0.55 * cube.speed;
         cube.mesh.rotation.y = elapsed * 0.72 * cube.speed;
       }
+    }
+
+    // Gentle sway on 3D hairstyles
+    if (this.twintailLeft && this.twintailRight) {
+      const sway = Math.sin(elapsed * 2.1) * 0.06;
+      this.twintailLeft.rotation.z = sway;
+      this.twintailRight.rotation.z = -sway;
+    }
+    if (this.ponytailTail) {
+      this.ponytailTail.rotation.x = Math.sin(elapsed * 1.9) * 0.05;
     }
 
     if (this.wingsGroup?.visible && this.wingLeft && this.wingRight) {
@@ -527,8 +681,9 @@ export class VrmAccessoriesRig {
     }
 
     if (this.orbGroup.visible) {
-      const pulse = 1 + Math.sin(elapsed * 2.6) * 0.05 + audioEnergy * 0.28;
-      this.orbGroup.position.x = rootOffsetX * 0.55;
+      const pulse = 1 + Math.sin(elapsed * 2.6) * 0.05 + audioEnergy * 0.32;
+      this.orbGroup.position.x = rootOffsetX * 0.4;
+      this.orbGroup.position.y = 0.86 + Math.sin(elapsed * 1.6) * 0.035;
       if (this.orbWireInner) {
         this.orbWireInner.rotation.y = elapsed * 0.65;
         this.orbWireInner.rotation.x = elapsed * 0.38;
@@ -537,10 +692,10 @@ export class VrmAccessoriesRig {
       if (this.orbWireOuter) {
         this.orbWireOuter.rotation.y = -elapsed * 0.42;
         this.orbWireOuter.rotation.z = elapsed * 0.28;
-        this.orbWireOuter.scale.setScalar(1 + audioEnergy * 0.38);
+        this.orbWireOuter.scale.setScalar(1 + audioEnergy * 0.42);
       }
       if (this.orbCore) {
-        this.orbCore.scale.setScalar(0.92 + audioEnergy * 0.32);
+        this.orbCore.scale.setScalar(0.92 + audioEnergy * 0.34);
       }
     }
   }
@@ -567,18 +722,17 @@ export class VrmAccessoriesRig {
       this.chokerGroup,
       this.backpackGroup,
       this.wingsGroup,
-      this.skirtGroup,
+      ...this.hairGroups.values(),
     ]) {
       disposeGroup(grp);
     }
+
     for (const mount of this.vrmMounts) {
       mount.parent?.remove(mount);
     }
     this.vrmMounts = [];
-    this.skirtTexture?.dispose();
-    this.skirtTexture = null;
-    this.skirtMeshMat = null;
-    this.skirtSignature = "";
+    this.hairGroups.clear();
+    this.hairMaterials = [];
     this.headsetGroup = null;
     this.visorGroup = null;
     this.hairBowGroup = null;
@@ -586,7 +740,9 @@ export class VrmAccessoriesRig {
     this.chokerGroup = null;
     this.backpackGroup = null;
     this.wingsGroup = null;
-    this.skirtGroup = null;
+    this.twintailLeft = null;
+    this.twintailRight = null;
+    this.ponytailTail = null;
     this.wingLeft = null;
     this.wingRight = null;
     this.vrmAccentMaterials = [];
@@ -594,7 +750,7 @@ export class VrmAccessoriesRig {
 
   public dispose(): void {
     this.detachVrmGear();
-    for (const grp of [this.capsuleGroup, this.cubesGroup, this.orbGroup]) {
+    for (const grp of [this.baseFloorGroup, this.cubesGroup, this.orbGroup]) {
       this.scene.remove(grp);
       grp.traverse((obj) => {
         if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {

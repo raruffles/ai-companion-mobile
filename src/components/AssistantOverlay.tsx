@@ -156,7 +156,7 @@ export function AssistantOverlay({
               <div className="min-w-0 leading-tight">
                 <div className="flex items-center gap-1.5 whitespace-nowrap">
                   <span className="truncate text-xs font-semibold text-zinc-100">
-                    {activeAvatar.id === "nova"
+                    {activeAvatar.id === "hikari"
                       ? settings.companionName || activeAvatar.name
                       : activeAvatar.name}
                   </span>
@@ -350,13 +350,17 @@ export function AssistantOverlay({
                 data-testid="sleep-toggle-btn"
                 onClick={onToggleSleep}
                 className={`glass-surface flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium active:scale-[0.97] ${
-                  idleActivity === "sleeping"
+                  idleActivity === "sleeping" || idleActivity === "napping"
                     ? "border-indigo-400/60 bg-indigo-500/20 text-indigo-200"
                     : "text-zinc-200"
                 }`}
               >
-                {idleActivity === "sleeping" ? <Sun size={15} className="text-amber-300" /> : <Moon size={15} className="text-indigo-300" />}
-                <span>{idleActivity === "sleeping" ? "Acordar" : "Zzz"}</span>
+                {idleActivity === "sleeping" || idleActivity === "napping" ? (
+                  <Sun size={15} className="text-amber-300" />
+                ) : (
+                  <Moon size={15} className="text-indigo-300" />
+                )}
+                <span>{idleActivity === "sleeping" || idleActivity === "napping" ? "Acordar" : "Cama Zzz"}</span>
               </button>
 
               <button

@@ -123,7 +123,7 @@ export function OpenBotHubSheet({
           <div className="flex items-center gap-2">
             <Robot size={20} className="text-emerald-400" weight="duotone" />
             <h1 id="openbot-hub-title" className="text-base font-semibold">
-              {language === "pt-BR" ? "Central Lyra • Controles & Agenda" : "Lyra Hub • Controls & Agenda"}
+              {language === "pt-BR" ? "Central AINE • Controles & Agenda" : "AINE Hub • Controls & Agenda"}
             </h1>
           </div>
           <button
